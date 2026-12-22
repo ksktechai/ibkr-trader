@@ -4,15 +4,15 @@
 > The IBKR TWS API jar is not included: download it from Interactive Brokers (see "IBKR API jar" below).
 > MIT licence, see [LICENSE](LICENSE).
 
-A small, rules-based day-trading bot for US stocks on Interactive Brokers, with two strategies (one runs at a time):
-
 **All strategies on one page** (what each trades, when, how it exits, its limits and status):
 
 ![Strategies at a glance: small caps, opening range, weekly options and same-day options side by side](docs/img/strategies-at-a-glance.png)
 
+A small, rules-based day-trading bot for US stocks on Interactive Brokers, with two strategies (one runs at a time):
+
 - **Opening range** (`orb`, default): a breakout of the first 5 minutes on a fixed list of large stocks
   (SOXL, NVDA, AMD and others). Backtested over 3 years: no reliable edge. [docs/STRATEGY.md](docs/STRATEGY.md)
-- **Small-cap gappers** (`smallcap`, **running on paper now**): IBKR's scanner finds stocks up 20%+, and the bot
+- **Small-cap gappers** (`smallcap`, **built; paper trading waits for real-time data**): IBKR's scanner finds stocks up 20%+, and the bot
   buys the first clean break of the premarket high. Paper only. [docs/SMALLCAP.md](docs/SMALLCAP.md)
 
 [![The small-cap strategy on one page: scan, filter, signal, buy, exit; a worked GAPR trade; the safety limits; how the paper test is judged](docs/img/smallcap-strategy.png)](docs/img/smallcap-strategy.png)
