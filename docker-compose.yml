@@ -77,9 +77,35 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # PAPER options trader on Tiger Brokers: one SPY put credit spread at a time (docs/TIGER-TRADER.md).
+  # Refuses to start unless the account is a Tiger paper account. Off unless started with --profile tiger-trader.
+  tiger-trader:
+    profiles: ["tiger-trader"]
+    build: ./tiger-trader
+    restart: unless-stopped
+    environment:
+      TIGER_CONFIG_FILE: /run/keys/tiger_openapi_config.properties   # the Demo (paper) account config
+      CHECK_ONLY: ${CHECK_ONLY:-false}
+      SMOKE_TEST: ${SMOKE_TEST:-false}
+      TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-500}
+      TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-500}
+      # No NEW spreads on these days (exits keep running), e.g. while the computer is off for travel
+      TIGER_TRADER_PAUSE_ENTRIES: ${TIGER_TRADER_PAUSE_ENTRIES:-}
+      TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+    volumes:
+      - tiger-trader-data:/app/data
+      - ./secrets/tiger_openapi_config.properties:/run/keys/tiger_openapi_config.properties:ro
+      - ./secrets/telegram_token.txt:/run/keys/telegram_token.txt:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
   trader-data:
   tiger-data:
+  tiger-trader-data:
 
 secrets:
   ib_password:

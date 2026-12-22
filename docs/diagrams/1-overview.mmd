@@ -22,16 +22,21 @@ flowchart TB
         subgraph gwbox["<b>ib-gateway container</b>"]
             gw["<b>IB Gateway</b><br/>logged-in link to IBKR"]:::io
         end
-        subgraph tigerbox["<b>tiger-collector</b> · optional"]
-            tc["<b>Option-chain snapshots</b><br/>SPY + QQQ, 15:45 NY<br/>read-only, no order code"]:::logic
-            tdisk[("<b>data/options/</b>")]:::state
+        subgraph tigerbox["<b>Tiger options</b> · optional, 2 containers"]
+            direction TB
+            tc["<b>tiger-collector</b><br/>SPY + QQQ option chains<br/>15:45 NY · read-only,<br/>no order code"]:::logic
+            tt["<b>tiger-trader</b><br/>one SPY put spread at a time<br/>PAPER account only"]:::logic
+            tpaper["<b>Paper check</b><br/>refuses a real account"]:::safety
+            tdisk[("<b>option chains,</b><br/>trades.csv, state")]:::state
             tc --- tdisk
+            tt --> tpaper
+            tt --- tdisk
         end
     end
     subgraph net["<b>Internet</b>"]
         direction LR
         ibkrcloud["<b>IBKR servers</b><br/>paper account"]:::ext
-        tigercloud["<b>Tiger Brokers</b><br/>option quotes"]:::ext
+        tigercloud["<b>Tiger Brokers</b><br/>option quotes,<br/>paper account"]:::ext
         tgcloud["<b>Telegram</b>"]:::ext
     end
     you(["<b>You</b><br/>phone + laptop"]):::person
@@ -40,6 +45,7 @@ flowchart TB
     gw == "TLS" ==> ibkrcloud
     tg == "HTTPS" ==> tgcloud
     tc == "HTTPS, read-only" ==> tigercloud
+    tpaper == "HTTPS, paper orders" ==> tigercloud
     tgcloud <==> you
 
     classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111

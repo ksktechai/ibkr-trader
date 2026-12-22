@@ -1,0 +1,325 @@
+package nz.co.ksktech.tigertrader;
+
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
+import com.tigerbrokers.stock.openapi.client.config.ClientConfig;
+import com.tigerbrokers.stock.openapi.client.https.client.TigerHttpClient;
+import com.tigerbrokers.stock.openapi.client.https.domain.contract.item.ContractItem;
+import com.tigerbrokers.stock.openapi.client.https.domain.option.item.OptionChainItem;
+import com.tigerbrokers.stock.openapi.client.https.domain.option.item.OptionRealTimeQuote;
+import com.tigerbrokers.stock.openapi.client.https.domain.option.item.OptionRealTimeQuoteGroup;
+import com.tigerbrokers.stock.openapi.client.https.domain.option.model.OptionChainFilterModel;
+import com.tigerbrokers.stock.openapi.client.https.domain.option.model.OptionChainModel;
+import com.tigerbrokers.stock.openapi.client.https.domain.quote.item.KlineItem;
+import com.tigerbrokers.stock.openapi.client.https.domain.quote.item.KlinePoint;
+import com.tigerbrokers.stock.openapi.client.https.domain.quote.item.QuoteDelayItem;
+import com.tigerbrokers.stock.openapi.client.https.domain.quote.item.RealTimeQuoteItem;
+import com.tigerbrokers.stock.openapi.client.https.domain.trade.item.ContractLeg;
+import com.tigerbrokers.stock.openapi.client.https.request.TigerHttpRequest;
+import com.tigerbrokers.stock.openapi.client.https.request.option.OptionChainQueryV3Request;
+import com.tigerbrokers.stock.openapi.client.https.request.option.OptionExpirationQueryRequest;
+import com.tigerbrokers.stock.openapi.client.https.request.quote.QuoteDelayRequest;
+import com.tigerbrokers.stock.openapi.client.https.request.quote.QuoteKlineRequest;
+import com.tigerbrokers.stock.openapi.client.https.request.quote.QuoteRealTimeQuoteRequest;
+import com.tigerbrokers.stock.openapi.client.https.request.trade.TradeOrderRequest;
+import com.tigerbrokers.stock.openapi.client.https.response.TigerHttpResponse;
+import com.tigerbrokers.stock.openapi.client.https.response.TigerResponse;
+import com.tigerbrokers.stock.openapi.client.https.response.option.OptionChainResponse;
+import com.tigerbrokers.stock.openapi.client.https.response.option.OptionExpirationResponse;
+import com.tigerbrokers.stock.openapi.client.https.response.quote.QuoteDelayResponse;
+import com.tigerbrokers.stock.openapi.client.https.response.quote.QuoteKlineResponse;
+import com.tigerbrokers.stock.openapi.client.https.response.quote.QuoteRealTimeQuoteResponse;
+import com.tigerbrokers.stock.openapi.client.https.response.trade.TradeOrderResponse;
+import com.tigerbrokers.stock.openapi.client.struct.enums.ActionType;
+import com.tigerbrokers.stock.openapi.client.struct.enums.ComboType;
+import com.tigerbrokers.stock.openapi.client.struct.enums.KType;
+import com.tigerbrokers.stock.openapi.client.struct.enums.Market;
+import com.tigerbrokers.stock.openapi.client.struct.enums.MethodName;
+import com.tigerbrokers.stock.openapi.client.struct.enums.OrderType;
+import com.tigerbrokers.stock.openapi.client.struct.enums.Right;
+import com.tigerbrokers.stock.openapi.client.struct.enums.SecType;
+import com.tigerbrokers.stock.openapi.client.struct.enums.TimeInForce;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * {@link Broker} over Tiger's official Java SDK. Every call is logged by {@link Wire} (never the key or the full
+ * account). Orders: DAY limit orders on single US put options, tagged {@code taihoro}. The one multi-leg call
+ * ({@link #placeVerticalForSmokeTest}) is only used by the smoke test, outside market hours.
+ */
+public final class TigerApi implements Broker {
+
+    private static final DateTimeFormatter BASIC = DateTimeFormatter.BASIC_ISO_DATE;
+
+    private final TigerHttpClient client;
+    private final String account;
+    private final ZoneId zone;
+    private final Wire wire = Wire.stdout();
+
+    /** {@code configDir} holds Tiger's tiger_openapi_config.properties; the SDK reads it and may write a token. */
+    public TigerApi(Path configDir, String account, ZoneId zone) {
+        ClientConfig cfg = new ClientConfig();
+        cfg.configFilePath = configDir.toString();
+        this.client = TigerHttpClient.getInstance().clientConfig(cfg);
+        this.account = account;
+        this.zone = zone;
+    }
+
+    @Override
+    public String account() {
+        return account;
+    }
+
+    @Override
+    public String accountsJson() {
+        TigerHttpResponse r = wire.call("accounts", () -> check(client.execute(withBiz(MethodName.ACCOUNTS, new JSONObject()))),
+                x -> count(x.getData()) + " accounts");
+        return r.getData();
+    }
+
+    @Override
+    public void grabQuotes() {
+        wire.call("grabQuotePermission", () -> check(client.execute(new TigerHttpRequest(MethodName.GRAB_QUOTE_PERMISSION))),
+                x -> "ok");
+    }
+
+    @Override
+    public Spot spot(String symbol) {
+        try {
+            QuoteRealTimeQuoteResponse r = wire.call("realTimeQuote " + symbol,
+                    () -> check(client.execute(QuoteRealTimeQuoteRequest.newRequest(List.of(symbol)))),
+                    x -> x.getRealTimeQuoteItems() == null || x.getRealTimeQuoteItems().isEmpty() ? "no quote"
+                            : "last " + x.getRealTimeQuoteItems().getFirst().getLatestPrice());
+            RealTimeQuoteItem q = r.getRealTimeQuoteItems().getFirst();
+            return new Spot(q.getLatestPrice(), q.getLatestTime() == null ? null : Instant.ofEpochMilli(q.getLatestTime()), false);
+        } catch (IllegalStateException e) {
+            if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("permission")) throw e;
+        }
+        QuoteDelayResponse r = wire.call("delayedQuote " + symbol,
+                () -> check(client.execute(QuoteDelayRequest.newRequest(List.of(symbol)))),
+                x -> x.getQuoteDelayItems() == null || x.getQuoteDelayItems().isEmpty() ? "no quote"
+                        : "close " + x.getQuoteDelayItems().getFirst().getClose());
+        if (r.getQuoteDelayItems() == null || r.getQuoteDelayItems().isEmpty()) throw new IllegalStateException("no quote for " + symbol);
+        QuoteDelayItem q = r.getQuoteDelayItems().getFirst();
+        return new Spot(q.getClose(), q.getTime() == null ? null : Instant.ofEpochMilli(q.getTime()), true);
+    }
+
+    @Override
+    public List<LocalDate> expirations(String symbol) {
+        OptionExpirationResponse r = wire.call("optionExpirations " + symbol,
+                () -> check(client.execute(OptionExpirationQueryRequest.of(List.of(symbol)))),
+                x -> x.getOptionExpirationItems() == null ? "none" : x.getOptionExpirationItems().size() + " items");
+        List<LocalDate> out = new ArrayList<>();
+        if (r.getOptionExpirationItems() == null) return out;
+        for (var item : r.getOptionExpirationItems()) {
+            if (item.getDates() != null && !item.getDates().isEmpty()) {
+                for (String d : item.getDates()) out.add(parseDate(d));
+            } else if (item.getTimestamps() != null) {
+                for (Long ts : item.getTimestamps()) out.add(Instant.ofEpochMilli(ts).atZone(zone).toLocalDate());
+            }
+        }
+        return out.stream().distinct().sorted().toList();
+    }
+
+    @Override
+    public List<OptionQuote> chain(String symbol, LocalDate expiry) {
+        OptionChainQueryV3Request req = OptionChainQueryV3Request.of(List.of(new OptionChainModel(symbol, expiry.toString())),
+                new OptionChainFilterModel(), Market.US);
+        req.setReturnGreekValue(true);
+        OptionChainResponse r = wire.call("optionChain " + symbol + " " + expiry, () -> check(client.execute(req)),
+                x -> x.getOptionChainItems() == null ? "none" : x.getOptionChainItems().stream()
+                        .mapToInt(i -> i.getItems() == null ? 0 : i.getItems().size() * 2).sum() + " options");
+        List<OptionQuote> out = new ArrayList<>();
+        if (r.getOptionChainItems() == null) return out;
+        for (OptionChainItem item : r.getOptionChainItems()) {
+            LocalDate exp = Instant.ofEpochMilli(item.getExpiry()).atZone(zone).toLocalDate();
+            if (item.getItems() == null) continue;
+            for (OptionRealTimeQuoteGroup g : item.getItems()) {
+                if (g.getPut() != null) out.add(map(exp, g.getPut(), "PUT"));
+                if (g.getCall() != null) out.add(map(exp, g.getCall(), "CALL"));
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public List<Double> dailyCloses(String symbol, int days, LocalDate today) {
+        QuoteKlineRequest req = QuoteKlineRequest.newRequest(List.of(symbol), KType.day).withLimit(days + 10);
+        QuoteKlineResponse r = wire.call("dailyBars " + symbol, () -> check(client.execute(req)),
+                x -> x.getKlineItems() == null || x.getKlineItems().isEmpty() || x.getKlineItems().getFirst().getItems() == null
+                        ? "none" : x.getKlineItems().getFirst().getItems().size() + " bars");
+        List<Double> closes = new ArrayList<>();
+        if (r.getKlineItems() == null) return closes;
+        for (KlineItem k : r.getKlineItems()) {
+            if (k.getItems() == null) continue;
+            k.getItems().stream()
+                    .filter(p -> p.getTime() != null && p.getClose() != null
+                            && Instant.ofEpochMilli(p.getTime()).atZone(zone).toLocalDate().isBefore(today))
+                    .sorted(java.util.Comparator.comparing(KlinePoint::getTime))
+                    .forEach(p -> closes.add(p.getClose()));
+        }
+        return closes.size() > days ? closes.subList(closes.size() - days, closes.size()) : closes;
+    }
+
+    @Override
+    public long placeLimit(Put put, boolean buy, int qty, double limit) {
+        ContractItem contract = ContractItem.buildOptionContract(put.underlying(), put.expiry().format(BASIC),
+                put.strike().doubleValue(), "PUT");
+        TradeOrderRequest req = TradeOrderRequest.buildLimitOrder(account, contract, buy ? ActionType.BUY : ActionType.SELL,
+                qty, limit);
+        req.setTimeInForce(TimeInForce.DAY);
+        req.setUserMark("taihoro");
+        TradeOrderResponse r = wire.call("placeOrder " + (buy ? "BUY " : "SELL ") + qty + " " + put.describe() + " LMT " + limit,
+                () -> check(client.execute(req)), x -> "order " + (x.getItem() == null ? "?" : x.getItem().getId()));
+        if (r.getItem() == null || r.getItem().getId() <= 0) throw new IllegalStateException("Tiger returned no order id");
+        return r.getItem().getId();
+    }
+
+    @Override
+    public OrderState order(long id) {
+        JSONObject biz = new JSONObject();
+        biz.put("account", account);
+        biz.put("id", id);
+        TigerHttpResponse r = wire.call("order " + id, () -> check(client.execute(withBiz(MethodName.ORDERS, biz))),
+                x -> summary(parseOrder(id, x.getData())));
+        return parseOrder(id, r.getData());
+    }
+
+    @Override
+    public void cancel(long id) {
+        JSONObject biz = new JSONObject();
+        biz.put("account", account);
+        biz.put("id", id);
+        wire.call("cancelOrder " + id, () -> check(client.execute(withBiz(MethodName.CANCEL_ORDER, biz))), x -> "ok");
+    }
+
+    @Override
+    public List<OptionPosition> optionPositions(String underlying) {
+        JSONObject biz = new JSONObject();
+        biz.put("account", account);
+        biz.put("sec_type", "OPT");
+        biz.put("market", "US");
+        biz.put("symbol", underlying);
+        TigerHttpResponse r = wire.call("positions OPT " + underlying, () -> check(client.execute(withBiz(MethodName.POSITIONS, biz))),
+                x -> parsePositions(x.getData(), underlying).size() + " option positions");
+        return parsePositions(r.getData(), underlying);
+    }
+
+    /**
+     * Smoke test only: a 1-lot vertical put spread as one multi-leg order (sell {@code shortPut}, buy
+     * {@code longPut}). Called outside market hours, when Tiger doesn't match US options, then cancelled at once.
+     */
+    long placeVerticalForSmokeTest(Put shortPut, Put longPut, double limit) {
+        List<ContractLeg> legs = List.of(
+                new ContractLeg(SecType.OPT, shortPut.underlying(), Position.plain(shortPut.strike()),
+                        shortPut.expiry().format(BASIC), Right.PUT, ActionType.SELL, 1),
+                new ContractLeg(SecType.OPT, longPut.underlying(), Position.plain(longPut.strike()),
+                        longPut.expiry().format(BASIC), Right.PUT, ActionType.BUY, 1));
+        TradeOrderRequest req = TradeOrderRequest.buildMultiLegOrder(account, legs, ComboType.VERTICAL, ActionType.SELL,
+                1, OrderType.LMT, limit, null, null);
+        TradeOrderResponse r = wire.call("placeOrder VERTICAL SELL " + shortPut.describe() + " / BUY " + longPut.describe()
+                + " LMT " + limit, () -> check(client.execute(req)), x -> "order " + (x.getItem() == null ? "?" : x.getItem().getId()));
+        if (r.getItem() == null || r.getItem().getId() <= 0) throw new IllegalStateException("Tiger returned no order id");
+        return r.getItem().getId();
+    }
+
+    // ---- parsing (package-private for tests) ---------------------------------------------------------------
+
+    static OrderState parseOrder(long id, String data) {
+        JSONObject o = firstObject(data);
+        if (o == null) return new OrderState(id, "Unknown", 0, null, null, "no order data");
+        String status = o.getString("status");
+        long filled = o.getLongValue("filledQuantity");
+        Double avg = o.getDouble("avgFillPrice");
+        Double commission = o.getDouble("commission");
+        String reason = o.getString("reason") != null ? o.getString("reason") : o.getString("remark");
+        return new OrderState(id, status == null ? "Unknown" : status, filled, avg, commission, reason);
+    }
+
+    static List<OptionPosition> parsePositions(String data, String underlying) {
+        List<OptionPosition> out = new ArrayList<>();
+        if (data == null || data.isBlank()) return out;
+        Object parsed = JSON.parse(data);
+        JSONArray items = parsed instanceof JSONArray a ? a
+                : parsed instanceof JSONObject o && o.getJSONArray("items") != null ? o.getJSONArray("items") : new JSONArray();
+        for (int i = 0; i < items.size(); i++) {
+            JSONObject p = items.getJSONObject(i);
+            if (p.getString("symbol") != null && !underlying.equalsIgnoreCase(p.getString("symbol").trim())) continue;
+            String secType = p.getString("secType");
+            if (secType != null && !"OPT".equalsIgnoreCase(secType)) continue;
+            LocalDate expiry;
+            BigDecimal strike;
+            String right;
+            if (p.getString("expiry") != null && p.getString("strike") != null) {
+                expiry = parseDate(p.getString("expiry"));
+                strike = new BigDecimal(p.getString("strike"));
+                right = p.getString("right") == null ? "" : p.getString("right").toUpperCase();
+            } else {
+                // OCC identifier, e.g. "SPY   270129P00640000"
+                String id = p.getString("identifier").replace(" ", "");
+                String tail = id.substring(id.length() - 15);
+                expiry = LocalDate.parse("20" + tail.substring(0, 6), BASIC);
+                right = tail.charAt(6) == 'P' ? "PUT" : "CALL";
+                strike = new BigDecimal(tail.substring(7)).movePointLeft(3);
+            }
+            if (right.startsWith("P")) right = "PUT";
+            else if (right.startsWith("C")) right = "CALL";
+            long qty = p.containsKey("position") ? p.getLongValue("position") : Math.round(p.getDoubleValue("positionQty"));
+            out.add(new OptionPosition(expiry, Position.norm(strike), right, qty));
+        }
+        return out;
+    }
+
+    private static JSONObject firstObject(String data) {
+        if (data == null || data.isBlank()) return null;
+        Object parsed = JSON.parse(data);
+        if (parsed instanceof JSONArray a) return a.isEmpty() ? null : a.getJSONObject(0);
+        if (parsed instanceof JSONObject o) {
+            JSONArray items = o.getJSONArray("items");
+            if (items != null) return items.isEmpty() ? null : items.getJSONObject(0);
+            return o;
+        }
+        return null;
+    }
+
+    private static String summary(OrderState s) {
+        return s.status() + ", filled " + s.filled() + (s.avgPrice() == null ? "" : " at " + s.avgPrice())
+                + (s.reason() == null || s.reason().isBlank() ? "" : " (" + s.reason() + ")");
+    }
+
+    private static int count(String data) {
+        JSONObject o = data == null ? null : JSON.parseObject(data);
+        return o == null || o.getJSONArray("items") == null ? 0 : o.getJSONArray("items").size();
+    }
+
+    private static TigerHttpRequest withBiz(MethodName method, JSONObject biz) {
+        TigerHttpRequest req = new TigerHttpRequest(method);
+        req.setBizContent(biz.toJSONString());
+        return req;
+    }
+
+    private static OptionQuote map(LocalDate expiry, OptionRealTimeQuote q, String fallbackRight) {
+        String right = q.getRight() == null ? fallbackRight : q.getRight().toUpperCase().startsWith("P") ? "PUT" : "CALL";
+        return new OptionQuote(expiry, q.getStrike() == null ? null : new BigDecimal(q.getStrike()), right,
+                q.getBidPrice(), q.getAskPrice(), q.getDelta());
+    }
+
+    static LocalDate parseDate(String d) {
+        String s = d.trim();
+        return s.length() == 8 && s.chars().allMatch(Character::isDigit) ? LocalDate.parse(s, BASIC) : LocalDate.parse(s);
+    }
+
+    private static <T extends TigerResponse> T check(T r) {
+        if (r == null) throw new IllegalStateException("no response from Tiger");
+        if (!r.isSuccess()) throw new IllegalStateException("Tiger " + r.getCode() + ": " + r.getMessage());
+        return r;
+    }
+}

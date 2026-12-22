@@ -96,6 +96,16 @@ virtual trades; the optional Tiger collector saves SPY/QQQ option chains. None o
 
 ---
 
+## 13. Tiger paper options bot (optional)
+
+A separate container trades one SPY put credit spread at a time on Tiger Brokers' **paper** account
+([TIGER-TRADER.md](TIGER-TRADER.md)). It refuses to start unless Tiger lists the account as `PAPER`. Every 5 minutes
+during US hours it either manages the open spread (exit at 50% profit, at a loss of 2x the credit, or 21 days before
+expiry) or, once a day, looks for a new one. Legs go one at a time in the safe order: the long put is bought first
+and sold last, so the risk is always limited to the spread's width.
+
+<img src="diagrams/13-tiger-trader.png" width="620" alt="Tiger paper bot every 5 minutes: HALT file or unexpected positions stop it; with a spread open it values it and exits by buying back the short put then selling the long put; without one, once a day between 10:00 and 15:00 and only above the 20-day average, it picks a 30-delta, 30-45 day, 5-wide spread, buys the long put, then sells the short put or sells the long put back">
+
 ## Editing the diagrams
 
 Edit the `.mmd` file, then re-render its image (needs Node and Chrome):

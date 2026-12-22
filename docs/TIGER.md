@@ -162,13 +162,12 @@ minute or two. More symbols take longer.
 | Telegram says `skipped: no trade today` on a weekday | A US market holiday | Normal: nothing to save that day |
 | No Telegram line at all | Telegram isn't set up, or the token file is missing | The snapshot still runs; check `docker compose logs tiger-collector` |
 
-## What comes next (not built yet)
+## What comes next
 
-1. A written, rule-based options strategy with a defined maximum loss per trade (for example SPY/QQQ put credit
-   spreads only when the index is above its 20-day average). Never naked option selling.
-2. A backtest on the saved data, with the same honesty checks as the stock backtest.
-3. Paper trading on Tiger's demo account for 2-3 months, with the same safety rails as the IBKR bot: paper-only lock,
-   maximum loss known before every order, daily and weekly loss limits, Telegram alerts, no AI in the order path.
+1. **Paper trading (built 22 Dec 2026):** a separate bot trades one SPY put credit spread at a time on Tiger's demo
+   account: [TIGER-TRADER.md](TIGER-TRADER.md). It refuses to run on a real account.
+2. A backtest on the saved option chains, with the same honesty checks as the stock backtest, to compare with the
+   paper results after a few months.
 
 Personal experiment, not financial advice. Options can lose money quickly; strategies that win often can still lose
 far more on a bad day than they make on a good one.

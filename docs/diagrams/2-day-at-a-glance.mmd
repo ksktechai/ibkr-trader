@@ -9,10 +9,11 @@ flowchart TB
     subgraph pm["Rest of the day"]
         direction LR
         d["<b>Until close</b><br/>IBKR holds the<br/>stop + target"]:::ext
+        t["<b>09:45 – 15:50 · optional</b><br/>Tiger paper bot: may open<br/>one SPY spread 10:00 – 15:00,<br/>checks exits every 5 min"]:::state
         k["<b>15:45 · optional</b><br/>Tiger option-chain<br/>snapshot"]:::state
-        e["<b>15:50</b><br/>Close everything<br/>(12:50 on half days)"]:::safety
+        e["<b>15:50</b><br/>IBKR bot closes everything<br/>(12:50 on half days)<br/>Tiger spreads stay open"]:::safety
         f["<b>16:10</b><br/>Summary to Telegram"]:::io
-        d --> k --> e --> f
+        d --> t --> k --> e --> f
     end
     subgraph after["After the close: learning, read-only"]
         direction LR

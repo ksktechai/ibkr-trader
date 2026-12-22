@@ -1,0 +1,145 @@
+package nz.co.ksktech.tigertrader;
+
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class RulesTest {
+
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 22);
+    private final Rules rules = Rules.defaults();
+
+    @Test
+    void defaultsAreTheAgreedPlan() {
+        assertThat(rules.underlying()).isEqualTo("SPY");
+        assertThat(rules.targetDelta()).isEqualTo(0.30);
+        assertThat(rules.width()).isEqualTo(5.0);
+        assertThat(rules.takeProfit()).isEqualTo(0.5);
+        assertThat(rules.stopMultiple()).isEqualTo(2.0);
+        assertThat(rules.exitDays()).isEqualTo(21);
+        assertThat(rules.contracts()).isEqualTo(1);
+        assertThat(rules.describe()).contains("SPY put credit spread", "max loss USD 500");
+    }
+
+    @Test
+    void envOverridesButKeepsTheLimits() {
+        Rules r = Rules.fromEnv(Map.of("TIGER_TRADER_UNDERLYING", "qqq", "TIGER_TRADER_MAX_LOSS_USD", "300"));
+        assertThat(r.underlying()).isEqualTo("QQQ");
+        assertThat(r.maxLossUsd()).isEqualTo(300);
+        assertThat(r.contracts()).isEqualTo(1);
+        assertThatThrownBy(() -> Rules.fromEnv(Map.of("TIGER_TRADER_UNDERLYING", "TSLA")))
+                .hasMessageContaining("only SPY or QQQ");
+        assertThatThrownBy(() -> Rules.fromEnv(Map.of("TIGER_TRADER_MIN_CREDIT", "6")))
+                .hasMessageContaining("bad width/credit");
+    }
+
+    @Test
+    void expiryWithinWindowNearestTarget() {
+        SpreadPicker p = new SpreadPicker(rules);
+        List<LocalDate> exp = List.of(TODAY.plusDays(10), TODAY.plusDays(29), TODAY.plusDays(32), TODAY.plusDays(39),
+                TODAY.plusDays(46));
+        assertThat(p.expiry(exp, TODAY)).contains(TODAY.plusDays(39));
+        assertThat(p.expiry(List.of(TODAY.plusDays(20), TODAY.plusDays(50)), TODAY)).isEmpty();
+    }
+
+    @Test
+    void picksThirtyDeltaAndFiveLower() {
+        LocalDate e = TODAY.plusDays(38);
+        List<OptionQuote> chain = List.of(
+                FakeBroker.put(e, 700, 6.00, 6.10, -0.40),
+                FakeBroker.put(e, 690, 4.00, 4.10, -0.31),
+                FakeBroker.put(e, 685, 2.90, 3.00, -0.25),
+                FakeBroker.put(e, 680, 2.10, 2.20, -0.20));
+        SpreadPicker.Result r = new SpreadPicker(rules).pick(chain, e);
+        assertThat(r.candidate()).isPresent();
+        SpreadPicker.Candidate c = r.candidate().get();
+        assertThat(c.shortStrike()).isEqualByComparingTo("690");
+        assertThat(c.longStrike()).isEqualByComparingTo("685");
+        assertThat(c.midCredit()).isEqualTo(1.10);
+        assertThat(c.maxLossUsd()).isEqualTo(390);
+    }
+
+    @Test
+    void refusesThinCreditWideQuotesAndMissingStrikes() {
+        LocalDate e = TODAY.plusDays(38);
+        SpreadPicker p = new SpreadPicker(rules);
+        assertThat(p.pick(List.of(FakeBroker.put(e, 690, 4.00, 4.10, -0.30), FakeBroker.put(e, 685, 3.40, 3.50, -0.26)), e)
+                .reason()).contains("below the minimum");
+        assertThat(p.pick(List.of(FakeBroker.put(e, 690, 3.50, 4.50, -0.30), FakeBroker.put(e, 685, 2.40, 2.50, -0.26)), e)
+                .reason()).contains("too wide");
+        assertThat(p.pick(List.of(FakeBroker.put(e, 690, 4.00, 4.10, -0.30)), e).reason()).contains("no 685");
+        assertThat(p.pick(List.of(FakeBroker.put(e, 690, 4.00, 4.10, -0.50)), e).reason()).contains("too far");
+    }
+
+    @Test
+    void exitRules() {
+        ExitRule x = new ExitRule(rules);
+        LocalDate exp = TODAY.plusDays(35);
+        assertThat(x.decide(1.20, 0.90, exp, TODAY)).isEqualTo(ExitRule.Exit.HOLD);
+        assertThat(x.decide(1.20, 0.60, exp, TODAY)).isEqualTo(ExitRule.Exit.TAKE_PROFIT);
+        assertThat(x.decide(1.20, 3.60, exp, TODAY)).isEqualTo(ExitRule.Exit.STOP_LOSS);
+        assertThat(x.decide(1.20, 3.50, exp, TODAY)).isEqualTo(ExitRule.Exit.HOLD);
+        assertThat(x.decide(1.20, 0.90, TODAY.plusDays(21), TODAY)).isEqualTo(ExitRule.Exit.TIME);
+    }
+
+    @Test
+    void ladderStepsFromMidToTheFarSideWithinTheLimit() {
+        assertThat(Prices.ladder(1.00, 1.20, true, 4, null)).containsExactly(1.10, 1.13, 1.15, 1.18, 1.20);
+        assertThat(Prices.ladder(1.00, 1.20, false, 4, null)).containsExactly(1.10, 1.08, 1.05, 1.03, 1.00);
+        assertThat(Prices.ladder(1.00, 1.20, false, 4, 1.06)).containsExactly(1.10, 1.08);
+        assertThat(Prices.ladder(1.00, 1.20, true, 4, 1.05)).isEmpty();
+    }
+
+    @Test
+    void paperOnly() {
+        String paper = "{\"items\":[{\"account\":\"20191221901212121\",\"accountType\":\"PAPER\"},"
+                + "{\"account\":\"50129912\",\"accountType\":\"STANDARD\"}]}";
+        assertThat(PaperCheck.problem("20191221901212121", paper)).isEmpty();
+        assertThat(PaperCheck.problem("50129912", paper)).get().asString().contains("17 digits");
+        assertThat(PaperCheck.problem("U5755619", paper)).isPresent();
+        assertThat(PaperCheck.problem("20191221901212999", paper)).get().asString().contains("not in Tiger's account list");
+        assertThat(PaperCheck.problem("20191221901212121",
+                "{\"items\":[{\"account\":\"20191221901212121\",\"accountType\":\"STANDARD\"}]}")).isPresent();
+        assertThat(PaperCheck.problem("", paper)).isPresent();
+        assertThat(PaperCheck.problem("20191221901212121", null)).isPresent();
+        assertThat(PaperCheck.mask("20191221901212121")).isEqualTo("***2121");
+    }
+
+    @Test
+    void smokeTestOnlyOutsideMarketHours() {
+        ZoneId ny = ZoneId.of("America/New_York");
+        assertThat(SmokeTest.outsideMarketHours(ZonedDateTime.of(2026, 12, 22, 3, 0, 0, 0, ny), ny)).isTrue();
+        assertThat(SmokeTest.outsideMarketHours(ZonedDateTime.of(2026, 12, 22, 9, 26, 0, 0, ny), ny)).isFalse();
+        assertThat(SmokeTest.outsideMarketHours(ZonedDateTime.of(2026, 12, 22, 15, 59, 0, 0, ny), ny)).isFalse();
+        assertThat(SmokeTest.outsideMarketHours(ZonedDateTime.of(2026, 12, 22, 16, 10, 0, 0, ny), ny)).isTrue();
+        assertThat(SmokeTest.outsideMarketHours(ZonedDateTime.of(2026, 12, 26, 12, 0, 0, 0, ny), ny)).isTrue();
+    }
+
+    @Test
+    void parsesTigerOrderAndPositions() {
+        Broker.OrderState s = TigerApi.parseOrder(7, "{\"id\":7,\"status\":\"Filled\",\"filledQuantity\":1,"
+                + "\"avgFillPrice\":1.23,\"commission\":0.65}");
+        assertThat(s.filled(1)).isTrue();
+        assertThat(s.avgPrice()).isEqualTo(1.23);
+        assertThat(s.fee()).isEqualTo(0.65);
+        assertThat(TigerApi.parseOrder(7, "{\"items\":[{\"status\":\"Cancelled\",\"filledQuantity\":0}]}").done()).isTrue();
+        assertThat(TigerApi.parseOrder(7, "{\"status\":\"Submitted\"}").done()).isFalse();
+        assertThat(TigerApi.parseOrder(7, null).status()).isEqualTo("Unknown");
+
+        var p = TigerApi.parsePositions("{\"items\":[{\"symbol\":\"SPY\",\"secType\":\"OPT\",\"expiry\":\"20270129\","
+                + "\"strike\":\"640.0\",\"right\":\"PUT\",\"position\":-1},"
+                + "{\"symbol\":\"SPY\",\"secType\":\"OPT\",\"identifier\":\"SPY   270129P00635000\",\"positionQty\":1.0},"
+                + "{\"symbol\":\"AAPL\",\"secType\":\"OPT\",\"expiry\":\"20270129\",\"strike\":\"200\",\"right\":\"CALL\",\"position\":1}]}", "SPY");
+        assertThat(p).containsExactly(
+                new Broker.OptionPosition(LocalDate.of(2027, 1, 29), new BigDecimal("640"), "PUT", -1),
+                new Broker.OptionPosition(LocalDate.of(2027, 1, 29), new BigDecimal("635"), "PUT", 1));
+    }
+}

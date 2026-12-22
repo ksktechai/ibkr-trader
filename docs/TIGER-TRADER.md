@@ -1,0 +1,144 @@
+# Tiger paper options trader (paper only)
+
+Added 22 Dec 2026. A small bot that trades **one SPY put credit spread at a time** on Tiger Brokers' **paper
+(demo) account**, so we can learn how the strategy behaves with real prices and fake money. It is separate from the
+IBKR bot and from the read-only [option collector](TIGER.md).
+
+**It refuses to run on a real account.** Two checks, both required, before it does anything: the account in the
+config file has 17 digits (Tiger paper IDs do; real ones have 5-10 digits or start with U), and Tiger's own account
+list calls that account `PAPER`. There is no setting to switch it to live.
+
+## The strategy (plain rules, no AI)
+
+| | Rule |
+|---|---|
+| What | Sell a SPY put, buy the put 5 dollars lower, same expiry: a "bull put spread". You receive a credit up front |
+| When | Once a day, between 10:00 and 15:00 New York (8:30 pm and 1:30 am IST), only when no spread is open |
+| Filter | Only when SPY is above its average close of the last 20 days |
+| Which | Expiry 30-45 days out (nearest to 38); the short put is the one nearest to 30 delta (about a 70% chance of expiring worthless) |
+| Size | 1 spread. The credit must be at least 1.00 (USD 100) and the most it can lose at most USD 500 |
+| Take profit | When it can be bought back for half the credit or less |
+| Stop loss | When the loss reaches twice the credit (spread worth 3x the credit) |
+| Time exit | 21 days before expiry, whatever happens: no expiry-week or assignment risk |
+| Weekly limit | No new spread once this week's closed trades have lost USD 500 |
+
+Example: SPY 700; sell the 690 put for 4.05 and buy the 685 put for 2.95: credit 1.10 (USD 110). Best case +110,
+take profit at about +55, stop at about -220, worst case -390.
+
+**How it trades the legs.** Not as one combined order (Tiger's paper account may not support them yet), but one leg
+at a time in the safe order, so the risk is never open-ended:
+
+- opening: **buy the long put first**, then sell the short put; if the short put doesn't fill at an acceptable
+  price, it sells the long put back;
+- closing: **buy back the short put first**, then sell the long put.
+
+Each leg is a limit order: first at the mid price, then up to 4 small steps towards the bid/ask, about a minute
+each. Never a market order, never two orders working at once.
+
+**Safety stops (HALT).** If the account holds options the bot didn't expect (for example you traded SPY options by
+hand in the paper account), or Tiger won't confirm a cancel, the bot writes a HALT file, tells you on Telegram and
+places no more orders until you've looked. See [Resuming after a HALT](#resuming-after-a-halt).
+
+## Setup (once)
+
+You need the Tiger setup from [TIGER.md](TIGER.md) steps 1-3 (the Demo config file in `secrets/` and the API
+options data). Then:
+
+```bash
+git pull
+docker compose --profile tiger-trader build tiger-trader
+```
+
+### 1. Check (read-only, any time)
+
+```bash
+CHECK_ONLY=true docker compose --profile tiger-trader run --rm tiger-trader
+```
+
+Look for:
+```
+[check] paper account ***1234: OK
+[check] SPY 731.48 (delayed) at ...
+[check] 20 daily closes, 20-day average 712.30: above, entries allowed
+[check] SPY option positions: none
+[check] bot state: no spread open, week +USD 0.00
+[check] today's spread: 2027-01-29 695/690 put spread, credit about 1.25 (max loss USD 375)
+[check] CHECK OK
+```
+If the daily closes line says FAILED, the bot works but won't open spreads (it needs the 20-day average): send me
+the line.
+
+### 2. Smoke test (places and cancels two orders, only outside US market hours)
+
+Run it before 7:55 pm IST (09:25 New York) or after 2:35 am IST:
+
+```bash
+SMOKE_TEST=true docker compose --profile tiger-trader run --rm tiger-trader
+```
+
+It buys 1 put at 0.05 (far below its price) and places a spread asking an impossible credit, while the options
+market is closed, so neither can fill; then it cancels both and checks nothing is held. Expect `SMOKE TEST OK`
+(also on Telegram). The multi-leg line may say REJECTED: that's fine, the bot trades one leg at a time.
+
+### 3. Start
+
+```bash
+docker compose --profile tiger-trader up -d tiger-trader
+docker compose logs -f tiger-trader
+```
+
+Telegram: `Tiger PAPER trader started` with the rules. It checks every 5 minutes from 09:45 to 15:50 New York
+(8:15 pm to 2:20 am IST) on trading days.
+
+## What you'll see on Telegram
+
+| When | Message |
+|---|---|
+| Start | `Tiger PAPER trader started.` + the rules, and any open spread |
+| Daily, ~10:00 NY | Either `OPENED SPY 2027-01-29 695/690 put spread for a credit of 1.25 ...` or why not (below the average, credit too small, weekly limit, ...) |
+| Exit | `CLOSED ... (take profit): +USD 58.70 after fees. Week +USD 58.70.` (or stop loss / time) |
+| ~15:45 NY | One status line: the open spread's value and open P&L, or "no spread open" |
+| Problem | `HALTED: ...` (see below) or `error (will retry)` |
+
+## Files
+
+In the `tiger-trader-data` volume, `/app/data/tiger-trader/`:
+
+- `trades.csv`: one row per finished trade: dates, strikes, fill prices, credit, fees, P&L, reason;
+- `state.properties`: the open spread (don't edit while the bot runs);
+- `HALT`: only present when the bot stopped itself.
+
+```bash
+docker compose --profile tiger-trader exec tiger-trader cat /app/data/tiger-trader/trades.csv
+```
+
+## Resuming after a HALT
+
+1. Read the reason on Telegram or with `docker compose logs tiger-trader | grep HALT`.
+2. Open the Tiger app, paper account: make the SPY option positions match what the bot expects (or close them all
+   and also remove `state.properties` if no spread should be open).
+3. Remove the HALT file:
+   ```bash
+   docker compose --profile tiger-trader exec tiger-trader rm /app/data/tiger-trader/HALT
+   ```
+
+## Stop it
+
+```bash
+docker compose stop tiger-trader
+```
+An open spread stays in the paper account; when the bot starts again it picks it up from `state.properties`.
+
+## Settings (optional, in `.env`)
+
+`TIGER_TRADER_MAX_LOSS_USD` (500), `TIGER_TRADER_WEEKLY_LOSS_USD` (500), `TIGER_TRADER_PAUSE_ENTRIES`
+(for example `2027-01-02..2027-01-08`: no new spreads on those New York dates, exits keep running; set it before
+time away with the computer off, then `docker compose --profile tiger-trader up -d tiger-trader`; empty for none). The strategy itself (delta, width, days,
+take profit, stop) is fixed in code (`Rules.java`) so paper results stay comparable; change it only together with
+the docs and tests.
+
+## Honest expectations
+
+Selling put spreads wins most of the time and loses more when it loses: a few weeks of paper wins prove little. The
+plan stays: paper for 2-3 months, compare with a backtest on the collected option chains, and only then talk about
+real money. Personal experiment, not financial advice.

@@ -17,6 +17,7 @@ time below is 1 hour earlier). Weekdays only; US market holidays have no trading
 | 10:00 pm | 11:30 am | Opening range: last new entry |
 | 9:00 pm - 2:20 am | 10:30 am - 3:50 pm | Open trades ride their stop and target at IBKR |
 | 2:15 am | 3:45 pm | Optional Tiger collector: SPY and QQQ option chains saved ([TIGER.md](TIGER.md)) |
+| 8:15 pm - 2:20 am | 9:45 am - 3:50 pm | Optional Tiger paper options bot: checks every 5 minutes; a new spread only 8:30 pm - 1:30 am ([TIGER-TRADER.md](TIGER-TRADER.md)) |
 | 2:20 am | 3:50 pm | Sell everything still open |
 | 2:30 am | 4:00 pm | Market closes |
 | 2:40 am | 4:10 pm | Day summary (trades, P&L, weekly loss limit) |

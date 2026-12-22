@@ -1,0 +1,205 @@
+package nz.co.ksktech.tigertrader;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Properties;
+import java.util.function.Consumer;
+
+/**
+ * Tiger Brokers PAPER options trader (docs/TIGER-TRADER.md).
+ *
+ * <pre>
+ * TIGER_CONFIG_FILE      Tiger's tiger_openapi_config.properties (Demo account), mounted read-only
+ * TIGER_TRADER_DATA_DIR  state.properties, trades.csv, HALT (default /app/data/tiger-trader)
+ * CHECK_ONLY=true        read-only check (paper account, positions, prices, today's spread), then exit
+ * SMOKE_TEST=true        place and cancel two orders outside US market hours, then exit
+ * TIGER_TRADER_*         strategy settings, see {@link Rules#fromEnv}
+ * </pre>
+ */
+public final class Main {
+
+    private static final ZoneId NY = ZoneId.of("America/New_York");
+
+    public static void main(String[] args) throws Exception {
+        Path configFile = Path.of(env("TIGER_CONFIG_FILE", "/run/keys/tiger_openapi_config.properties"));
+        if (!Files.isRegularFile(configFile)) {
+            log("Tiger config file not found at " + configFile + ": see docs/TIGER.md, step 3");
+            System.exit(1);
+        }
+        Path dir = Path.of(env("TIGER_WORK_DIR", "/tmp/tiger-config"));
+        copyConfig(configFile, dir);
+        String account = account(configFile);
+        TigerApi api = new TigerApi(dir, account, NY);
+        Rules rules = Rules.fromEnv(System.getenv());
+        Path data = Path.of(env("TIGER_TRADER_DATA_DIR", "/app/data/tiger-trader"));
+        StateStore store = new StateStore(data);
+        Consumer<String> notify = telegram();
+
+        if (Boolean.parseBoolean(env("CHECK_ONLY", "false"))) {
+            System.exit(check(api, rules, store, data) ? 0 : 1);
+        }
+        if (Boolean.parseBoolean(env("SMOKE_TEST", "false"))) {
+            SmokeTest smoke = new SmokeTest(api, rules, Main::log, NY);
+            boolean ok = smoke.run(ZonedDateTime.now(NY));
+            notify.accept("Tiger paper smoke test:\n" + smoke.report());
+            System.exit(ok ? 0 : 1);
+        }
+
+        Executor executor = new Executor(api, Main::sleep, Main::log,
+                Integer.parseInt(env("TIGER_TRADER_PRICE_STEPS", "4")),
+                Long.parseLong(env("TIGER_TRADER_WAIT_SECONDS", "60")) * 1000, 5000);
+        Trader trader = new Trader(rules, api, store, executor, data, notify, Main::log, NY);
+        Optional<String> paper = trader.paperProblem();
+        if (paper.isPresent()) {
+            log("REFUSING TO START: " + paper.get());
+            notify.accept("Tiger trader refused to start: " + paper.get());
+            System.exit(1);
+        }
+        log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + rules.describe());
+        notify.accept("Tiger PAPER trader started.\n" + rules.describe() + "\nOpen: "
+                + store.position().map(Position::describe).orElse("none")
+                + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
+        long cycle = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5")) * 60_000;
+        Map<String, Instant> lastError = new HashMap<>();
+        while (true) {
+            try {
+                trader.cycle(ZonedDateTime.now(NY));
+            } catch (RuntimeException e) {
+                String msg = e.getClass().getSimpleName() + ": " + e.getMessage();
+                log("cycle failed: " + msg);
+                Instant last = lastError.get(msg);
+                if (last == null || last.isBefore(Instant.now().minus(Duration.ofHours(1)))) {
+                    lastError.put(msg, Instant.now());
+                    notify.accept("Tiger trader error (will retry): " + msg);
+                }
+            }
+            long now = System.currentTimeMillis();
+            sleep(cycle - now % cycle + 1000);
+        }
+    }
+
+    /** Read-only: everything the trader would look at, without placing any order. */
+    static boolean check(TigerApi api, Rules rules, StateStore store, Path data) {
+        try {
+            Optional<String> paper = PaperCheck.problem(api.account(), api.accountsJson());
+            if (paper.isPresent()) {
+                log("[check] NOT A PAPER ACCOUNT: " + paper.get());
+                return false;
+            }
+            log("[check] paper account " + PaperCheck.mask(api.account()) + ": OK");
+            log("[check] rules: " + rules.describe());
+            api.grabQuotes();
+            LocalDate today = ZonedDateTime.now(NY).toLocalDate();
+            Broker.Spot spot = api.spot(rules.underlying());
+            log("[check] " + rules.underlying() + " " + spot.price() + (spot.delayed() ? " (delayed)" : "") + " at "
+                    + (spot.time() == null ? "?" : spot.time().atZone(NY)));
+            try {
+                List<Double> closes = api.dailyCloses(rules.underlying(), rules.smaDays(), today);
+                double sma = closes.stream().mapToDouble(Double::doubleValue).average().orElse(Double.NaN);
+                log(String.format("[check] %d daily closes, %d-day average %.2f: %s", closes.size(), rules.smaDays(), sma,
+                        closes.size() < rules.smaDays() ? "NOT ENOUGH: no entries until this works"
+                                : spot.price() > sma ? "above, entries allowed" : "below, no entries"));
+            } catch (RuntimeException e) {
+                log("[check] daily bars FAILED (" + e.getMessage() + "): the trader won't open spreads until this works");
+            }
+            List<Broker.OptionPosition> held = api.optionPositions(rules.underlying());
+            log("[check] " + rules.underlying() + " option positions: " + (held.isEmpty() ? "none" : held));
+            log("[check] bot state: " + store.position().map(Position::describe).orElse("no spread open")
+                    + ", week " + Trader.money(store.weekPnl(today)));
+            if (Files.exists(data.resolve("HALT"))) log("[check] HALT file present: " + Files.readString(data.resolve("HALT")).trim());
+            SpreadPicker picker = new SpreadPicker(rules);
+            Optional<LocalDate> expiry = picker.expiry(api.expirations(rules.underlying()), today);
+            if (expiry.isEmpty()) {
+                log("[check] no expiry " + rules.minDays() + "-" + rules.maxDays() + " days out");
+            } else {
+                SpreadPicker.Result r = picker.pick(api.chain(rules.underlying(), expiry.get()), expiry.get());
+                log("[check] today's spread: " + r.candidate().map(SpreadPicker.Candidate::describe).orElse("none: " + r.reason())
+                        + " (prices outside market hours can be stale)");
+            }
+            log("[check] CHECK OK");
+            return true;
+        } catch (RuntimeException | IOException e) {
+            log("[check] FAILED: " + e.getMessage());
+            return false;
+        }
+    }
+
+    static String account(Path configFile) throws IOException {
+        Properties p = new Properties();
+        try (Reader r = Files.newBufferedReader(configFile)) {
+            p.load(r);
+        }
+        String a = p.getProperty("account");
+        return a == null ? "" : a.trim();
+    }
+
+    static Path copyConfig(Path file, Path dir) throws IOException {
+        Files.createDirectories(dir);
+        Path target = dir.resolve("tiger_openapi_config.properties");
+        Files.copy(file, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        try {
+            Files.setPosixFilePermissions(target, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        } catch (UnsupportedOperationException ignored) {
+            // not a POSIX file system
+        }
+        return target;
+    }
+
+    private static Consumer<String> telegram() {
+        String chat = System.getenv("TELEGRAM_CHAT_ID");
+        String tokenFile = System.getenv("TELEGRAM_TOKEN_FILE");
+        if (chat == null || chat.isBlank() || tokenFile == null || !Files.exists(Path.of(tokenFile))) return Main::log;
+        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        return text -> {
+            log(text);
+            try {
+                String token = Files.readString(Path.of(tokenFile)).trim();
+                String body = "chat_id=" + URLEncoder.encode(chat, StandardCharsets.UTF_8)
+                        + "&text=" + URLEncoder.encode(text, StandardCharsets.UTF_8);
+                HttpRequest req = HttpRequest.newBuilder(URI.create("https://api.telegram.org/bot" + token + "/sendMessage"))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .timeout(Duration.ofSeconds(15)).POST(HttpRequest.BodyPublishers.ofString(body)).build();
+                HttpResponse<Void> r = http.send(req, HttpResponse.BodyHandlers.discarding());
+                if (r.statusCode() != 200) log("telegram sendMessage HTTP " + r.statusCode());
+            } catch (IOException e) {
+                log("telegram: " + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+    }
+
+    private static String env(String name, String fallback) {
+        String v = System.getenv(name);
+        return v == null || v.isBlank() ? fallback : v.trim();
+    }
+
+    static void sleep(long ms) {
+        try {
+            Thread.sleep(Math.max(0, ms));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    static void log(String s) {
+        System.out.println(Instant.now().atZone(NY).toLocalDateTime().withNano(0) + " " + s);
+    }
+}

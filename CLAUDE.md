@@ -73,5 +73,14 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    without Nasdaq Basic the SPY/QQQ price is Tiger's free delayed quote. Settings come from the
    downloaded secrets/tiger_openapi_config.properties (Demo account); a licence name the SDK (2.7.7)
    doesn't list falls back to its default, which works.
+   Tiger PAPER trader (2026-12-22, owner asked in chat): tiger-trader/ (separate project, profile "tiger-trader",
+   docs/TIGER-TRADER.md). One SPY put credit spread at a time: ~30 delta, 30-45 days, 5 wide, credit >= 1.00, max
+   loss USD 500, only above the 20-day average; exits at 50% profit, 2x credit loss, 21 days left; weekly loss
+   USD 500. Legs one at a time (long first in, short first out), limit orders only, HALT on unexpected positions or
+   unconfirmed cancels. PaperCheck (17-digit ID + accountType PAPER) is a hard gate: never add a live switch
+   without the owner. Smoke test (SMOKE_TEST=true) only outside US hours. 2026-12-22 02:23 NY: CHECK OK (daily bars work,
+   20-day avg 720.17) and SMOKE TEST OK (single-leg place/cancel works). Multi-leg VERTICAL is accepted on paper but
+   was Invalid: Tiger wants SELL + positive price for a credit spread, and rejects unrealistic prices. First live
+   paper session 22 Dec 2026, 8 pm IST. Build/test: cd tiger-trader && mvn test.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
 3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, 3-4 weeks of paper results.

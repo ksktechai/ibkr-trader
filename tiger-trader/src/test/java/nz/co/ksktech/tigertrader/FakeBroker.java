@@ -1,0 +1,102 @@
+package nz.co.ksktech.tigertrader;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Tiger in memory. An order fills at once if its price is good enough for that put ({@link #fillBuyAt} /
+ * {@link #fillSellAt}), otherwise it works until cancelled. Positions follow the fills. Fails a test if two orders
+ * ever work at the same time.
+ */
+class FakeBroker implements Broker {
+
+    String account = "20191221901212121";
+    String accountsJson = "{\"items\":[{\"account\":\"20191221901212121\",\"capability\":\"RegTMargin\","
+            + "\"status\":\"Funded\",\"accountType\":\"PAPER\"}]}";
+    Spot spot;
+    List<Double> closes = new ArrayList<>();
+    List<LocalDate> expirations = new ArrayList<>();
+    final Map<LocalDate, List<OptionQuote>> chains = new HashMap<>();
+    /** strike -> lowest price a BUY fills at (absent: never fills). */
+    final Map<BigDecimal, Double> fillBuyAt = new HashMap<>();
+    /** strike -> highest price a SELL fills at. */
+    final Map<BigDecimal, Double> fillSellAt = new HashMap<>();
+    final Map<String, Long> positions = new HashMap<>();
+    final List<String> orders = new ArrayList<>();
+    boolean cancelIgnored;
+    double commission = 0.65;
+    RuntimeException closesError;
+
+    private final Map<Long, OrderState> states = new HashMap<>();
+    private long nextId = 1000;
+    private int working;
+
+    @Override public String account() { return account; }
+    @Override public String accountsJson() { return accountsJson; }
+    @Override public void grabQuotes() { }
+    @Override public Spot spot(String underlying) { return spot; }
+    @Override public List<LocalDate> expirations(String underlying) { return expirations; }
+    @Override public List<OptionQuote> chain(String underlying, LocalDate expiry) { return chains.getOrDefault(expiry, List.of()); }
+
+    @Override
+    public List<Double> dailyCloses(String underlying, int days, LocalDate today) {
+        if (closesError != null) throw closesError;
+        return closes;
+    }
+
+    @Override
+    public long placeLimit(Put put, boolean buy, int qty, double limit) {
+        if (working > 0) throw new AssertionError("a second order while one is still working");
+        long id = nextId++;
+        orders.add((buy ? "BUY " : "SELL ") + Position.plain(put.strike()) + " @" + String.format("%.2f", limit));
+        Double threshold = (buy ? fillBuyAt : fillSellAt).get(put.strike());
+        boolean fills = threshold != null && (buy ? limit >= threshold - 1e-9 : limit <= threshold + 1e-9);
+        if (fills) {
+            String key = put.expiry() + " " + Position.plain(put.strike());
+            positions.merge(key, buy ? (long) qty : -qty, Long::sum);
+            states.put(id, new OrderState(id, "Filled", qty, limit, commission, null));
+        } else {
+            working++;
+            states.put(id, new OrderState(id, "Submitted", 0, null, null, null));
+        }
+        return id;
+    }
+
+    @Override
+    public OrderState order(long id) {
+        return states.get(id);
+    }
+
+    @Override
+    public void cancel(long id) {
+        if (cancelIgnored) return;
+        OrderState s = states.get(id);
+        if (!s.done()) {
+            working--;
+            states.put(id, new OrderState(id, "Cancelled", 0, null, null, null));
+        }
+    }
+
+    @Override
+    public List<OptionPosition> optionPositions(String underlying) {
+        List<OptionPosition> out = new ArrayList<>();
+        positions.forEach((k, v) -> {
+            String[] f = k.split(" ");
+            out.add(new OptionPosition(LocalDate.parse(f[0]), new BigDecimal(f[1]), "PUT", v));
+        });
+        return out;
+    }
+
+    static OptionQuote put(LocalDate expiry, double strike, double bid, double ask, double delta) {
+        return new OptionQuote(expiry, BigDecimal.valueOf(strike), "PUT", bid, ask, delta);
+    }
+
+    static Spot spotAt(double price, Instant time) {
+        return new Spot(price, time, false);
+    }
+}
