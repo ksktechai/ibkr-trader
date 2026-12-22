@@ -81,6 +81,12 @@ docker compose logs -f trader
 **Check:** a "started" and, at 09:20 New York time, a "Ready for ..." message on Telegram. Times of every job:
 [SCHEDULE.md](SCHEDULE.md). Stop any time with `/pause` on Telegram or `docker compose stop trader`.
 
+## Optional: options data from Tiger Brokers
+
+A separate, read-only container saves SPY/QQQ option chains every weekday for a future options backtest. It needs a
+Tiger account with options, API access, and Tiger's "Option L1 Real-time Data" for the API (USD 1.99/month). Setup
+and check: [TIGER.md](TIGER.md). Skip it if you don't use Tiger: nothing else depends on it.
+
 ## Step 7: keep it honest
 
 - Read the daily paper-vs-backtest comparison ([RECONCILE.md](RECONCILE.md)) and the Friday weekly summary.

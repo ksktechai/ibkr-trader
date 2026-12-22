@@ -65,5 +65,13 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    small-cap rules and none of the daily limits (data/virtual/), in the weekly summary too. Works on delayed data:
    paper can't trade until a real-time US data subscription is active.
    Not done: gateway watchdog (needs a host script; the trader has no Docker access).
+   Tiger Brokers (2026-12-22): for options research on a Tiger account (no IBKR options permission needed). tiger-collector/ is a
+   separate Java 21 project and container (profile "tiger"; Tiger's SDK clashes with Quarkus), read-only: daily
+   15:45 NY SPY/QQQ option chains to data/options/ (docs/TIGER.md). A test forbids order code in it. Next, only
+   with the owner: a defined-risk options strategy, a backtest on the saved chains, then Tiger paper trading.
+   Build/test: cd tiger-collector && mvn test. Needs Tiger's API "Option L1" data (usOptionQuote);
+   without Nasdaq Basic the SPY/QQQ price is Tiger's free delayed quote. Settings come from the
+   downloaded secrets/tiger_openapi_config.properties (Demo account); a licence name the SDK (2.7.7)
+   doesn't list falls back to its default, which works.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
 3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, 3-4 weeks of paper results.

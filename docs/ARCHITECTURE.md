@@ -18,7 +18,7 @@ What runs where. Nothing is exposed to the internet; the bot reaches IBKR only t
 New York times. 09:30 New York = 20:00 India = 03:30 New Zealand (NZ summer). Every step in IST, both strategies:
 [SCHEDULE.md](SCHEDULE.md).
 
-<img src="diagrams/2-day-at-a-glance.png" width="762" alt="Trading day at a glance">
+<img src="diagrams/2-day-at-a-glance.png" width="900" alt="Trading day at a glance: morning preparation and entries, holding, the optional 15:45 Tiger snapshot, 15:50 close, 16:10 summary, then read-only learning jobs: 16:15 movers, 16:20 paper vs backtest, 16:30 history and virtual trades, Friday weekly">
 
 ## 3. 09:20: preparing the day
 The bot loads yesterday's high, low and close, and how much normally trades in the first 5 minutes (opening-range
@@ -84,6 +84,15 @@ The research run (`RESEARCH=true`, [RESEARCH.md](RESEARCH.md)) is manual too, wi
 [STRATEGY.md](STRATEGY.md), [RECONCILE.md](RECONCILE.md).
 
 <img src="diagrams/11-backtest.png" width="760" alt="Backtest architecture: you start the 3-year backtest by hand in a one-off container; the daily comparison runs on a schedule inside the paper bot; both use the same strategy, sizing and risk-guard code as the live engine, and read price bars from IB Gateway">
+
+## 12. Building our own history (read-only)
+
+IBKR keeps no history of its scanner, and nobody keeps cheap option-chain history for us, so the bot records both.
+Morning scans go to `data/scans/`; after the close the minute bars of every scanned stock are saved and replayed as
+virtual trades; the optional Tiger collector saves SPY/QQQ option chains. None of it touches orders. Details:
+[HISTORY.md](HISTORY.md), [TIGER.md](TIGER.md).
+
+<img src="diagrams/12-history.png" width="560" alt="Data collection: morning scans to data/scans; 16:30 minute bars for every scanned stock to data/history, then virtual trades to data/virtual and the Friday weekly summary; the Tiger collector saves option chains at 15:45 to data/options; all feed later backtests">
 
 ---
 

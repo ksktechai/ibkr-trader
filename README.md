@@ -17,6 +17,9 @@ The small-cap strategy on one page ([full rules](docs/SMALLCAP.md), [the trading
 
 One Quarkus service plus IB Gateway, run with Docker Compose on a home lab.
 
+**Options (experimental):** a separate, read-only collector saves daily SPY/QQQ option chains from Tiger Brokers
+for a future options backtest: [docs/TIGER.md](docs/TIGER.md).
+
 **Setting up your own copy?** Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: step by step, with a check
 after each step (also the place to point an AI assistant at).
 
@@ -39,6 +42,8 @@ Each US trading day in the opening-range mode (New York time). Small-cap times, 
 | 11:30 | An entry that has not filled expires at IBKR (and is cancelled by the bot as a backup) |
 | 15:50 | Cancel open orders and close anything still held. Nothing is held overnight. **On half days (e.g. 24 Dec) this happens at 12:50**, 10 minutes before IBKR's actual close; holidays are skipped |
 | 16:10 | Record realised P&L, send a Telegram summary, pause if the weekly loss limit is hit |
+| 16:15 to 16:30 | Read-only learning: top movers vs what the bot watched, paper vs backtest, minute bars of every scanned stock and virtual trades ([docs/HISTORY.md](docs/HISTORY.md)) |
+| Fri 16:40 | The week in one Telegram message (also `/week`) |
 
 ### Opening-range strategy
 All must be true: today's open gapped up at least 1% over yesterday's close; price is above yesterday's high; the

@@ -10,29 +10,36 @@ flowchart TB
         subgraph trader["<b>trader container</b> · Quarkus, Java 21"]
             direction TB
             engine["<b>Engine + strategy</b><br/>clock, rules, sizing"]:::logic
-            guard["<b>Risk guard</b><br/>checks every order"]:::safety
-            tg["<b>Telegram notifier</b><br/>alerts + 5 commands"]:::io
             ibkr["<b>IBKR adapter</b><br/>TWS API client"]:::io
-            disk[("<b>data/</b> volume<br/>journal, pause flag,<br/>candidate + comparison logs")]:::state
+            guard["<b>Risk guard</b><br/>checks every order"]:::safety
+            disk[("<b>data/</b> volume<br/>journal, pause flag, candidates,<br/>scans, minute history, virtual<br/>trades, comparisons, weekly")]:::state
+            tg["<b>Telegram notifier</b><br/>alerts + 5 commands"]:::io
+            engine --> ibkr
             engine --> guard
             engine --> tg
-            engine --> ibkr
             engine --- disk
         end
         subgraph gwbox["<b>ib-gateway container</b>"]
             gw["<b>IB Gateway</b><br/>logged-in link to IBKR"]:::io
         end
+        subgraph tigerbox["<b>tiger-collector</b> · optional"]
+            tc["<b>Option-chain snapshots</b><br/>SPY + QQQ, 15:45 NY<br/>read-only, no order code"]:::logic
+            tdisk[("<b>data/options/</b>")]:::state
+            tc --- tdisk
+        end
     end
     subgraph net["<b>Internet</b>"]
         direction LR
-        tgcloud["<b>Telegram</b>"]:::ext
         ibkrcloud["<b>IBKR servers</b><br/>paper account"]:::ext
+        tigercloud["<b>Tiger Brokers</b><br/>option quotes"]:::ext
+        tgcloud["<b>Telegram</b>"]:::ext
     end
     you(["<b>You</b><br/>phone + laptop"]):::person
 
     ibkr == "private port 4004" ==> gw
     gw == "TLS" ==> ibkrcloud
     tg == "HTTPS" ==> tgcloud
+    tc == "HTTPS, read-only" ==> tigercloud
     tgcloud <==> you
 
     classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
@@ -43,5 +50,6 @@ flowchart TB
     classDef person fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
     style lab fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
     style trader fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style tigerbox fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
     style gwbox fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
     style net fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

@@ -1,0 +1,169 @@
+package nz.co.ksktech.tiger;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * Daily option-chain snapshots from Tiger Brokers, read-only. Settings come from the environment; the private key
+ * and Telegram token are read from files and never printed.
+ *
+ * <pre>
+ * TIGER_CONFIG_FILE: the tiger_openapi_config.properties file from Tiger's developer page (Demo account), or else
+ * TIGER_ID, TIGER_LICENSE, TIGER_ACCOUNT (paper account) and TIGER_PRIVATE_KEY_FILE
+ * TIGER_SYMBOLS=SPY,QQQ  TIGER_MAX_DAYS=45  TIGER_STRIKE_RANGE=0.10  TIGER_SNAPSHOT_TIME=15:45 (New York)
+ * TIGER_DATA_DIR=/app/data/options  CHECK_ONLY=true (connection check, then exit)
+ * TELEGRAM_TOKEN_FILE, TELEGRAM_CHAT_ID (optional)
+ * </pre>
+ */
+public final class Main {
+
+    private static final ZoneId NY = ZoneId.of("America/New_York");
+
+    public static void main(String[] args) throws Exception {
+        long pace = Long.parseLong(env("TIGER_PACE_MILLIS", "1500"));
+        Path configFile = Path.of(env("TIGER_CONFIG_FILE", "/run/keys/tiger_openapi_config.properties"));
+        TigerSource source;
+        if (Files.isRegularFile(configFile)) {
+            // The downloaded file is mounted read-only; the SDK may write a token next to it, so work on a copy.
+            Path dir = Path.of(env("TIGER_WORK_DIR", "/tmp/tiger-config"));
+            copyConfig(configFile, dir);
+            source = new TigerSource(dir, NY, pace);
+            log("Tiger settings from " + configFile.getFileName());
+        } else {
+            String key = readKey(Path.of(env("TIGER_PRIVATE_KEY_FILE", "/run/keys/tiger_private_key.pem")));
+            source = new TigerSource(required("TIGER_ID"), env("TIGER_LICENSE", "TBNZ"), required("TIGER_ACCOUNT"),
+                    key, NY, pace);
+        }
+        List<String> symbols = Arrays.stream(env("TIGER_SYMBOLS", "SPY,QQQ").split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).toList();
+        ChainSelection selection = new ChainSelection(Integer.parseInt(env("TIGER_MAX_DAYS", "45")),
+                Double.parseDouble(env("TIGER_STRIKE_RANGE", "0.10")));
+        Consumer<String> notifier = telegram();
+
+        if (Boolean.parseBoolean(env("CHECK_ONLY", "false"))) {
+            check(source, symbols, selection);
+            return;
+        }
+        Collector collector = new Collector(source, new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY),
+                selection, NY, notifier);
+        Schedule schedule = new Schedule(LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:45")), NY);
+        log("tiger-collector started (read-only). Symbols " + symbols + ", next snapshot " + schedule.next(Instant.now()));
+        notifier.accept("Tiger options collector started (read-only): " + String.join(", ", symbols));
+        while (true) {
+            Instant next = schedule.next(Instant.now());
+            Thread.sleep(Math.max(1000, Duration.between(Instant.now(), next).toMillis()));
+            try {
+                source.grabQuotePermission();
+            } catch (RuntimeException e) {
+                log("quote permission: " + e.getMessage());
+            }
+            for (Collector.Result r : collector.run(symbols, Instant.now())) {
+                log(r.symbol() + ": " + r.outcome() + " (" + r.options() + " options, " + r.expiries() + " expiries)");
+            }
+        }
+    }
+
+    /** Read-only connection check: permissions, one price, expiries and one chain. Never touches orders. */
+    static void check(TigerSource source, List<String> symbols, ChainSelection selection) {
+        try {
+            source.grabQuotePermission();
+            log("[check] quote permissions: " + source.quotePermissions());
+            String s = symbols.getFirst();
+            OptionSource.Spot spot = source.spot(s);
+            log("[check] " + s + " last " + spot.price() + (spot.delayed() ? " (delayed quote: no Nasdaq Basic, fine)" : "")
+                    + " at " + (spot.time() == null ? "?" : spot.time().atZone(NY)));
+            var expiries = selection.expiries(source.expirations(s), Instant.now().atZone(NY).toLocalDate());
+            log("[check] " + s + " expiries within " + selection.maxDays() + " days: " + expiries);
+            if (!expiries.isEmpty()) {
+                var chain = source.chain(s, List.of(expiries.getFirst()));
+                var near = selection.strikes(chain, spot.price());
+                log("[check] " + s + " " + expiries.getFirst() + ": " + chain.size() + " options, " + near.size()
+                        + " near the money" + (near.isEmpty() ? "" : ", e.g. " + near.getFirst()));
+            }
+            log("[check] CHECK OK");
+        } catch (RuntimeException e) {
+            log("[check] FAILED: " + e.getMessage());
+            System.exit(1);
+        }
+    }
+
+    /** Copies the downloaded configuration file into a writable folder under the name the SDK looks for. */
+    static Path copyConfig(Path file, Path dir) throws IOException {
+        Files.createDirectories(dir);
+        Path target = dir.resolve("tiger_openapi_config.properties");
+        Files.copy(file, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        try {
+            Files.setPosixFilePermissions(target, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        } catch (UnsupportedOperationException ignored) {
+            // not a POSIX file system
+        }
+        return target;
+    }
+
+    /** The key file's body without PEM header and footer lines, as Tiger's SDK expects. */
+    static String readKey(Path file) throws IOException {
+        if (!Files.exists(file)) {
+            throw new IllegalStateException("Tiger private key not found at " + file
+                    + ": save it as secrets/tiger_private_key.pem (see docs/TIGER.md)");
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String line : Files.readAllLines(file)) {
+            if (!line.startsWith("-----")) sb.append(line.trim());
+        }
+        if (sb.isEmpty()) throw new IllegalStateException("private key file is empty: " + file);
+        return sb.toString();
+    }
+
+    private static Consumer<String> telegram() {
+        String chat = System.getenv("TELEGRAM_CHAT_ID");
+        String tokenFile = System.getenv("TELEGRAM_TOKEN_FILE");
+        if (chat == null || chat.isBlank() || tokenFile == null || !Files.exists(Path.of(tokenFile))) return Main::log;
+        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        return text -> {
+            log(text);
+            try {
+                String token = Files.readString(Path.of(tokenFile)).trim();
+                String body = "chat_id=" + URLEncoder.encode(chat, StandardCharsets.UTF_8)
+                        + "&text=" + URLEncoder.encode(text, StandardCharsets.UTF_8);
+                HttpRequest req = HttpRequest.newBuilder(URI.create("https://api.telegram.org/bot" + token + "/sendMessage"))
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .timeout(Duration.ofSeconds(15)).POST(HttpRequest.BodyPublishers.ofString(body)).build();
+                HttpResponse<Void> r = http.send(req, HttpResponse.BodyHandlers.discarding());
+                if (r.statusCode() != 200) log("telegram sendMessage HTTP " + r.statusCode());
+            } catch (IOException e) {
+                log("telegram: " + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+    }
+
+    private static String env(String name, String fallback) {
+        String v = System.getenv(name);
+        return v == null || v.isBlank() ? fallback : v.trim();
+    }
+
+    private static String required(String name) {
+        String v = System.getenv(name);
+        if (v == null || v.isBlank()) throw new IllegalStateException(name + " is not set (see docs/TIGER.md)");
+        return v.trim();
+    }
+
+    private static void log(String s) {
+        System.out.println(Instant.now().atZone(NY).toLocalDateTime().withNano(0) + " " + s);
+    }
+}

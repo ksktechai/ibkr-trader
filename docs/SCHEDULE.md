@@ -1,6 +1,6 @@
 # A trading day, your time (IST vs New York)
 
-![A trading day in IST and New York time: Ready message 7:50 pm, open 8:00 pm, small-cap entries 8:01-9:00 pm, sell everything 2:20 am, close 2:30 am, reports 2:40 and 2:50 am](img/trading-day-ist.png)
+![A trading day in IST and New York time: history catch-up 6:30 pm, Ready message 7:50 pm, open 8:00 pm, small-cap entries 8:01-9:00 pm, options snapshot 2:15 am, sell everything 2:20 am, close 2:30 am, reports 2:40-2:50 am, history and virtual trades 3:00 am, weekly summary 3:10 am Saturday](img/trading-day-ist.png)
 
 IST is 10½ hours ahead of New York until 14 March 2027 (US summer time from then until 7 November 2027: every IST
 time below is 1 hour earlier). Weekdays only; US market holidays have no trading.
@@ -16,6 +16,7 @@ time below is 1 hour earlier). Weekdays only; US market holidays have no trading
 | 9:00 pm | 10:30 am | Small cap: last new entry |
 | 10:00 pm | 11:30 am | Opening range: last new entry |
 | 9:00 pm - 2:20 am | 10:30 am - 3:50 pm | Open trades ride their stop and target at IBKR |
+| 2:15 am | 3:45 pm | Optional Tiger collector: SPY and QQQ option chains saved ([TIGER.md](TIGER.md)) |
 | 2:20 am | 3:50 pm | Sell everything still open |
 | 2:30 am | 4:00 pm | Market closes |
 | 2:40 am | 4:10 pm | Day summary (trades, P&L, weekly loss limit) |

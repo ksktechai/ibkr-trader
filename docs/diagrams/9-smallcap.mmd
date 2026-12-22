@@ -12,6 +12,7 @@ sequenceDiagram
     opt every 5 min until 10:00
         E->>B: scanner: top % gainers<br/>2-20 USD, small caps, company shares
         E->>B: stock type of each (ETF? skip)
+        E->>E: every row, kept or dropped + reason<br/>→ data/scans/DATE.csv
         E->>T: Scanner: watching ...
     end
     loop each watched stock, not yet ordered today

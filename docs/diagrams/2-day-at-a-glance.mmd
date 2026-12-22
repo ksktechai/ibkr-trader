@@ -2,21 +2,32 @@ flowchart TB
     subgraph am["Morning, New York time"]
         direction LR
         a["<b>09:20</b><br/>Prepare<br/>yesterday's levels"]:::logic
-        b["<b>09:35 – 11:30</b><br/>Opening range: one breakout<br/>(small caps: 09:31 – 10:30)"]:::logic
+        b["<b>09:31 – 10:30</b> small caps<br/>(09:35 – 11:30 opening range)<br/>look for one breakout"]:::logic
         c["<b>On a signal</b><br/>Size + risk check<br/>→ bracket order"]:::safety
         a --> b --> c
     end
     subgraph pm["Rest of the day"]
         direction LR
-        d["<b>Until close</b><br/>IBKR holds the<br/>stop + target<br/>(entry expires 11:30)"]:::ext
+        d["<b>Until close</b><br/>IBKR holds the<br/>stop + target"]:::ext
+        k["<b>15:45 · optional</b><br/>Tiger option-chain<br/>snapshot"]:::state
         e["<b>15:50</b><br/>Close everything<br/>(12:50 on half days)"]:::safety
         f["<b>16:10</b><br/>Summary to Telegram"]:::io
-        d --> e --> f
+        d --> k --> e --> f
     end
-    am --> pm
+    subgraph after["After the close: learning, read-only"]
+        direction LR
+        g["<b>16:15</b><br/>Top movers vs<br/>what the bot watched"]:::io
+        h["<b>16:20</b><br/>Paper vs backtest<br/>for the day"]:::io
+        i["<b>16:30</b><br/>Save minute bars of every<br/>scanned stock, then<br/>virtual trades"]:::io
+        j["<b>Fri 16:40</b><br/>The week in<br/>one message"]:::io
+        g --> h --> i --> j
+    end
+    am --> pm --> after
     classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
     classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
     classDef io fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
     classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
     style am fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
     style pm fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style after fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

@@ -1,0 +1,46 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+    subgraph day["<b>During the morning</b> · trader"]
+        direction TB
+        scan["<b>Scanner, every 5 min</b><br/>09:31 – 10:00 NY"]:::logic
+        scans[("<b>data/scans/</b><br/>every row, kept or dropped<br/>+ the reason")]:::state
+        scan --> scans
+    end
+    subgraph close["<b>After the close</b> · trader, read-only"]
+        direction TB
+        hist["<b>16:30 history</b><br/>1-min bars incl. premarket<br/>for every scanned US stock<br/>(08:00 catch-up next day)"]:::io
+        bars[("<b>data/history/</b><br/>DATE/SYMBOL.csv")]:::state
+        virt["<b>Virtual trades</b><br/>same small-cap rules,<br/>no daily limits"]:::logic
+        vfile[("<b>data/virtual/</b>")]:::state
+        week["<b>Fri 16:40 weekly</b><br/>orders, fills, slippage,<br/>paper vs backtest, virtual"]:::io
+        hist --> bars --> virt --> vfile --> week
+    end
+    subgraph opt["<b>Options</b> · tiger-collector, read-only"]
+        direction TB
+        chain["<b>15:45 snapshot</b><br/>SPY + QQQ chains,<br/>45 days, ±10% strikes"]:::logic
+        ofile[("<b>data/options/</b><br/>prices + Greeks")]:::state
+        chain --> ofile
+    end
+    goal(["<b>Later: backtests</b><br/>small-cap rule variations<br/>and an options strategy"]):::person
+    scans --> hist
+    week -.-> goal
+    vfile -.-> goal
+    ofile -.-> goal
+    ibkr["<b>IBKR</b><br/>scanner + bars"]:::ext
+    tiger["<b>Tiger</b><br/>option quotes"]:::ext
+    ibkr --> scan
+    ibkr --> hist
+    tiger --> chain
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef io fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111
+    classDef person fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
+    style day fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style close fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style opt fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

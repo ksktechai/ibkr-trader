@@ -54,8 +54,32 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Read-only option-chain snapshots from Tiger Brokers (docs/TIGER.md). Off unless started with --profile tiger.
+  tiger-collector:
+    profiles: ["tiger"]
+    build: ./tiger-collector
+    restart: unless-stopped
+    environment:
+      TIGER_CONFIG_FILE: /run/keys/tiger_openapi_config.properties   # downloaded from Tiger's developer page
+      TIGER_SYMBOLS: ${TIGER_SYMBOLS:-SPY,QQQ}
+      TIGER_MAX_DAYS: ${TIGER_MAX_DAYS:-45}
+      TIGER_STRIKE_RANGE: ${TIGER_STRIKE_RANGE:-0.10}
+      TIGER_SNAPSHOT_TIME: ${TIGER_SNAPSHOT_TIME:-15:45}
+      CHECK_ONLY: ${CHECK_ONLY:-false}
+      TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+    volumes:
+      - tiger-data:/app/data
+      - ./secrets/tiger_openapi_config.properties:/run/keys/tiger_openapi_config.properties:ro
+      - ./secrets/telegram_token.txt:/run/keys/telegram_token.txt:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
   trader-data:
+  tiger-data:
 
 secrets:
   ib_password:
