@@ -22,10 +22,11 @@ import java.util.Properties;
 public final class StateStore {
 
     static final String TRADES_HEADER = "closed_on,underlying,expiry,short_strike,long_strike,qty,long_open,short_open,"
-            + "short_close,long_close,credit,fees,pnl,reason";
+            + "short_close,long_close,credit,fees,pnl,reason,rules";
 
     private final Path dir;
     private final String stateFile;
+    private String rulesVersion = "";
 
     public StateStore(Path dir) {
         this(dir, null);
@@ -35,6 +36,12 @@ public final class StateStore {
     public StateStore(Path dir, String symbol) {
         this.dir = dir;
         this.stateFile = symbol == null ? "state.properties" : "state-" + symbol + ".properties";
+    }
+
+    /** The {@link RulesVersion} written on every trade this store closes. */
+    public StateStore rulesVersion(String version) {
+        this.rulesVersion = version == null ? "" : version;
+        return this;
     }
 
     /** Before 23 Dec 2026 the bot traded SPY only and kept {@code state.properties}: that becomes SPY's file. */
@@ -81,7 +88,7 @@ public final class StateStore {
         String row = String.join(",", day.toString(), pos.underlying(), pos.expiry().toString(),
                 pos.shortStrike().toPlainString(), pos.longStrike().toPlainString(), Integer.toString(pos.qty()),
                 num(pos.longOpen()), num(pos.shortOpen()), num(pos.shortClose()), num(longClose), num(pos.credit()),
-                num(pos.fees() + lastFee), num(pnl), reason);
+                num(pos.fees() + lastFee), num(pnl), reason.replace(',', ';'), rulesVersion);
         appendTrade(row);
         Properties p = load();
         for (String k : List.of("underlying", "expiry", "short_strike", "long_strike", "qty", "status", "long_open",

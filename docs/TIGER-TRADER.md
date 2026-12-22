@@ -104,6 +104,12 @@ account's USD 1M. The check (`CHECK_ONLY=true`) prints it too.
 | Profit factor (stressed wins / stressed losses) | 1.35 or more | 1.30 or more |
 | Worst drop (closed trades, stressed) | 8% of capital or less | 6% of capital or less |
 
+**Rules are frozen during a test.** Every trade records a short fingerprint of the rules it was made under (the
+`rules` column of trades.csv, e.g. `v3f9a0c12`; also in the start message). The scorecard counts only trades made
+under the rules in force now and says how many earlier ones it skipped. Change a setting (delta, width, credit,
+exits, loss limits) and the count starts again from zero; the travel pause doesn't count as a change. So resist
+tweaking after a few bad weeks: otherwise each week measures a different strategy and the gates never mean anything.
+
 The verdict is NOT ENOUGH DATA until the sample is complete, then HOLD IN PAPER / RETIRE if any gate fails, or
 ALL GATES PASSED. Passing switches nothing on: going live always needs the owner's decision and starts at the
 smallest size. Three or four weeks of paper prove the plumbing works, not that a strategy makes money.
@@ -173,7 +179,7 @@ Telegram: `Tiger PAPER trader started` with the rules. It checks every 5 minutes
 
 In the `tiger-trader-data` volume, `/app/data/tiger-trader/`:
 
-- `trades.csv`: one row per finished trade: dates, strikes, fill prices, credit, fees, P&L, reason;
+- `trades.csv`: one row per finished trade: dates, strikes, fill prices, credit, fees, P&L, reason and the rules version;
 - `state-SPY.properties`, `state-QQQ.properties`, `state-IWM.properties`: each symbol's open spread (don't edit while the bot runs; an older `state.properties` is renamed to the SPY one automatically);
 - `HALT`: only present when the bot stopped itself.
 

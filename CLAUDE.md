@@ -96,6 +96,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    same-day chains of SPY/QQQ/IWM at 10:30, 11:00, 13:00, 15:00 NY (data/options/DATE/intraday/). Friday 16:10 NY
    scorecard (Scorecard: stressed USD 12/spread, vs TIGER_SCORECARD_CAPITAL_USD 10000): monthly 30 spreads/12 weeks,
    PF 1.35, DD 8%; same-day 60 days, PF 1.30, DD 6%. The 30-45 day strategy is called "monthly spreads" in docs.
+   Rules fingerprint (RulesVersion, owner OK 2026-12-22): every Tiger trade row ends with a `rules` version (settings
+   without the travel pause + RulesVersion.REVISION); the scorecard counts only the current version. BUMP
+   RulesVersion.REVISION whenever entry/exit logic changes in a way the settings don't show.
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
 3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, and the scorecard gates passed

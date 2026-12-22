@@ -52,7 +52,7 @@ public final class SameDayTrader {
         this.notify = s -> notify.accept("Tiger same-day " + s);
         this.log = log;
         this.zone = zone;
-        for (String u : rules.underlyings()) stores.put(u, new StateStore(dir, u));
+        for (String u : rules.underlyings()) stores.put(u, new StateStore(dir, u).rulesVersion(RulesVersion.sameDay(rules)));
     }
 
     public SameDayRules rules() {

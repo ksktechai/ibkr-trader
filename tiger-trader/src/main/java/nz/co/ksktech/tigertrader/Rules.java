@@ -131,12 +131,18 @@ public record Rules(String underlying, int minDays, int maxDays, int targetDays,
     }
 
     public String describe() {
+        return describeRules()
+                + (pauseFrom == null ? "" : String.format("; no new spreads %s to %s", pauseFrom, pauseUntil));
+    }
+
+    /** The trading rules alone, without the travel pause: this is what {@link RulesVersion} fingerprints. */
+    public String describeRules() {
         return String.format("%s put credit spread: sell ~%.0f delta, %d-%d days, %.0f wide, credit >= %.2f, "
                         + "max loss USD %.0f, take profit %.0f%%, stop at %.1fx credit, exit at %d days, "
                         + "only above the %d-day average, weekly loss limit USD %.0f",
                 underlying, targetDelta * 100, minDays, maxDays, width, minCredit, maxLossUsd, takeProfit * 100,
                 stopMultiple, exitDays, smaDays, weeklyLossUsd)
-                + (pauseFrom == null ? "" : String.format("; no new spreads %s to %s", pauseFrom, pauseUntil));
+                + String.format(", max leg spread %.2f, %d contract(s)", maxLegSpread, contracts);
     }
 
     private static String or(String v, String d) { return v.isEmpty() ? d : v.toUpperCase(); }

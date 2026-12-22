@@ -61,7 +61,9 @@ public final class Main {
             for (Rules r : symbols) ok &= check(api, r, new StateStore(data, r.underlying()), data);
             log("[check] " + scorecard(data, ZonedDateTime.now(NY).toLocalDate(),
                     Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "10000")),
-                    Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03")), true).replace("\n", "\n[check] "));
+                    Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03")), RulesVersion.monthly(symbols),
+                    RulesVersion.sameDay(SameDayRules.fromEnv(System.getenv(), rules)), true)
+                    .replace("\n", "\n[check] "));
             System.exit(ok ? 0 : 1);
         }
         if (Boolean.parseBoolean(env("SMOKE_TEST", "false"))) {
@@ -89,9 +91,9 @@ public final class Main {
                     notify, Main::log, NY);
         }
         String sameDayLine = sameDay == null ? "Same-day strategy: off (TIGER_SAMEDAY_ENABLED=true to start it)"
-                : sameDay.rules().describe();
+                : sameDay.rules().describe() + " (rules " + RulesVersion.sameDay(sameDay.rules()) + ")";
         log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + trader.describe() + ". " + sameDayLine);
-        notify.accept("Tiger PAPER trader started.\nMonthly spreads: " + trader.describe() + "\nOpen: " + trader.openSummary()
+        notify.accept("Tiger PAPER trader started.\nMonthly spreads (rules " + trader.version() + "): " + trader.describe() + "\nOpen: " + trader.openSummary()
                 + "\n" + sameDayLine + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
         long cycleMinutes = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5"));
         Map<String, Instant> lastError = new HashMap<>();
@@ -105,7 +107,8 @@ public final class Main {
                     && !now.toLocalDate().equals(scorecardSentOn)) {
                 scorecardSentOn = now.toLocalDate();
                 try {
-                    notify.accept(scorecard(data, now.toLocalDate(), capital, stress, sameDay != null));
+                    notify.accept(scorecard(data, now.toLocalDate(), capital, stress, trader.version(),
+                            RulesVersion.sameDay(SameDayRules.fromEnv(System.getenv(), rules)), sameDay != null));
                 } catch (RuntimeException e) {
                     errors.add(new IllegalStateException("scorecard: " + e.getMessage(), e));
                 }
@@ -133,14 +136,16 @@ public final class Main {
     }
 
     /** The Friday pass/fail scorecard for each strategy, from its trades.csv. Read-only. */
-    static String scorecard(Path data, LocalDate today, double capital, double stress, boolean sameDayOn) {
+    static String scorecard(Path data, LocalDate today, double capital, double stress, String monthlyVersion,
+                            String sameDayVersion, boolean sameDayOn) {
         StringBuilder sb = new StringBuilder("Tiger paper scorecard " + today + " (stressed fills, vs USD "
                 + Math.round(capital) + " real capital):\n");
-        sb.append(Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), today, capital, stress).text());
+        sb.append(Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), today, capital, stress,
+                monthlyVersion).text());
         Path sd = data.resolve("sameday");
         if (sameDayOn || Files.exists(sd.resolve("trades.csv"))) {
             sb.append("\n").append(Scorecard.compute(Scorecard.Gates.sameDay(), new StateStore(sd, "SPY").trades(), today,
-                    capital, stress).text());
+                    capital, stress, sameDayVersion).text());
         }
         return sb.toString();
     }

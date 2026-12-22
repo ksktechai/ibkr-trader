@@ -18,7 +18,7 @@ class ScorecardTest {
 
     @Test
     void emptyIsNotEnoughData() {
-        var r = Scorecard.compute(Scorecard.Gates.monthly(), List.of(StateStore.TRADES_HEADER), START, 10_000, 0.03);
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), List.of(StateStore.TRADES_HEADER), START, 10_000, 0.03, null);
         assertThat(r.verdict()).isEqualTo(Scorecard.Verdict.NOT_ENOUGH_DATA);
         assertThat(r.text()).contains("0/30 spreads", "0/12 weeks");
     }
@@ -26,7 +26,7 @@ class ScorecardTest {
     @Test
     void stressIsTakenFromEverySpread() {
         // 4 orders x 0.03 x 100 = USD 12 per spread
-        var r = Scorecard.compute(Scorecard.Gates.monthly(), List.of(row(START, 50), row(START, -100)), START, 10_000, 0.03);
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), List.of(row(START, 50), row(START, -100)), START, 10_000, 0.03, null);
         assertThat(r.netPnl()).isEqualTo(-50);
         assertThat(r.stressedPnl()).isEqualTo(-74);
         assertThat(r.expectancy()).isEqualTo(-37);
@@ -38,14 +38,14 @@ class ScorecardTest {
     void passesOnlyWithEnoughTradesWeeksAndResults() {
         List<String> rows = new ArrayList<>();
         for (int i = 0; i < 30; i++) rows.add(row(START.plusDays(i * 3), i % 5 == 4 ? -100 : 50));   // 24 x 38, 6 x -112
-        var r = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusWeeks(13), 10_000, 0.03);
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusWeeks(13), 10_000, 0.03, null);
         assertThat(r.trades()).isEqualTo(30);
         assertThat(r.profitFactor()).isGreaterThan(1.35);
         assertThat(r.maxDrawdownPct()).isLessThan(8);
         assertThat(r.verdict()).isEqualTo(Scorecard.Verdict.ALL_GATES_PASSED);
         assertThat(r.text()).contains("live still needs your OK");
 
-        var tooSoon = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusWeeks(11), 10_000, 0.03);
+        var tooSoon = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusWeeks(11), 10_000, 0.03, null);
         assertThat(tooSoon.verdict()).isEqualTo(Scorecard.Verdict.NOT_ENOUGH_DATA);
     }
 
@@ -53,7 +53,7 @@ class ScorecardTest {
     void aDeepDropAgainstRealCapitalFails() {
         List<String> rows = new ArrayList<>();
         for (int i = 0; i < 60; i++) rows.add(row(START.plusDays(i), i < 50 ? 30 : -100));   // a losing streak at the end
-        var r = Scorecard.compute(Scorecard.Gates.sameDay(), rows, START.plusDays(60), 5_000, 0.03);
+        var r = Scorecard.compute(Scorecard.Gates.sameDay(), rows, START.plusDays(60), 5_000, 0.03, null);
         assertThat(r.sessions()).isEqualTo(60);
         assertThat(r.maxDrawdownUsd()).isEqualTo(1120);   // 10 x 112
         assertThat(r.verdict()).isEqualTo(Scorecard.Verdict.HOLD_OR_RETIRE);
@@ -64,8 +64,44 @@ class ScorecardTest {
     void sameDayNeedsDistinctDays() {
         List<String> rows = new ArrayList<>();
         for (int i = 0; i < 60; i++) rows.add(row(START.plusDays(i / 3), 40));   // 3 a day: only 20 days
-        var r = Scorecard.compute(Scorecard.Gates.sameDay(), rows, START.plusDays(30), 10_000, 0.03);
+        var r = Scorecard.compute(Scorecard.Gates.sameDay(), rows, START.plusDays(30), 10_000, 0.03, null);
         assertThat(r.verdict()).isEqualTo(Scorecard.Verdict.NOT_ENOUGH_DATA);
         assertThat(r.text()).contains("20/60 days");
+    }
+
+    @Test
+    void onlyTradesUnderTheCurrentRulesCount() {
+        String v = RulesVersion.monthly(Rules.perSymbol(java.util.Map.of()));
+        List<String> rows = List.of(row(START, -300),                       // before versions existed
+                row(START.plusDays(1), 50) + ",vdeadbeef",                    // older rules
+                row(START.plusDays(2), 50) + "," + v);
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusDays(3), 10_000, 0.03, v);
+        assertThat(r.trades()).isEqualTo(1);
+        assertThat(r.olderRules()).isEqualTo(2);
+        assertThat(r.text()).contains("(rules " + v + ")", "2 earlier trades under other rules not counted");
+    }
+
+    @Test
+    void versionChangesWithSettingsButNotWithTheTravelPause() {
+        Rules d = Rules.defaults();
+        Rules paused = Rules.fromEnv(java.util.Map.of("TIGER_TRADER_PAUSE_ENTRIES", "2027-01-06..2027-01-08"));
+        Rules wider = Rules.fromEnv(java.util.Map.of("TIGER_TRADER_MAX_LOSS_USD", "400"));
+        assertThat(RulesVersion.monthly(List.of(paused))).isEqualTo(RulesVersion.monthly(List.of(d)));
+        assertThat(RulesVersion.monthly(List.of(wider))).isNotEqualTo(RulesVersion.monthly(List.of(d)));
+        assertThat(RulesVersion.monthly(List.of(d))).matches("v[0-9a-f]{8}");
+        SameDayRules sd = SameDayRules.fromEnv(java.util.Map.of(), d);
+        SameDayRules sdLoss = SameDayRules.fromEnv(java.util.Map.of("TIGER_SAMEDAY_DAILY_LOSS_USD", "100"), d);
+        assertThat(RulesVersion.sameDay(sdLoss)).isNotEqualTo(RulesVersion.sameDay(sd));
+    }
+
+    @Test
+    void storeWritesTheVersionOnEveryTrade(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        StateStore s = new StateStore(dir, "SPY").rulesVersion("vabc12345");
+        s.save(new Position("SPY", START.plusDays(40), new java.math.BigDecimal("690"), new java.math.BigDecimal("685"), 1,
+                Position.Status.SHORT_CLOSED, 2.95, 4.05, 0.5, 5.2, START));
+        s.close(s.position().orElseThrow(), START.plusDays(5), 0.1, 1.3, "take profit, early");
+        String last = s.trades().getLast();
+        assertThat(last).endsWith(",take profit; early,vabc12345");
+        assertThat(s.trades().getFirst()).endsWith(",reason,rules");
     }
 }

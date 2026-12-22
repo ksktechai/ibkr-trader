@@ -16,6 +16,7 @@ public final class MultiTrader {
 
     private final List<Trader> traders = new ArrayList<>();
     private final int maxOpen;
+    private final String version;
 
     public MultiTrader(List<Rules> perSymbol, int maxOpen, Broker broker, Executor executor, Path dataDir,
                        Consumer<String> notify, Consumer<String> log, ZoneId zone) {
@@ -23,12 +24,18 @@ public final class MultiTrader {
         if (maxOpen < 1) throw new IllegalArgumentException("max open spreads must be at least 1");
         this.maxOpen = maxOpen;
         StateStore.migrate(dataDir);
+        this.version = RulesVersion.monthly(perSymbol);
         for (Rules r : perSymbol) {
             String sym = r.underlying();
             Consumer<String> tagged = s -> notify.accept(s.replaceFirst("^Tiger trader", "Tiger trader " + sym));
-            traders.add(new Trader(r, broker, new StateStore(dataDir, sym), executor, dataDir, tagged, log, zone,
+            traders.add(new Trader(r, broker, new StateStore(dataDir, sym).rulesVersion(version), executor, dataDir, tagged, log, zone,
                     () -> openSpreads() < this.maxOpen));
         }
+    }
+
+    /** The rules fingerprint written on this strategy's trades. */
+    public String version() {
+        return version;
     }
 
     /** For the same-day strategy: shares this trader's HALT file. */

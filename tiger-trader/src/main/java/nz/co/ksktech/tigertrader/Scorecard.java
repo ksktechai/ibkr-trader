@@ -37,7 +37,7 @@ public final class Scorecard {
 
     public record Result(Verdict verdict, int trades, int sessions, long weeks, double netPnl, double stressedPnl,
                          double profitFactor, double expectancy, double maxDrawdownUsd, double maxDrawdownPct,
-                         List<String> failed, String text) {
+                         List<String> failed, int olderRules, String text) {
     }
 
     private Scorecard() {
@@ -47,16 +47,22 @@ public final class Scorecard {
      * @param rows              trades.csv lines (header allowed): closed_on is column 0, qty column 5, pnl column 12
      * @param capitalUsd        the money you would trade this strategy with for real
      * @param stressPerLegShare extra cost per option share per order (0.03 = USD 3 per contract per order)
+     * @param rulesVersion      only trades made under these rules count ({@link RulesVersion}); null counts all
      */
     public static Result compute(Gates g, List<String> rows, LocalDate today, double capitalUsd,
-                                 double stressPerLegShare) {
+                                 double stressPerLegShare, String rulesVersion) {
         List<Double> pnls = new ArrayList<>();
         Set<LocalDate> days = new HashSet<>();
         LocalDate first = null;
         double net = 0;
+        int older = 0;
         for (String line : rows) {
-            String[] f = line.split(",");
+            String[] f = line.split(",", -1);
             if (f.length < 13 || f[0].equals("closed_on")) continue;
+            if (rulesVersion != null && !(f.length > 14 && f[14].equals(rulesVersion))) {
+                older++;
+                continue;
+            }
             LocalDate d = LocalDate.parse(f[0]);
             int qty = Integer.parseInt(f[5]);
             double pnl = Double.parseDouble(f[12]);
@@ -91,7 +97,8 @@ public final class Scorecard {
 
         Verdict v = !missing.isEmpty() ? Verdict.NOT_ENOUGH_DATA
                 : failed.isEmpty() ? Verdict.ALL_GATES_PASSED : Verdict.HOLD_OR_RETIRE;
-        StringBuilder sb = new StringBuilder(g.name()).append(": ");
+        StringBuilder sb = new StringBuilder(g.name()).append(rulesVersion == null ? "" : " (rules " + rulesVersion + ")")
+                .append(": ");
         sb.append(switch (v) {
             case NOT_ENOUGH_DATA -> "NOT ENOUGH DATA (" + String.join(", ", missing) + ")";
             case HOLD_OR_RETIRE -> "HOLD IN PAPER / RETIRE (" + String.join(", ", failed) + ")";
@@ -107,7 +114,8 @@ public final class Scorecard {
                 sb.append("\n  failing so far: ").append(String.join(", ", failed));
             }
         }
+        if (older > 0) sb.append(String.format("%n  %d earlier trade%s under other rules not counted", older, older == 1 ? "" : "s"));
         return new Result(v, n, days.size(), weeks, Prices.round(net), Prices.round(sum), pf, Prices.round(expectancy),
-                Prices.round(dd), Prices.round(ddPct), failed, sb.toString());
+                Prices.round(dd), Prices.round(ddPct), failed, older, sb.toString());
     }
 }

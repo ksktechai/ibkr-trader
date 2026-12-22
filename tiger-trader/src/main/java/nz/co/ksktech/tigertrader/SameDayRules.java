@@ -73,12 +73,18 @@ public record SameDayRules(List<String> underlyings, Map<String, Double> widths,
     }
 
     public String describe() {
+        return describeRules()
+                + (pauseFrom == null ? "" : String.format("; no new trades %s to %s", pauseFrom, pauseUntil));
+    }
+
+    /** The trading rules alone, without the travel pause: this is what {@link RulesVersion} fingerprints. */
+    public String describeRules() {
         StringBuilder w = new StringBuilder();
         for (String u : underlyings) w.append(u).append(' ').append(Prices.round(widths.get(u))).append(" wide, ");
         return String.format("Same-day: %sentry %s-%s NY on up mornings, sell ~%.0f delta (%.0f-%.0f), credit >= %.2f, "
                         + "take profit %.0f%%, stop at %.1fx credit, close all at %s, one per symbol a day, daily loss "
                         + "limit USD %.0f", w, entryFrom, entryUntil, targetDelta * 100, minDelta * 100, maxDelta * 100,
                 minCredit, takeProfit * 100, stopMultiple, hardClose, dailyLossUsd)
-                + (pauseFrom == null ? "" : String.format("; no new trades %s to %s", pauseFrom, pauseUntil));
+                + String.format(", max loss USD %.0f, max leg spread %.2f", maxLossUsd, maxLegSpread);
     }
 }
