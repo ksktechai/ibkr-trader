@@ -151,7 +151,7 @@ class TraderTest {
 
     @Test
     void unexpectedPositionsHaltTheBot() throws Exception {
-        broker.positions.put(EXP + " 600", 1L);
+        broker.positions.put("SPY " + EXP + " 600", 1L);
         fills();
         trader.cycle(AT_10);
         assertThat(broker.orders).isEmpty();
@@ -218,6 +218,56 @@ class TraderTest {
         fills();
         trader.cycle(ZonedDateTime.of(2026, 12, 22, 11, 0, 0, 0, NY));   // last price 10:05: early close
         assertThat(broker.orders).isEmpty();
+    }
+
+    @Test
+    void threeSymbolsOneSpreadEachSharedWeeklyLimitAndCap() {
+        FakeBroker b = new FakeBroker();
+        java.util.Map<String, Double> px = java.util.Map.of("SPY", 700.0, "QQQ", 600.0, "IWM", 250.0);
+        List<Rules> rules = Rules.perSymbol(java.util.Map.of("TIGER_TRADER_UNDERLYINGS", "SPY,QQQ,IWM"));
+        assertThat(rules).extracting(Rules::underlying).containsExactly("SPY", "QQQ", "IWM");
+        assertThat(rules.get(2).width()).isEqualTo(3.0);
+        assertThat(rules.get(2).minCredit()).isEqualTo(0.60);
+        b.expirations = List.of(EXP);
+        b.closes = new ArrayList<>(Collections.nCopies(20, 100.0));
+        for (Rules r : rules) {
+            double p = px.get(r.underlying());
+            double s = p - 10, l = s - r.width();
+            b.spots.put(r.underlying(), FakeBroker.spotAt(p, AT_10.toInstant()));
+            b.chainsBy.put(r.underlying(), java.util.Map.of(EXP, List.of(
+                    FakeBroker.put(EXP, s, 4.00, 4.10, -0.30), FakeBroker.put(EXP, l, 2.90, 3.00, -0.25))));
+            b.fillBuyAt.put(BigDecimal.valueOf(l), 2.95);
+            b.fillSellAt.put(BigDecimal.valueOf(s), 4.05);
+        }
+        Path d = dir.resolve("multi");
+        MultiTrader cap2 = new MultiTrader(rules, 2, b, new Executor(b, ms -> { }, x -> { }, 4, 10_000, 5_000), d,
+                notes::add, x -> { }, NY);
+        cap2.cycle(AT_10);
+        assertThat(cap2.openSpreads()).isEqualTo(2);   // SPY and QQQ open, IWM blocked by the cap of 2
+        assertThat(b.orders).noneMatch(o -> o.startsWith("IWM"));
+        assertThat(notes).anyMatch(n -> n.startsWith("Tiger trader IWM: no new spread today, the limit on open spreads"));
+        assertThat(notes).anyMatch(n -> n.startsWith("Tiger trader QQQ OPENED QQQ"));
+        assertThat(Files.exists(d.resolve("state-SPY.properties"))).isTrue();
+        assertThat(Files.exists(d.resolve("state-QQQ.properties"))).isTrue();
+        assertThat(cap2.describe()).contains("IWM: 3 wide, credit >= 0.60", "at most 2 open");
+    }
+
+    @Test
+    void oldSpyStateFileMovesToItsPerSymbolName() throws Exception {
+        StateStore old = new StateStore(dir);
+        old.save(new Position("SPY", EXP, new BigDecimal("690"), new BigDecimal("685"), 1, Position.Status.OPEN,
+                2.95, 4.05, null, 1.3, TODAY));
+        StateStore.migrate(dir);
+        assertThat(new StateStore(dir, "SPY").position()).isPresent();
+        assertThat(Files.exists(dir.resolve("state.properties"))).isFalse();
+        assertThatOnlyIwmIsAllowedBesidesSpyAndQqq();
+    }
+
+    private static void assertThatOnlyIwmIsAllowedBesidesSpyAndQqq() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Rules.perSymbol(java.util.Map.of("TIGER_TRADER_UNDERLYINGS", "SPY,NVDA")))
+                .hasMessageContaining("no spread width for NVDA");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> Rules.perSymbol(java.util.Map.of("TIGER_TRADER_UNDERLYINGS", "NVDA",
+                "TIGER_TRADER_WIDTHS", "NVDA:5"))).hasMessageContaining("only SPY, QQQ or IWM");
     }
 
     @Test

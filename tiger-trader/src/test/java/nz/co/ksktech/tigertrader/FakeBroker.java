@@ -22,6 +22,9 @@ class FakeBroker implements Broker {
     List<Double> closes = new ArrayList<>();
     List<LocalDate> expirations = new ArrayList<>();
     final Map<LocalDate, List<OptionQuote>> chains = new HashMap<>();
+    /** Per-symbol chains, spots and closes when a test trades several symbols (else the single ones above). */
+    final Map<String, Map<LocalDate, List<OptionQuote>>> chainsBy = new HashMap<>();
+    final Map<String, Spot> spots = new HashMap<>();
     /** strike -> lowest price a BUY fills at (absent: never fills). */
     final Map<BigDecimal, Double> fillBuyAt = new HashMap<>();
     /** strike -> highest price a SELL fills at. */
@@ -39,9 +42,9 @@ class FakeBroker implements Broker {
     @Override public String account() { return account; }
     @Override public String accountsJson() { return accountsJson; }
     @Override public void grabQuotes() { }
-    @Override public Spot spot(String underlying) { return spot; }
+    @Override public Spot spot(String underlying) { return spots.getOrDefault(underlying, spot); }
     @Override public List<LocalDate> expirations(String underlying) { return expirations; }
-    @Override public List<OptionQuote> chain(String underlying, LocalDate expiry) { return chains.getOrDefault(expiry, List.of()); }
+    @Override public List<OptionQuote> chain(String underlying, LocalDate expiry) { return chainsBy.getOrDefault(underlying, chains).getOrDefault(expiry, List.of()); }
 
     @Override
     public List<Double> dailyCloses(String underlying, int days, LocalDate today) {
@@ -53,11 +56,12 @@ class FakeBroker implements Broker {
     public long placeLimit(Put put, boolean buy, int qty, double limit) {
         if (working > 0) throw new AssertionError("a second order while one is still working");
         long id = nextId++;
-        orders.add((buy ? "BUY " : "SELL ") + Position.plain(put.strike()) + " @" + String.format("%.2f", limit));
+        orders.add((put.underlying().equals("SPY") ? "" : put.underlying() + " ") + (buy ? "BUY " : "SELL ")
+                + Position.plain(put.strike()) + " @" + String.format("%.2f", limit));
         Double threshold = (buy ? fillBuyAt : fillSellAt).get(put.strike());
         boolean fills = threshold != null && (buy ? limit >= threshold - 1e-9 : limit <= threshold + 1e-9);
         if (fills) {
-            String key = put.expiry() + " " + Position.plain(put.strike());
+            String key = put.underlying() + " " + put.expiry() + " " + Position.plain(put.strike());
             positions.merge(key, buy ? (long) qty : -qty, Long::sum);
             states.put(id, new OrderState(id, "Filled", qty, limit, commission, null));
         } else {
@@ -87,7 +91,7 @@ class FakeBroker implements Broker {
         List<OptionPosition> out = new ArrayList<>();
         positions.forEach((k, v) -> {
             String[] f = k.split(" ");
-            out.add(new OptionPosition(LocalDate.parse(f[0]), new BigDecimal(f[1]), "PUT", v));
+            if (f[0].equals(underlying)) out.add(new OptionPosition(LocalDate.parse(f[1]), new BigDecimal(f[2]), "PUT", v));
         });
         return out;
     }

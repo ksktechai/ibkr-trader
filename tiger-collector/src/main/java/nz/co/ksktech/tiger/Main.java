@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * <pre>
  * TIGER_CONFIG_FILE: the tiger_openapi_config.properties file from Tiger's developer page (Demo account), or else
  * TIGER_ID, TIGER_LICENSE, TIGER_ACCOUNT (paper account) and TIGER_PRIVATE_KEY_FILE
- * TIGER_SYMBOLS=SPY,QQQ  TIGER_MAX_DAYS=45  TIGER_STRIKE_RANGE=0.10  TIGER_SNAPSHOT_TIME=15:45 (New York)
+ * TIGER_SYMBOLS=SPY,QQQ,...  TIGER_MAX_DAYS=45  TIGER_STRIKE_RANGE=0.10  TIGER_SNAPSHOT_TIME=15:30 (New York)
  * TIGER_DATA_DIR=/app/data/options  CHECK_ONLY=true (connection check, then exit)
  * TELEGRAM_TOKEN_FILE, TELEGRAM_CHAT_ID (optional)
  * </pre>
@@ -48,7 +48,7 @@ public final class Main {
             source = new TigerSource(required("TIGER_ID"), env("TIGER_LICENSE", "TBNZ"), required("TIGER_ACCOUNT"),
                     key, NY, pace);
         }
-        List<String> symbols = Arrays.stream(env("TIGER_SYMBOLS", "SPY,QQQ").split(","))
+        List<String> symbols = Arrays.stream(env("TIGER_SYMBOLS", "SPY,QQQ,IWM,NVDA,TSLA,AAPL,MU,AMD,AMZN,MSFT,INTC,SOXL,NBIS").split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
         ChainSelection selection = new ChainSelection(Integer.parseInt(env("TIGER_MAX_DAYS", "45")),
                 Double.parseDouble(env("TIGER_STRIKE_RANGE", "0.10")));
@@ -60,7 +60,7 @@ public final class Main {
         }
         Collector collector = new Collector(source, new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY),
                 selection, NY, notifier);
-        Schedule schedule = new Schedule(LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:45")), NY);
+        Schedule schedule = new Schedule(LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:30")), NY);
         log("tiger-collector started (read-only). Symbols " + symbols + ", next snapshot " + schedule.next(Instant.now()));
         notifier.accept("Tiger options collector started (read-only): " + String.join(", ", symbols));
         while (true) {

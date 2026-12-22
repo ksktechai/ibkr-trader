@@ -25,9 +25,27 @@ public final class StateStore {
             + "short_close,long_close,credit,fees,pnl,reason";
 
     private final Path dir;
+    private final String stateFile;
 
     public StateStore(Path dir) {
+        this(dir, null);
+    }
+
+    /** One state file per symbol ({@code state-SPY.properties}); trades.csv is shared, so the weekly limit is global. */
+    public StateStore(Path dir, String symbol) {
         this.dir = dir;
+        this.stateFile = symbol == null ? "state.properties" : "state-" + symbol + ".properties";
+    }
+
+    /** Before 23 Dec 2026 the bot traded SPY only and kept {@code state.properties}: that becomes SPY's file. */
+    public static void migrate(Path dir) {
+        Path old = dir.resolve("state.properties");
+        Path spy = dir.resolve("state-SPY.properties");
+        try {
+            if (Files.exists(old) && !Files.exists(spy)) Files.move(old, spy);
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot move " + old + " to " + spy, e);
+        }
     }
 
     public Optional<Position> position() {
@@ -119,7 +137,7 @@ public final class StateStore {
 
     private Properties load() {
         Properties p = new Properties();
-        Path f = dir.resolve("state.properties");
+        Path f = dir.resolve(stateFile);
         if (!Files.exists(f)) return p;
         try (Reader r = Files.newBufferedReader(f)) {
             p.load(r);
@@ -130,8 +148,8 @@ public final class StateStore {
     }
 
     private void store(Properties p) {
-        Path f = dir.resolve("state.properties");
-        Path tmp = dir.resolve("state.properties.tmp");
+        Path f = dir.resolve(stateFile);
+        Path tmp = dir.resolve(stateFile + ".tmp");
         try {
             Files.createDirectories(dir);
             try (Writer w = Files.newBufferedWriter(tmp)) {

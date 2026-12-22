@@ -1,8 +1,11 @@
 # Tiger Brokers option-chain collector (optional, read-only)
 
-**What it does:** every US trading day at 15:45 New York time it saves the option chains of SPY and QQQ (bid, ask,
+**What it does:** every US trading day at 15:30 New York time it saves the option chains of a watchlist (bid, ask,
 volume, open interest, implied volatility and the Greeks) to CSV files. After a few months that is your own option
 price history, which is otherwise hard and expensive to get, to backtest an options strategy on.
+
+The watchlist (since 22 Dec 2026): SPY, QQQ, IWM, NVDA, TSLA, AAPL, MU, AMD, AMZN, MSFT, INTC, SOXL, NBIS: the
+most-traded US options plus two volatile names to study. Change it with `TIGER_SYMBOLS` (below).
 
 **What it never does:** place, change or cancel an order. There is no order code in it at all, and a test fails the
 build if any appears. It can't touch your money.
@@ -89,7 +92,7 @@ A good result ends with `CHECK OK` and looks like this (prices will differ):
 docker compose --profile tiger up -d tiger-collector
 ```
 
-That's it. It waits for 15:45 New York time each weekday, saves the snapshot and goes back to sleep. It restarts by
+That's it. It waits for 15:30 New York time each weekday, saves the snapshot and goes back to sleep. It restarts by
 itself after a reboot, like the trader. A plain `docker compose up -d` does **not** start it; it only runs with
 `--profile tiger`.
 
@@ -132,22 +135,22 @@ snapshot_ny,underlying,underlying_price,price_source,expiry,days,strike,right,bi
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `TIGER_SYMBOLS` | `SPY,QQQ` | Underlyings to save |
+| `TIGER_SYMBOLS` | the 13 above | Underlyings to save, comma-separated |
 | `TIGER_MAX_DAYS` | `45` | Furthest expiry, in days |
 | `TIGER_STRIKE_RANGE` | `0.10` | Strikes within ±10% of the price |
-| `TIGER_SNAPSHOT_TIME` | `15:45` | New York time of the daily snapshot |
+| `TIGER_SNAPSHOT_TIME` | `15:30` | New York time of the daily snapshot |
 
-Requests are paced (1.5 s apart, 3 expiries each) to stay inside Tiger's rate limits; SPY and QQQ together take a
-minute or two. More symbols take longer.
+Requests are paced (1.5 s apart, 3 expiries each) to stay inside Tiger's rate limits; each symbol takes about a
+minute, so 13 take about 13 minutes: that is why the snapshot starts at 15:30, to finish before the 16:00 close.
 
 ## Good to know
 
 - **One device at a time.** Tiger gives real-time quotes to one device at a time. The collector takes them just before
-  each snapshot, so the Tiger app on your phone or computer may lose live quotes at 15:45 New York time and take them
+  each snapshot, so the Tiger app on your phone or computer may lose live quotes at 15:30 New York time and take them
   back when you next open it. That's normal.
 - **Licence name.** Your licence on the developer page may be a name the SDK (2.7.7) doesn't know (some regional
   licences). It then uses its default settings, which work; the check in Step 4 proves it.
-- **Time zones.** 15:45 New York is 2:15 am in India and 9:45 am in New Zealand (during NZ summer time) the next
+- **Time zones.** 15:30 New York is 2:00 am in India and 9:30 am in New Zealand (during NZ summer time) the next
   day. The times move by an hour when US daylight saving starts or ends.
 
 ## If something goes wrong
@@ -164,7 +167,7 @@ minute or two. More symbols take longer.
 
 ## What comes next
 
-1. **Paper trading (built 22 Dec 2026):** a separate bot trades one SPY put credit spread at a time on Tiger's demo
+1. **Paper trading (built 22 Dec 2026):** a separate bot trades put credit spreads on SPY, QQQ and IWM (one per symbol) on Tiger's demo
    account: [TIGER-TRADER.md](TIGER-TRADER.md). It refuses to run on a real account.
 2. A backtest on the saved option chains, with the same honesty checks as the stock backtest, to compare with the
    paper results after a few months.

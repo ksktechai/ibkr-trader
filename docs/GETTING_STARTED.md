@@ -83,7 +83,7 @@ docker compose logs -f trader
 
 ## Optional: options data from Tiger Brokers
 
-A separate, read-only container saves SPY/QQQ option chains every weekday for a future options backtest. It needs a
+A separate, read-only container saves option chains of a watchlist (SPY, QQQ and 11 more) every weekday for a future options backtest. It needs a
 Tiger account with options, API access, and Tiger's "Option L1 Real-time Data" for the API (USD 1.99/month). Setup
 and check: [TIGER.md](TIGER.md). Skip it if you don't use Tiger: nothing else depends on it.
 

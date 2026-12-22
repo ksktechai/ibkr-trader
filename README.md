@@ -17,9 +17,10 @@ The small-cap strategy on one page ([full rules](docs/SMALLCAP.md), [the trading
 
 One Quarkus service plus IB Gateway, run with Docker Compose on a home lab.
 
-**Options (experimental):** a separate, read-only collector saves daily SPY/QQQ option chains from Tiger Brokers
-for a future options backtest ([docs/TIGER.md](docs/TIGER.md)), and a **paper-only** bot trades one SPY put credit
-spread at a time on Tiger's demo account ([docs/TIGER-TRADER.md](docs/TIGER-TRADER.md)).
+**Options (experimental):** a separate, read-only collector saves daily option chains of 13 US stocks and ETFs from
+Tiger Brokers for future options research ([docs/TIGER.md](docs/TIGER.md)), and a **paper-only** bot trades put
+credit spreads on SPY, QQQ and IWM, one per symbol, on Tiger's demo account ([docs/TIGER-TRADER.md](docs/TIGER-TRADER.md),
+[one-page picture](docs/img/options-explained.png)).
 
 **Setting up your own copy?** Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: step by step, with a check
 after each step (also the place to point an AI assistant at).

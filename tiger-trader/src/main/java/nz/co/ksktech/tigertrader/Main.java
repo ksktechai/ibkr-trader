@@ -47,13 +47,16 @@ public final class Main {
         copyConfig(configFile, dir);
         String account = account(configFile);
         TigerApi api = new TigerApi(dir, account, NY);
-        Rules rules = Rules.fromEnv(System.getenv());
+        List<Rules> symbols = Rules.perSymbol(System.getenv());
+        Rules rules = symbols.getFirst();
         Path data = Path.of(env("TIGER_TRADER_DATA_DIR", "/app/data/tiger-trader"));
-        StateStore store = new StateStore(data);
+        StateStore.migrate(data);
         Consumer<String> notify = telegram();
 
         if (Boolean.parseBoolean(env("CHECK_ONLY", "false"))) {
-            System.exit(check(api, rules, store, data) ? 0 : 1);
+            boolean ok = true;
+            for (Rules r : symbols) ok &= check(api, r, new StateStore(data, r.underlying()), data);
+            System.exit(ok ? 0 : 1);
         }
         if (Boolean.parseBoolean(env("SMOKE_TEST", "false"))) {
             SmokeTest smoke = new SmokeTest(api, rules, Main::log, NY);
@@ -65,24 +68,22 @@ public final class Main {
         Executor executor = new Executor(api, Main::sleep, Main::log,
                 Integer.parseInt(env("TIGER_TRADER_PRICE_STEPS", "4")),
                 Long.parseLong(env("TIGER_TRADER_WAIT_SECONDS", "60")) * 1000, 5000);
-        Trader trader = new Trader(rules, api, store, executor, data, notify, Main::log, NY);
+        MultiTrader trader = new MultiTrader(symbols, Integer.parseInt(env("TIGER_TRADER_MAX_OPEN", "3")), api,
+                executor, data, notify, Main::log, NY);
         Optional<String> paper = trader.paperProblem();
         if (paper.isPresent()) {
             log("REFUSING TO START: " + paper.get());
             notify.accept("Tiger trader refused to start: " + paper.get());
             System.exit(1);
         }
-        log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + rules.describe());
-        notify.accept("Tiger PAPER trader started.\n" + rules.describe() + "\nOpen: "
-                + store.position().map(Position::describe).orElse("none")
+        log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + trader.describe());
+        notify.accept("Tiger PAPER trader started.\n" + trader.describe() + "\nOpen: " + trader.openSummary()
                 + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
         long cycle = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5")) * 60_000;
         Map<String, Instant> lastError = new HashMap<>();
         while (true) {
-            try {
-                trader.cycle(ZonedDateTime.now(NY));
-            } catch (RuntimeException e) {
-                String msg = e.getClass().getSimpleName() + ": " + e.getMessage();
+            for (RuntimeException e : trader.cycle(ZonedDateTime.now(NY))) {
+                String msg = e.getMessage();
                 log("cycle failed: " + msg);
                 Instant last = lastError.get(msg);
                 if (last == null || last.isBefore(Instant.now().minus(Duration.ofHours(1)))) {
@@ -104,6 +105,7 @@ public final class Main {
                 return false;
             }
             log("[check] paper account " + PaperCheck.mask(api.account()) + ": OK");
+            log("[check] ---- " + rules.underlying() + " ----");
             log("[check] rules: " + rules.describe());
             api.grabQuotes();
             LocalDate today = ZonedDateTime.now(NY).toLocalDate();

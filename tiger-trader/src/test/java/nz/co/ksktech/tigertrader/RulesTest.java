@@ -36,7 +36,7 @@ class RulesTest {
         assertThat(r.maxLossUsd()).isEqualTo(300);
         assertThat(r.contracts()).isEqualTo(1);
         assertThatThrownBy(() -> Rules.fromEnv(Map.of("TIGER_TRADER_UNDERLYING", "TSLA")))
-                .hasMessageContaining("only SPY or QQQ");
+                .hasMessageContaining("only SPY, QQQ or IWM");
         assertThatThrownBy(() -> Rules.fromEnv(Map.of("TIGER_TRADER_MIN_CREDIT", "6")))
                 .hasMessageContaining("bad width/credit");
     }

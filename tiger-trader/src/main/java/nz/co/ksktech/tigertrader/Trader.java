@@ -16,7 +16,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * One SPY put credit spread at a time on a Tiger <b>paper</b> account. Called every few minutes; all decisions are
+ * One put credit spread at a time on one index ETF (SPY, QQQ or IWM; {@link MultiTrader} runs one per symbol) on a Tiger <b>paper</b> account. Called every few minutes; all decisions are
  * plain rules ({@link SpreadPicker}, {@link ExitRule}), no AI. Every order goes through {@link Executor} with a
  * limit price, and legs are traded in the safe order (long first in, short first out).
  */
@@ -32,12 +32,21 @@ public final class Trader {
     private final Path haltFile;
     private final SpreadPicker picker;
     private final ExitRule exits;
+    private final java.util.function.BooleanSupplier roomForAnother;
     private LocalDate reconciledOn;
     private LocalDate statusSentOn;
     private LocalDate closedNoticeOn;
 
     public Trader(Rules rules, Broker broker, StateStore store, Executor executor, Path dataDir,
                   Consumer<String> notify, Consumer<String> log, ZoneId zone) {
+        this(rules, broker, store, executor, dataDir, notify, log, zone, () -> true);
+    }
+
+    /** {@code roomForAnother}: false when the bot-wide cap on open spreads is reached (see {@link MultiTrader}). */
+    public Trader(Rules rules, Broker broker, StateStore store, Executor executor, Path dataDir,
+                  Consumer<String> notify, Consumer<String> log, ZoneId zone,
+                  java.util.function.BooleanSupplier roomForAnother) {
+        this.roomForAnother = roomForAnother;
         this.rules = rules;
         this.broker = broker;
         this.store = store;
@@ -51,6 +60,14 @@ public final class Trader {
     }
 
     /** Refuses anything but a paper account. Returns the problem, if any; the caller must then stop. */
+    public Rules rules() {
+        return rules;
+    }
+
+    public Optional<Position> position() {
+        return store.position();
+    }
+
     public Optional<String> paperProblem() {
         return PaperCheck.problem(broker.account(), broker.accountsJson());
     }
@@ -124,6 +141,10 @@ public final class Trader {
 
     void tryEntry(LocalDate today, Broker.Spot spot) {
         store.entryAttempted(today);
+        if (!roomForAnother.getAsBoolean()) {
+            notify.accept("Tiger trader: no new spread today, the limit on open spreads is reached.");
+            return;
+        }
         if (rules.paused(today)) {
             notify.accept("Tiger trader: no new spread today, paused " + rules.pauseFrom() + " to " + rules.pauseUntil()
                     + " (exits still checked).");

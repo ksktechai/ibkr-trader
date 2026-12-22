@@ -61,10 +61,10 @@ services:
     restart: unless-stopped
     environment:
       TIGER_CONFIG_FILE: /run/keys/tiger_openapi_config.properties   # downloaded from Tiger's developer page
-      TIGER_SYMBOLS: ${TIGER_SYMBOLS:-SPY,QQQ}
+      TIGER_SYMBOLS: ${TIGER_SYMBOLS:-SPY,QQQ,IWM,NVDA,TSLA,AAPL,MU,AMD,AMZN,MSFT,INTC,SOXL,NBIS}
       TIGER_MAX_DAYS: ${TIGER_MAX_DAYS:-45}
       TIGER_STRIKE_RANGE: ${TIGER_STRIKE_RANGE:-0.10}
-      TIGER_SNAPSHOT_TIME: ${TIGER_SNAPSHOT_TIME:-15:45}
+      TIGER_SNAPSHOT_TIME: ${TIGER_SNAPSHOT_TIME:-15:30}
       CHECK_ONLY: ${CHECK_ONLY:-false}
       TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
@@ -77,7 +77,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # PAPER options trader on Tiger Brokers: one SPY put credit spread at a time (docs/TIGER-TRADER.md).
+  # PAPER options trader on Tiger Brokers: put credit spreads on SPY, QQQ, IWM, one per symbol (docs/TIGER-TRADER.md).
   # Refuses to start unless the account is a Tiger paper account. Off unless started with --profile tiger-trader.
   tiger-trader:
     profiles: ["tiger-trader"]
@@ -87,6 +87,8 @@ services:
       TIGER_CONFIG_FILE: /run/keys/tiger_openapi_config.properties   # the Demo (paper) account config
       CHECK_ONLY: ${CHECK_ONLY:-false}
       SMOKE_TEST: ${SMOKE_TEST:-false}
+      TIGER_TRADER_UNDERLYINGS: ${TIGER_TRADER_UNDERLYINGS:-SPY,QQQ,IWM}   # index ETFs only (no earnings)
+      TIGER_TRADER_MAX_OPEN: ${TIGER_TRADER_MAX_OPEN:-3}
       TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-500}
       TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-500}
       # No NEW spreads on these days (exits keep running), e.g. while the computer is off for travel

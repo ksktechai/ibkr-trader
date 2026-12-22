@@ -5,7 +5,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Option prices in cents (SPY and QQQ options trade in pennies at every strike). */
+/** Option prices in cents (SPY, QQQ and IWM options trade in pennies at every strike). */
 public final class Prices {
 
     private Prices() {

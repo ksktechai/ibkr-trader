@@ -7,11 +7,11 @@ import java.util.function.Function;
 
 /**
  * The whole strategy and its limits in one place. Defaults are the plan agreed with the owner on 22 Dec 2026:
- * one SPY put credit spread at a time, sell about a 30-delta put 30-45 days out, buy the put 5 dollars lower, only
+ * one put credit spread at a time per symbol (SPY, QQQ, IWM since 22 Dec), sell about a 30-delta put 30-45 days out, buy the put 5 dollars lower, only
  * when SPY is above its 20-day average; take profit at 50% of the credit, stop at a loss of 2x the credit, close
  * 21 days before expiry.
  *
- * @param underlying       the only symbol this bot trades (pinned; US options in USD)
+ * @param underlying       the symbol these rules trade (pinned to SPY, QQQ or IWM; US options in USD)
  * @param minDays          shortest expiry allowed, in calendar days
  * @param maxDays          longest expiry allowed
  * @param targetDays       among allowed expiries, the one nearest to this is used
@@ -44,10 +44,55 @@ public record Rules(String underlying, int minDays, int maxDays, int targetDays,
         if (width <= 0 || minCredit <= 0 || minCredit >= width) throw new IllegalArgumentException("bad width/credit");
         if (maxLossUsd <= 0 || weeklyLossUsd <= 0) throw new IllegalArgumentException("loss limits must be > 0");
         if (minDays <= exitDays) throw new IllegalArgumentException("minDays must be above exitDays");
-        if (!underlying.matches("SPY|QQQ")) throw new IllegalArgumentException("only SPY or QQQ: " + underlying);
+        if (!underlying.matches(ALLOWED)) throw new IllegalArgumentException("only SPY, QQQ or IWM: " + underlying);
         if ((pauseFrom == null) != (pauseUntil == null) || (pauseFrom != null && pauseUntil.isBefore(pauseFrom))) {
             throw new IllegalArgumentException("pause needs a from and an until date, in order");
         }
+    }
+
+    /** Index ETFs only: no earnings dates, deep option markets. Single stocks need an earnings filter first. */
+    public static final String ALLOWED = "SPY|QQQ|IWM";
+
+    /** Default spread width per symbol, in dollars (IWM is cheaper, so narrower). */
+    static final java.util.Map<String, Double> DEFAULT_WIDTHS = java.util.Map.of("SPY", 5.0, "QQQ", 5.0, "IWM", 3.0);
+
+    /**
+     * The same rules for another symbol: its own width, and the minimum credit scaled to keep the same share of the
+     * width (1.00 on a 5-wide spread = 20%).
+     */
+    public Rules forSymbol(String symbol, double symbolWidth) {
+        double credit = Prices.round(minCredit * symbolWidth / width);
+        return new Rules(symbol, minDays, maxDays, targetDays, targetDelta, symbolWidth, credit, maxLossUsd, contracts,
+                maxLegSpread, takeProfit, stopMultiple, exitDays, smaDays, weeklyLossUsd, entryFrom, entryUntil,
+                checkFrom, checkUntil, pauseFrom, pauseUntil);
+    }
+
+    /**
+     * One set of rules per traded symbol, from TIGER_TRADER_UNDERLYINGS (default SPY) and TIGER_TRADER_WIDTHS
+     * (e.g. "SPY:5,QQQ:5,IWM:3"; defaults per symbol otherwise).
+     */
+    public static java.util.List<Rules> perSymbol(Map<String, String> env) {
+        Rules base = fromEnv(env);
+        java.util.Map<String, Double> widths = new java.util.HashMap<>(DEFAULT_WIDTHS);
+        String w = env.getOrDefault("TIGER_TRADER_WIDTHS", "").trim();
+        if (!w.isEmpty()) {
+            for (String part : w.split(",")) {
+                String[] kv = part.trim().split(":");
+                if (kv.length != 2) throw new IllegalArgumentException("TIGER_TRADER_WIDTHS must look like SPY:5,QQQ:5,IWM:3");
+                widths.put(kv[0].trim().toUpperCase(), Double.parseDouble(kv[1].trim()));
+            }
+        }
+        String list = env.getOrDefault("TIGER_TRADER_UNDERLYINGS", "").trim();
+        if (list.isEmpty()) list = base.underlying();
+        java.util.List<Rules> out = new java.util.ArrayList<>();
+        for (String sym : list.split(",")) {
+            String u = sym.trim().toUpperCase();
+            if (u.isEmpty() || out.stream().anyMatch(r -> r.underlying().equals(u))) continue;
+            Double width = widths.get(u);
+            if (width == null) throw new IllegalArgumentException("no spread width for " + u + " (TIGER_TRADER_WIDTHS)");
+            out.add(base.forSymbol(u, width));
+        }
+        return out;
     }
 
     /** No new spread on this day (exits still run). */

@@ -1,8 +1,10 @@
 # Tiger paper options trader (paper only)
 
-Added 22 Dec 2026. A small bot that trades **one SPY put credit spread at a time** on Tiger Brokers' **paper
+Added 22 Dec 2026. A small bot that trades **put credit spreads on SPY, QQQ and IWM, one per symbol (at most three open)** on Tiger Brokers' **paper
 (demo) account**, so we can learn how the strategy behaves with real prices and fake money. It is separate from the
 IBKR bot and from the read-only [option collector](TIGER.md).
+
+![How the options bot works: sell a put, buy a cheaper one 5 dollars lower, keep the credit; sample SPY 690/685 for 1.10, max loss 390; check, pick, open, watch; exits at +55, -220 or 21 days; outcomes at expiry; why it can lose; safety rails](img/options-explained.png)
 
 **It refuses to run on a real account.** Two checks, both required, before it does anything: the account in the
 config file has 17 digits (Tiger paper IDs do; real ones have 5-10 digits or start with U), and Tiger's own account
@@ -12,15 +14,16 @@ list calls that account `PAPER`. There is no setting to switch it to live.
 
 | | Rule |
 |---|---|
-| What | Sell a SPY put, buy the put 5 dollars lower, same expiry: a "bull put spread". You receive a credit up front |
-| When | Once a day, between 10:00 and 15:00 New York (8:30 pm and 1:30 am IST), only when no spread is open |
-| Filter | Only when SPY is above its average close of the last 20 days |
+| What | Sell a put, buy the put 5 dollars lower (IWM: 3 dollars), same expiry: a "bull put spread". You receive a credit up front |
+| Symbols | SPY, QQQ and IWM since 22 Dec 2026 (SPY only before): index ETFs, so no earnings surprises. One spread per symbol, at most three open |
+| When | Once a day per symbol, between 10:00 and 15:00 New York (8:30 pm and 1:30 am IST), only when that symbol has no spread open |
+| Filter | Only when that ETF is above its average close of the last 20 days |
 | Which | Expiry 30-45 days out (nearest to 38); the short put is the one nearest to 30 delta (about a 70% chance of expiring worthless) |
-| Size | 1 spread. The credit must be at least 1.00 (USD 100) and the most it can lose at most USD 500 |
+| Size | 1 spread per symbol. The credit must be at least 20% of the width (1.00 on SPY/QQQ, 0.60 on IWM) and the most it can lose at most USD 500 per spread |
 | Take profit | When it can be bought back for half the credit or less |
 | Stop loss | When the loss reaches twice the credit (spread worth 3x the credit) |
 | Time exit | 21 days before expiry, whatever happens: no expiry-week or assignment risk |
-| Weekly limit | No new spread once this week's closed trades have lost USD 500 |
+| Weekly limit | No new spread on any symbol once this week's closed trades (all symbols together) have lost USD 500 |
 
 Example: SPY 700; sell the 690 put for 4.05 and buy the 685 put for 2.95: credit 1.10 (USD 110). Best case +110,
 take profit at about +55, stop at about -220, worst case -390.
@@ -105,7 +108,7 @@ Telegram: `Tiger PAPER trader started` with the rules. It checks every 5 minutes
 In the `tiger-trader-data` volume, `/app/data/tiger-trader/`:
 
 - `trades.csv`: one row per finished trade: dates, strikes, fill prices, credit, fees, P&L, reason;
-- `state.properties`: the open spread (don't edit while the bot runs);
+- `state-SPY.properties`, `state-QQQ.properties`, `state-IWM.properties`: each symbol's open spread (don't edit while the bot runs; an older `state.properties` is renamed to the SPY one automatically);
 - `HALT`: only present when the bot stopped itself.
 
 ```bash
@@ -116,7 +119,7 @@ docker compose --profile tiger-trader exec tiger-trader cat /app/data/tiger-trad
 
 1. Read the reason on Telegram or with `docker compose logs tiger-trader | grep HALT`.
 2. Open the Tiger app, paper account: make the SPY option positions match what the bot expects (or close them all
-   and also remove `state.properties` if no spread should be open).
+   and also remove that symbol's `state-XXX.properties` if no spread should be open).
 3. Remove the HALT file:
    ```bash
    docker compose --profile tiger-trader exec tiger-trader rm /app/data/tiger-trader/HALT
@@ -127,11 +130,11 @@ docker compose --profile tiger-trader exec tiger-trader cat /app/data/tiger-trad
 ```bash
 docker compose stop tiger-trader
 ```
-An open spread stays in the paper account; when the bot starts again it picks it up from `state.properties`.
+An open spread stays in the paper account; when the bot starts again it picks it up from the state files.
 
 ## Settings (optional, in `.env`)
 
-`TIGER_TRADER_MAX_LOSS_USD` (500), `TIGER_TRADER_WEEKLY_LOSS_USD` (500), `TIGER_TRADER_PAUSE_ENTRIES`
+`TIGER_TRADER_UNDERLYINGS` (`SPY,QQQ,IWM`; only these three are allowed until single stocks get an earnings filter), `TIGER_TRADER_MAX_OPEN` (3), `TIGER_TRADER_MAX_LOSS_USD` (500), `TIGER_TRADER_WEEKLY_LOSS_USD` (500), `TIGER_TRADER_PAUSE_ENTRIES`
 (for example `2027-01-02..2027-01-08`: no new spreads on those New York dates, exits keep running; set it before
 time away with the computer off, then `docker compose --profile tiger-trader up -d tiger-trader`; empty for none). The strategy itself (delta, width, days,
 take profit, stop) is fixed in code (`Rules.java`) so paper results stay comparable; change it only together with

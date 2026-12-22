@@ -67,14 +67,17 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Not done: gateway watchdog (needs a host script; the trader has no Docker access).
    Tiger Brokers (2026-12-22): for options research on a Tiger account (no IBKR options permission needed). tiger-collector/ is a
    separate Java 21 project and container (profile "tiger"; Tiger's SDK clashes with Quarkus), read-only: daily
-   15:45 NY SPY/QQQ option chains to data/options/ (docs/TIGER.md). A test forbids order code in it. Next, only
+   15:30 NY option chains of a 13-symbol watchlist (SPY,QQQ,IWM,NVDA,TSLA,AAPL,MU,AMD,AMZN,MSFT,
+   INTC,SOXL,NBIS since 2026-12-22, owner OK) to data/options/ (docs/TIGER.md). A test forbids order code in it. Next, only
    with the owner: a defined-risk options strategy, a backtest on the saved chains, then Tiger paper trading.
    Build/test: cd tiger-collector && mvn test. Needs Tiger's API "Option L1" data (usOptionQuote);
    without Nasdaq Basic the SPY/QQQ price is Tiger's free delayed quote. Settings come from the
    downloaded secrets/tiger_openapi_config.properties (Demo account); a licence name the SDK (2.7.7)
    doesn't list falls back to its default, which works.
    Tiger PAPER trader (2026-12-22, owner asked in chat): tiger-trader/ (separate project, profile "tiger-trader",
-   docs/TIGER-TRADER.md). One SPY put credit spread at a time: ~30 delta, 30-45 days, 5 wide, credit >= 1.00, max
+   docs/TIGER-TRADER.md). Put credit spreads on SPY, QQQ, IWM (owner OK 2026-12-22; was SPY only): one per
+   symbol, at most 3 open (MultiTrader, state-SYMBOL.properties, shared trades.csv and weekly limit). Index ETFs only
+   (Rules.ALLOWED) until an earnings filter exists for single stocks. Per spread: ~30 delta, 30-45 days, 5 wide (IWM 3), credit >= 20% of width, max
    loss USD 500, only above the 20-day average; exits at 50% profit, 2x credit loss, 21 days left; weekly loss
    USD 500. Legs one at a time (long first in, short first out), limit orders only, HALT on unexpected positions or
    unconfirmed cancels. PaperCheck (17-digit ID + accountType PAPER) is a hard gate: never add a live switch
