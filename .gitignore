@@ -8,3 +8,4 @@ lib/*.jar
 *.iml
 .vscode/
 .DS_Store
+reports/
