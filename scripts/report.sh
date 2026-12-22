@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # single-quoted commands run inside the containers, where their $variables expand
 # Collects one trading day into a single text file for review: health, logs of every container (without the
 # repetitive noise), and the day's records from all three data volumes. Read-only: it only reads logs and files.
 #
@@ -8,8 +9,6 @@
 # Writes reports/<date>.txt (reports/ is gitignored) and prints its path. Contains no keys or passwords; account
 # numbers are already masked in the logs.
 set -euo pipefail
-# Single-quoted commands below run inside the containers, where their $variables expand.
-# shellcheck disable=SC2016
 
 cd "$(dirname "$0")/.."
 

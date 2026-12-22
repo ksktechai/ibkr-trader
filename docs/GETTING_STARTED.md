@@ -121,6 +121,11 @@ scripts/check.sh data       # after the open: is IBKR data real-time or still de
 scripts/check.sh logs       # recent errors and warnings from every container
 ```
 
+To send a day's run for review, run `scripts/report.sh` the next morning (IST): it writes everything about the
+latest New York trading day (health, the logs of every container without the repetitive noise, and the day's
+trades, positions, scans, virtual trades and saved option chains) to `reports/<date>.txt`. Read-only, no keys in it;
+`reports/` is gitignored. `scripts/report.sh 2026-12-22` reports a given day.
+
 If the IBKR check fails with error 162, the live account is logged in somewhere else (website, phone app, TWS):
 log out everywhere and run it again. The script says so too.
 
