@@ -1,6 +1,14 @@
 # Two containers on a private network. Nothing is published except the bot's health check on localhost.
+# Container logs are capped (3 files of 20 MB each, per container), so the wire log can't fill Docker's disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
 services:
   ib-gateway:
+    logging: *logging
     # IB Gateway + IBC (automatic login), pinned to the stable 10.50 release so an upstream update cannot
     # change the gateway unannounced. Matches the TWS API 10.50 the bot is built with.
     # Override in .env with IB_GATEWAY_IMAGE=... (e.g. ghcr.io/gnzsnz/ib-gateway:stable).
@@ -21,6 +29,7 @@ services:
     # (inside the network: 4004 = paper relay, 4003 = live relay).
 
   trader:
+    logging: *logging
     build: .
     restart: unless-stopped
     depends_on: [ib-gateway]
@@ -56,6 +65,7 @@ services:
 
   # Read-only option-chain snapshots from Tiger Brokers (docs/TIGER.md). Off unless started with --profile tiger.
   tiger-collector:
+    logging: *logging
     profiles: ["tiger"]
     build: ./tiger-collector
     restart: unless-stopped
@@ -82,6 +92,7 @@ services:
   # PAPER options trader on Tiger Brokers: put credit spreads on SPY, QQQ, IWM, one per symbol (docs/TIGER-TRADER.md).
   # Refuses to start unless the account is a Tiger paper account. Off unless started with --profile tiger-trader.
   tiger-trader:
+    logging: *logging
     profiles: ["tiger-trader"]
     build: ./tiger-trader
     restart: unless-stopped

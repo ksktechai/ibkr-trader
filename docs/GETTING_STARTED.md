@@ -105,3 +105,20 @@ A good first prompt: *"Read CLAUDE.md and docs/GETTING_STARTED.md, then walk me 
 one step at a time, checking each step before the next."*
 
 How the pieces fit together: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## If Docker runs out of disk space
+
+Symptom: the trader restarts over and over with "data folder is not writable: /app/data (No space left on device)".
+Docker Desktop keeps everything in one virtual disk of fixed size, and every `--build` leaves old images and build
+cache behind. Free space without touching your data:
+
+```bash
+docker system df                 # what uses the space
+docker builder prune -af         # old build cache (safe)
+docker image prune -af           # images no container uses (safe)
+docker compose --profile tiger --profile tiger-trader up -d
+```
+
+Never add `--volumes` to a prune command: the volumes hold the journal, trades and saved history. Container logs are
+capped at 60 MB each (docker-compose.yml). If it keeps filling up, raise the disk limit in Docker Desktop
+(Settings, Resources).
