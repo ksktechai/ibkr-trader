@@ -1,6 +1,6 @@
 # A trading day, your time (IST vs New York)
 
-![A trading day in IST and New York time: history catch-up 6:30 pm, Ready message 7:50 pm, open 8:00 pm, small-cap entries 8:01-9:00 pm, options snapshot 2:00 am, sell everything 2:20 am, close 2:30 am, reports 2:40-2:50 am, history and virtual trades 3:00 am, weekly summary 3:10 am Saturday](img/trading-day-ist.png)
+![A trading day in IST and New York time: history catch-up 6:30 pm, Ready message 7:50 pm, open 8:00 pm, small-cap entries 8:01-9:00 pm, options bots 8:30 and 9:00 pm, options snapshot 2:00 am, sell everything 2:20 am, close 2:30 am, reports 2:40-2:50 am, history and virtual trades 3:00 am, options scorecard 2:40 am and weekly summary 3:10 am Saturday](img/trading-day-ist.png)
 
 IST is 10½ hours ahead of New York until 14 March 2027 (US summer time from then until 7 November 2027: every IST
 time below is 1 hour earlier). Weekdays only; US market holidays have no trading.

@@ -9,8 +9,8 @@ flowchart TB
     subgraph pm["Rest of the day"]
         direction LR
         d["<b>Until close</b><br/>IBKR holds the<br/>stop + target"]:::ext
-        t["<b>09:45 – 15:50 · optional</b><br/>Tiger paper bot: may open<br/>one spread each on<br/>SPY, QQQ, IWM 10:00 – 15:00,<br/>exits checked every 5 min"]:::state
-        sd["<b>10:30 – 15:45 · optional</b><br/>same-day (0DTE) spreads,<br/>closed by 15:45"]:::state
+        t["<b>09:45 – 15:50 · optional</b><br/>Tiger monthly spreads (paper):<br/>may open one each on<br/>SPY, QQQ, IWM 10:00 – 15:00,<br/>exits checked every 5 min"]:::state
+        sd["<b>10:30 – 15:45 · optional</b><br/>same-day (0DTE) spreads,<br/>closed by 15:45; chains saved<br/>10:30, 11:00, 13:00, 15:00"]:::state
         k["<b>15:30 · optional</b><br/>Tiger option chains,<br/>13 symbols"]:::state
         e["<b>15:50</b><br/>IBKR bot closes everything<br/>(12:50 on half days)<br/>Tiger spreads stay open"]:::safety
         f["<b>16:10</b><br/>Summary to Telegram"]:::io
@@ -18,11 +18,12 @@ flowchart TB
     end
     subgraph after["After the close: learning, read-only"]
         direction LR
+        sc["<b>Fri 16:10</b><br/>Options scorecard:<br/>pass/fail per strategy"]:::io
         g["<b>16:15</b><br/>Top movers vs<br/>what the bot watched"]:::io
         h["<b>16:20</b><br/>Paper vs backtest<br/>for the day"]:::io
         i["<b>16:30</b><br/>Save minute bars of every<br/>scanned stock, then<br/>virtual trades"]:::io
         j["<b>Fri 16:40</b><br/>The week in<br/>one message"]:::io
-        g --> h --> i --> j
+        sc --> g --> h --> i --> j
     end
     am --> pm --> after
     classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111

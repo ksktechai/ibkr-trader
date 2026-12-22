@@ -18,7 +18,7 @@ What runs where. Nothing is exposed to the internet; the bot reaches IBKR only t
 New York times. 09:30 New York = 20:00 India = 03:30 New Zealand (NZ summer). Every step in IST, both strategies:
 [SCHEDULE.md](SCHEDULE.md).
 
-<img src="diagrams/2-day-at-a-glance.png" width="900" alt="Trading day at a glance: morning preparation and entries, holding, the optional 15:30 Tiger snapshot, 15:50 close, 16:10 summary, then read-only learning jobs: 16:15 movers, 16:20 paper vs backtest, 16:30 history and virtual trades, Friday weekly">
+<img src="diagrams/2-day-at-a-glance.png" width="900" alt="Trading day at a glance: morning preparation and entries, holding, optional Tiger monthly and same-day spreads, the 15:30 Tiger snapshot, 15:50 close, 16:10 summary, then read-only learning jobs: Friday 16:10 options scorecard, 16:15 movers, 16:20 paper vs backtest, 16:30 history and virtual trades, Friday weekly">
 
 ## 3. 09:20: preparing the day
 The bot loads yesterday's high, low and close, and how much normally trades in the first 5 minutes (opening-range
