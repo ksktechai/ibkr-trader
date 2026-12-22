@@ -76,13 +76,31 @@ public final class Main {
             notify.accept("Tiger trader refused to start: " + paper.get());
             System.exit(1);
         }
-        log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + trader.describe());
-        notify.accept("Tiger PAPER trader started.\n" + trader.describe() + "\nOpen: " + trader.openSummary()
-                + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
-        long cycle = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5")) * 60_000;
+        SameDayTrader sameDay = null;
+        if (Boolean.parseBoolean(env("TIGER_SAMEDAY_ENABLED", "false"))) {
+            Executor fast = new Executor(api, Main::sleep, Main::log, 4, 15_000, 3_000);
+            sameDay = new SameDayTrader(SameDayRules.fromEnv(System.getenv(), rules), api, fast, data, trader.first(),
+                    notify, Main::log, NY);
+        }
+        String sameDayLine = sameDay == null ? "Same-day strategy: off (TIGER_SAMEDAY_ENABLED=true to start it)"
+                : sameDay.rules().describe();
+        log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + trader.describe() + ". " + sameDayLine);
+        notify.accept("Tiger PAPER trader started.\nWeekly: " + trader.describe() + "\nOpen: " + trader.openSummary()
+                + "\n" + sameDayLine + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
+        long cycleMinutes = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5"));
         Map<String, Instant> lastError = new HashMap<>();
         while (true) {
-            for (RuntimeException e : trader.cycle(ZonedDateTime.now(NY))) {
+            ZonedDateTime now = ZonedDateTime.now(NY);
+            List<RuntimeException> errors = new java.util.ArrayList<>();
+            if (now.getMinute() % cycleMinutes == 0) errors.addAll(trader.cycle(now));
+            if (sameDay != null) {
+                try {
+                    sameDay.cycle(now);
+                } catch (RuntimeException e) {
+                    errors.add(new IllegalStateException("same-day: " + e.getMessage(), e));
+                }
+            }
+            for (RuntimeException e : errors) {
                 String msg = e.getMessage();
                 log("cycle failed: " + msg);
                 Instant last = lastError.get(msg);
@@ -91,8 +109,8 @@ public final class Main {
                     notify.accept("Tiger trader error (will retry): " + msg);
                 }
             }
-            long now = System.currentTimeMillis();
-            sleep(cycle - now % cycle + 1000);
+            long ms = System.currentTimeMillis();
+            sleep(60_000 - ms % 60_000 + 1000);
         }
     }
 

@@ -85,10 +85,28 @@ public final class TigerApi implements Broker {
         return r.getData();
     }
 
+    /**
+     * Tiger gives real-time quotes to one device at a time, and the collector takes them at 15:30. So quotes are
+     * taken lazily: an option-quote call that fails on permissions takes them ({@link #grab()}) and retries once.
+     */
     @Override
     public void grabQuotes() {
+        // nothing up front, see withQuotes
+    }
+
+    private void grab() {
         wire.call("grabQuotePermission", () -> check(client.execute(new TigerHttpRequest(MethodName.GRAB_QUOTE_PERMISSION))),
                 x -> "ok");
+    }
+
+    private <T> T withQuotes(java.util.function.Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (IllegalStateException e) {
+            if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("permission")) throw e;
+            grab();
+            return call.get();
+        }
     }
 
     @Override
@@ -99,7 +117,7 @@ public final class TigerApi implements Broker {
                     x -> x.getRealTimeQuoteItems() == null || x.getRealTimeQuoteItems().isEmpty() ? "no quote"
                             : "last " + x.getRealTimeQuoteItems().getFirst().getLatestPrice());
             RealTimeQuoteItem q = r.getRealTimeQuoteItems().getFirst();
-            return new Spot(q.getLatestPrice(), q.getLatestTime() == null ? null : Instant.ofEpochMilli(q.getLatestTime()), false);
+            return new Spot(q.getLatestPrice(), q.getLatestTime() == null ? null : Instant.ofEpochMilli(q.getLatestTime()), false, q.getOpen());
         } catch (IllegalStateException e) {
             if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("permission")) throw e;
         }
@@ -109,14 +127,14 @@ public final class TigerApi implements Broker {
                         : "close " + x.getQuoteDelayItems().getFirst().getClose());
         if (r.getQuoteDelayItems() == null || r.getQuoteDelayItems().isEmpty()) throw new IllegalStateException("no quote for " + symbol);
         QuoteDelayItem q = r.getQuoteDelayItems().getFirst();
-        return new Spot(q.getClose(), q.getTime() == null ? null : Instant.ofEpochMilli(q.getTime()), true);
+        return new Spot(q.getClose(), q.getTime() == null ? null : Instant.ofEpochMilli(q.getTime()), true, q.getOpen());
     }
 
     @Override
     public List<LocalDate> expirations(String symbol) {
-        OptionExpirationResponse r = wire.call("optionExpirations " + symbol,
+        OptionExpirationResponse r = withQuotes(() -> wire.call("optionExpirations " + symbol,
                 () -> check(client.execute(OptionExpirationQueryRequest.of(List.of(symbol)))),
-                x -> x.getOptionExpirationItems() == null ? "none" : x.getOptionExpirationItems().size() + " items");
+                x -> x.getOptionExpirationItems() == null ? "none" : x.getOptionExpirationItems().size() + " items"));
         List<LocalDate> out = new ArrayList<>();
         if (r.getOptionExpirationItems() == null) return out;
         for (var item : r.getOptionExpirationItems()) {
@@ -134,9 +152,9 @@ public final class TigerApi implements Broker {
         OptionChainQueryV3Request req = OptionChainQueryV3Request.of(List.of(new OptionChainModel(symbol, expiry.toString())),
                 new OptionChainFilterModel(), Market.US);
         req.setReturnGreekValue(true);
-        OptionChainResponse r = wire.call("optionChain " + symbol + " " + expiry, () -> check(client.execute(req)),
+        OptionChainResponse r = withQuotes(() -> wire.call("optionChain " + symbol + " " + expiry, () -> check(client.execute(req)),
                 x -> x.getOptionChainItems() == null ? "none" : x.getOptionChainItems().stream()
-                        .mapToInt(i -> i.getItems() == null ? 0 : i.getItems().size() * 2).sum() + " options");
+                        .mapToInt(i -> i.getItems() == null ? 0 : i.getItems().size() * 2).sum() + " options"));
         List<OptionQuote> out = new ArrayList<>();
         if (r.getOptionChainItems() == null) return out;
         for (OptionChainItem item : r.getOptionChainItems()) {

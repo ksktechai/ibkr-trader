@@ -10,6 +10,11 @@ public record OptionQuote(LocalDate expiry, BigDecimal strike, String right, Dou
         return bid != null && ask != null && bid > 0 && ask >= bid;
     }
 
+    /** Can be bought back: an ask, even with no bid (a nearly worthless option late on its last day). */
+    public boolean buyable() {
+        return ask != null && ask > 0;
+    }
+
     public double mid() {
         return Prices.round((bid + ask) / 2);
     }

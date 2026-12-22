@@ -89,6 +89,9 @@ services:
       SMOKE_TEST: ${SMOKE_TEST:-false}
       TIGER_TRADER_UNDERLYINGS: ${TIGER_TRADER_UNDERLYINGS:-SPY,QQQ,IWM}   # index ETFs only (no earnings)
       TIGER_TRADER_MAX_OPEN: ${TIGER_TRADER_MAX_OPEN:-3}
+      # Same-day (0DTE) strategy: off until you switch it on (docs/TIGER-TRADER.md, "Same-day strategy")
+      TIGER_SAMEDAY_ENABLED: ${TIGER_SAMEDAY_ENABLED:-false}
+      TIGER_SAMEDAY_DAILY_LOSS_USD: ${TIGER_SAMEDAY_DAILY_LOSS_USD:-150}
       TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-500}
       TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-500}
       # No NEW spreads on these days (exits keep running), e.g. while the computer is off for travel

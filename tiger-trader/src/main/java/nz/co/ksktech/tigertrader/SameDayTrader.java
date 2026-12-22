@@ -1,0 +1,320 @@
+package nz.co.ksktech.tigertrader;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+
+/**
+ * The same-day (0DTE) put credit spread strategy on the Tiger <b>paper</b> account, next to the weekly one. It has its
+ * own records ({@code sameday/}: state files and trades.csv), its own daily loss limit, and it owns the option
+ * positions that expire within {@link #OWNS_DAYS} days, so the two strategies never trip each other's checks.
+ * Legs go one at a time in the safe order, as in {@link Trader}: long put first in, short put first out.
+ */
+public final class SameDayTrader {
+
+    /** Positions expiring within this many days belong to this strategy; the weekly one owns the rest. */
+    public static final int OWNS_DAYS = 3;
+
+    private final SameDayRules rules;
+    private final Broker broker;
+    private final Executor executor;
+    private final Path dir;
+    private final Trader halter;
+    private final Consumer<String> notify;
+    private final Consumer<String> log;
+    private final ZoneId zone;
+    private final Map<String, StateStore> stores = new HashMap<>();
+    private LocalDate reconciledOn;
+    private LocalDate summarySentOn;
+
+    /**
+     * @param halter any weekly {@link Trader}: shares its HALT file, so a stop of one strategy stops both
+     */
+    public SameDayTrader(SameDayRules rules, Broker broker, Executor executor, Path dataDir, Trader halter,
+                         Consumer<String> notify, Consumer<String> log, ZoneId zone) {
+        this.rules = rules;
+        this.broker = broker;
+        this.executor = executor;
+        this.dir = dataDir.resolve("sameday");
+        this.halter = halter;
+        this.notify = s -> notify.accept("Tiger same-day " + s);
+        this.log = log;
+        this.zone = zone;
+        for (String u : rules.underlyings()) stores.put(u, new StateStore(dir, u));
+    }
+
+    public SameDayRules rules() {
+        return rules;
+    }
+
+    public boolean anyOpen() {
+        return stores.values().stream().anyMatch(s -> s.position().isPresent());
+    }
+
+    public StateStore store(String underlying) {
+        return stores.get(underlying);
+    }
+
+    public void cycle(ZonedDateTime now) {
+        ZonedDateTime ny = now.withZoneSameInstant(zone);
+        LocalDate today = ny.toLocalDate();
+        LocalTime t = ny.toLocalTime();
+        if (ny.getDayOfWeek() == DayOfWeek.SATURDAY || ny.getDayOfWeek() == DayOfWeek.SUNDAY) return;
+        if (t.isBefore(LocalTime.of(9, 45)) || t.isAfter(LocalTime.of(15, 58))) return;
+        if (halter.halted().isPresent()) return;
+        if (!today.equals(reconciledOn)) {
+            for (String u : rules.underlyings()) {
+                Optional<String> m = reconcile(u, today);
+                if (m.isPresent()) {
+                    halter.halt("same-day " + u + ": " + m.get());
+                    return;
+                }
+            }
+            reconciledOn = today;
+        }
+        for (String u : rules.underlyings()) {
+            StateStore store = stores.get(u);
+            Optional<Position> pos = store.position();
+            if (pos.isPresent()) {
+                manage(u, pos.get(), today, t);
+            } else if (!t.isBefore(rules.entryFrom()) && !t.isAfter(rules.entryUntil())
+                    && !store.lastEntryAttempt().map(today::equals).orElse(false)) {
+                tryEntry(u, store, today, now);
+            }
+            if (halter.halted().isPresent()) return;
+        }
+        if (!t.isBefore(LocalTime.of(15, 50)) && !today.equals(summarySentOn) && tradedToday(today)) {
+            summarySentOn = today;
+            notify.accept(String.format("%s: day's result %s (%d trades).", today, Trader.money(dayPnl(today)),
+                    tradesOn(today).size()));
+        }
+    }
+
+    // ---- entry ---------------------------------------------------------------------------------------------
+
+    void tryEntry(String u, StateStore store, LocalDate today, ZonedDateTime now) {
+        store.entryAttempted(today);
+        if (rules.paused(today)) {
+            notify.accept(u + ": no trade today, paused " + rules.pauseFrom() + " to " + rules.pauseUntil() + ".");
+            return;
+        }
+        if (dayPnl(today) <= -rules.dailyLossUsd()) {
+            notify.accept(u + ": no trade, today's same-day loss limit is reached (" + Trader.money(dayPnl(today)) + ").");
+            return;
+        }
+        Broker.Spot spot = broker.spot(u);
+        if (spot.time() == null || !spot.time().atZone(zone).toLocalDate().equals(today)
+                || spot.time().isBefore(now.toInstant().minus(Duration.ofMinutes(40)))) {
+            log.accept("same-day " + u + ": no fresh price, market not trading");
+            return;
+        }
+        if (spot.open() == null || spot.price() <= spot.open()) {
+            notify.accept(String.format("%s: no trade, not an up morning (%.2f vs open %s).", u, spot.price(),
+                    spot.open() == null ? "?" : String.format("%.2f", spot.open())));
+            return;
+        }
+        if (!broker.expirations(u).contains(today)) {
+            notify.accept(u + ": no trade, no option expiring today.");
+            return;
+        }
+        double width = rules.widths().get(u);
+        List<OptionQuote> puts = broker.chain(u, today).stream()
+                .filter(q -> "PUT".equals(q.right()) && today.equals(q.expiry()) && q.strike() != null).toList();
+        Optional<OptionQuote> shortQ = puts.stream()
+                .filter(q -> q.delta() != null && q.hasMarket() && Math.abs(q.delta()) >= rules.minDelta()
+                        && Math.abs(q.delta()) <= rules.maxDelta())
+                .min(Comparator.comparingDouble(q -> Math.abs(Math.abs(q.delta()) - rules.targetDelta())));
+        if (shortQ.isEmpty()) {
+            notify.accept(u + ": no trade, no put between " + Math.round(rules.minDelta() * 100) + " and "
+                    + Math.round(rules.maxDelta() * 100) + " delta with a market.");
+            return;
+        }
+        OptionQuote s = shortQ.get();
+        BigDecimal longStrike = s.strike().subtract(BigDecimal.valueOf(width));
+        Optional<OptionQuote> longQ = puts.stream().filter(q -> q.strike().compareTo(longStrike) == 0).findFirst();
+        if (longQ.isEmpty() || !longQ.get().hasMarket()) {
+            notify.accept(u + ": no trade, no market in the " + Position.plain(longStrike) + " put.");
+            return;
+        }
+        OptionQuote l = longQ.get();
+        if (s.width() > rules.maxLegSpread() || l.width() > rules.maxLegSpread()) {
+            notify.accept(String.format("%s: no trade, quotes too wide (%.2f and %.2f).", u, s.width(), l.width()));
+            return;
+        }
+        double credit = Prices.round(s.mid() - l.mid());
+        double maxLoss = Prices.round((width - credit) * 100);
+        String desc = String.format("%s %s %s/%s put spread", u, today, Position.plain(s.strike()), Position.plain(longStrike));
+        if (credit < rules.minCredit()) {
+            notify.accept(String.format("%s: no trade, credit %.2f below %.2f (%s).", u, credit, rules.minCredit(), desc));
+            return;
+        }
+        if (maxLoss > rules.maxLossUsd()) {
+            notify.accept(String.format("%s: no trade, max loss USD %.0f above USD %.0f.", u, maxLoss, rules.maxLossUsd()));
+            return;
+        }
+        log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, credit about %.2f", u, spot.price(),
+                spot.open(), desc, credit));
+
+        Broker.Put longPut = new Broker.Put(u, today, longStrike);
+        Executor.Fill lf = executor.work(longPut, true, 1, l.ask());
+        if (lf.outcome() == Executor.Outcome.STUCK) {
+            halter.halt("same-day entry: " + lf.note());
+            return;
+        }
+        if (!lf.isFilled()) {
+            notify.accept(u + ": no trade, the long put didn't fill (" + lf.note() + ").");
+            return;
+        }
+        Position pos = new Position(u, today, s.strike(), longStrike, 1, Position.Status.LONG_ONLY, lf.price(), null,
+                null, lf.fee(), today);
+        store.save(pos);
+        double floor = Prices.round(lf.price() + rules.minCredit() - 0.05);
+        if (pos.status() != Position.Status.LONG_ONLY) throw new IllegalStateException("short put without the long put");
+        Executor.Fill sf = executor.work(new Broker.Put(u, today, s.strike()), false, 1, floor);
+        if (sf.outcome() == Executor.Outcome.STUCK) {
+            halter.halt("same-day entry: " + sf.note() + " (long put held)");
+            return;
+        }
+        if (sf.isFilled()) {
+            Position open = pos.withShortOpen(sf.price(), sf.fee());
+            store.save(open);
+            notify.accept(String.format("%s OPENED %s for %.2f (USD %.0f). Max loss USD %.0f. Take profit at %.2f, "
+                            + "stop at %.2f, closes by %s NY.", u, desc, open.credit(), open.credit() * 100,
+                    (width - open.credit()) * 100, open.credit() * rules.takeProfit(),
+                    open.credit() * rules.stopMultiple(), rules.hardClose()));
+            return;
+        }
+        notify.accept(u + ": short put didn't fill (" + sf.note() + "), selling the long put back.");
+        sellLong(u, pos, today, "entry abandoned");
+    }
+
+    // ---- open trade ----------------------------------------------------------------------------------------
+
+    void manage(String u, Position pos, LocalDate today, LocalTime t) {
+        if (pos.expiry().isBefore(today)) {
+            halter.halt("same-day " + pos.describe() + " was still open at expiry: check the Tiger app (assignment?)");
+            return;
+        }
+        switch (pos.status()) {
+            case LONG_ONLY -> sellLong(u, pos, today, "entry abandoned");
+            case SHORT_CLOSED -> sellLong(u, pos, today, "closed");
+            case OPEN -> {
+                if (!t.isBefore(rules.hardClose())) {
+                    close(u, pos, today, "end of day");
+                    return;
+                }
+                List<OptionQuote> chain = broker.chain(u, pos.expiry());
+                Optional<OptionQuote> s = find(chain, pos.shortStrike());
+                Optional<OptionQuote> l = find(chain, pos.longStrike());
+                if (s.isEmpty() || l.isEmpty() || !s.get().buyable()) {
+                    log.accept("same-day: no market for " + pos.describe());
+                    return;
+                }
+                double lMid = l.get().hasMarket() ? l.get().mid() : 0;
+                double sMid = s.get().hasMarket() ? s.get().mid() : Prices.round(s.get().ask() / 2);
+                double value = Prices.round(sMid - lMid);
+                log.accept(String.format("same-day %s: value %.2f vs credit %.2f", pos.describe(), value, pos.credit()));
+                if (value <= pos.credit() * rules.takeProfit() + 1e-9) close(u, pos, today, "take profit");
+                else if (value >= pos.credit() * rules.stopMultiple() - 1e-9) close(u, pos, today, "stop loss");
+            }
+        }
+    }
+
+    private void close(String u, Position pos, LocalDate today, String reason) {
+        Executor.Fill f = executor.work(new Broker.Put(u, pos.expiry(), pos.shortStrike()), true, pos.qty(), null);
+        if (f.outcome() == Executor.Outcome.STUCK) {
+            halter.halt("same-day closing: " + f.note());
+            return;
+        }
+        if (!f.isFilled()) {
+            notify.accept(u + ": " + reason + " but the short put didn't fill (" + f.note() + "). Trying again next minute.");
+            return;
+        }
+        Position closed = pos.withShortClosed(f.price(), f.fee());
+        stores.get(u).save(closed);
+        sellLong(u, closed, today, reason);
+    }
+
+    private void sellLong(String u, Position pos, LocalDate today, String reason) {
+        Optional<OptionQuote> q = find(broker.chain(u, pos.expiry()), pos.longStrike());
+        if (pos.status() == Position.Status.SHORT_CLOSED && (q.isEmpty() || !q.get().hasMarket())) {
+            // a nearly worthless long put with no bid: let it expire, it can only lose its last few cents
+            double pnl = pos.pnl(0, 0);
+            stores.get(u).close(pos, today, 0, 0, reason + " (long put left to expire)");
+            notify.accept(String.format("%s CLOSED %s (%s): %s after fees. Today %s.", u, pos.describe(), reason,
+                    Trader.money(pnl), Trader.money(dayPnl(today))));
+            return;
+        }
+        Executor.Fill f = executor.work(new Broker.Put(u, pos.expiry(), pos.longStrike()), false, pos.qty(), null);
+        if (f.outcome() == Executor.Outcome.STUCK) {
+            halter.halt("same-day selling the long put: " + f.note());
+            return;
+        }
+        if (!f.isFilled()) {
+            notify.accept(u + ": the long put of " + pos.describe() + " didn't sell (" + f.note() + "); trying again.");
+            return;
+        }
+        double pnl = pos.pnl(f.price(), f.fee());
+        stores.get(u).close(pos, today, f.price(), f.fee(), reason);
+        notify.accept(String.format("%s CLOSED %s (%s): %s after fees. Today %s.", u, pos.describe(), reason,
+                Trader.money(pnl), Trader.money(dayPnl(today))));
+    }
+
+    // ---- records -------------------------------------------------------------------------------------------
+
+    /** Same-day positions (expiring within OWNS_DAYS) must match this strategy's state for that symbol. */
+    Optional<String> reconcile(String u, LocalDate today) {
+        List<String> actual = new ArrayList<>();
+        for (Broker.OptionPosition p : broker.optionPositions(u)) {
+            if (p.qty() != 0 && !p.expiry().isAfter(today.plusDays(OWNS_DAYS))) {
+                actual.add(p.expiry() + " " + Position.plain(p.strike()) + (p.right().startsWith("P") ? "P" : "C") + " x" + p.qty());
+            }
+        }
+        List<String> want = new ArrayList<>();
+        stores.get(u).position().ifPresent(p -> {
+            if (!p.expiry().isBefore(today)) {
+                want.add(p.expiry() + " " + Position.plain(p.longStrike()) + "P x" + p.qty());
+                if (p.status() == Position.Status.OPEN) want.add(p.expiry() + " " + Position.plain(p.shortStrike()) + "P x" + -p.qty());
+            }
+        });
+        actual.sort(null);
+        want.sort(null);
+        return actual.equals(want) ? Optional.empty()
+                : Optional.of("the account holds " + (actual.isEmpty() ? "no short-dated " + u + " options" : actual)
+                + " but the same-day strategy expects " + (want.isEmpty() ? "none" : want));
+    }
+
+    List<String[]> tradesOn(LocalDate day) {
+        List<String[]> out = new ArrayList<>();
+        StateStore any = stores.values().iterator().next();
+        for (String line : any.trades()) {
+            String[] f = line.split(",");
+            if (f.length >= 13 && f[0].equals(day.toString())) out.add(f);
+        }
+        return out;
+    }
+
+    double dayPnl(LocalDate day) {
+        return Prices.round(tradesOn(day).stream().mapToDouble(f -> Double.parseDouble(f[12])).sum());
+    }
+
+    private boolean tradedToday(LocalDate day) {
+        return !tradesOn(day).isEmpty();
+    }
+
+    private static Optional<OptionQuote> find(List<OptionQuote> chain, BigDecimal strike) {
+        return chain.stream().filter(q -> "PUT".equals(q.right()) && q.strike().compareTo(strike) == 0).findFirst();
+    }
+}

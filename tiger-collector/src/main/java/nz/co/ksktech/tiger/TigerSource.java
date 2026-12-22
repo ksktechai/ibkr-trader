@@ -123,10 +123,10 @@ public final class TigerSource implements OptionSource {
 
     @Override
     public List<LocalDate> expirations(String symbol) {
-        OptionExpirationResponse r = wire.call("optionExpirations " + symbol,
+        OptionExpirationResponse r = withQuotes(() -> wire.call("optionExpirations " + symbol,
                 () -> check(client.execute(OptionExpirationQueryRequest.of(List.of(symbol)))),
                 x -> x.getOptionExpirationItems() == null || x.getOptionExpirationItems().isEmpty() ? "none"
-                        : x.getOptionExpirationItems().getFirst().getCount() + " expiries");
+                        : x.getOptionExpirationItems().getFirst().getCount() + " expiries"));
         List<LocalDate> out = new ArrayList<>();
         if (r.getOptionExpirationItems() == null) return out;
         for (var item : r.getOptionExpirationItems()) {
@@ -147,12 +147,12 @@ public final class TigerSource implements OptionSource {
                     .stream().map(d -> new OptionChainModel(symbol, d.toString())).toList();
             OptionChainQueryV3Request req = OptionChainQueryV3Request.of(batch, new OptionChainFilterModel(), Market.US);
             req.setReturnGreekValue(true);
-            OptionChainResponse r = wire.call("optionChain " + symbol + " " + batch.stream()
+            OptionChainResponse r = withQuotes(() -> wire.call("optionChain " + symbol + " " + batch.stream()
                             .map(m -> Instant.ofEpochMilli(m.getExpiry()).atZone(zone).toLocalDate().toString()).toList(),
                     () -> check(client.execute(req)),
                     x -> x.getOptionChainItems() == null ? "0 expiries" : x.getOptionChainItems().size()
                             + " expiries, " + x.getOptionChainItems().stream()
-                            .mapToInt(i -> i.getItems() == null ? 0 : i.getItems().size() * 2).sum() + " options");
+                            .mapToInt(i -> i.getItems() == null ? 0 : i.getItems().size() * 2).sum() + " options"));
             if (r.getOptionChainItems() != null) {
                 for (OptionChainItem item : r.getOptionChainItems()) {
                     LocalDate expiry = Instant.ofEpochMilli(item.getExpiry()).atZone(zone).toLocalDate();
@@ -174,6 +174,17 @@ public final class TigerSource implements OptionSource {
                 () -> check(client.execute(new TigerHttpRequest(MethodName.GET_QUOTE_PERMISSION))),
                 x -> names(x.getData()).toString());
         return names(r.getData());
+    }
+
+    /** Another device (the paper trader) may take the quotes mid-snapshot: take them back once and retry. */
+    private <T> T withQuotes(java.util.function.Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (IllegalStateException e) {
+            if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("permission")) throw e;
+            grabQuotePermission();
+            return call.get();
+        }
     }
 
     private static OptionQuote map(String symbol, LocalDate expiry, OptionRealTimeQuote q, String fallbackRight) {

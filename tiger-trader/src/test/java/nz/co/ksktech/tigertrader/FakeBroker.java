@@ -103,4 +103,8 @@ class FakeBroker implements Broker {
     static Spot spotAt(double price, Instant time) {
         return new Spot(price, time, false);
     }
+
+    static Spot spotAt(double price, Instant time, double open) {
+        return new Spot(price, time, true, open);
+    }
 }

@@ -106,6 +106,14 @@ and sold last, so the risk is always limited to the spread's width.
 
 <img src="diagrams/13-tiger-trader.png" width="620" alt="Tiger paper bot every 5 minutes: HALT file or unexpected positions stop it; with a spread open it values it and exits by buying back the short put then selling the long put; without one, once a day between 10:00 and 15:00 and only above the 20-day average, it picks a 30-delta, 30-45 day, 5-wide spread, buys the long put, then sells the short put or sells the long put back">
 
+## 14. Tiger same-day (0DTE) strategy (optional)
+
+Off until switched on (`TIGER_SAMEDAY_ENABLED=true`). Inside the same Tiger paper bot, with its own records and
+limits. Checks every minute; enters once per ETF between 10:30 and 11:00 New York on an up morning; everything is
+closed by 15:45 ([TIGER-TRADER.md](TIGER-TRADER.md#same-day-strategy-0dte-optional)).
+
+<img src="diagrams/14-tiger-sameday.png" width="620" alt="Same-day strategy every minute: HALT or unexpected short-dated positions stop it; with a trade open it closes at 15:45, at half the credit or at twice the credit, short put first; without one, between 10:30 and 11:00 on an up morning, not paused and under the USD 150 daily loss, it sells a 17.5-delta put spread expiring today, long put first">
+
 ## Editing the diagrams
 
 Edit the `.mmd` file, then re-render its image (needs Node and Chrome):
@@ -130,5 +138,6 @@ text stays large when GitHub scales the image to the page width.
 - `docs/img/backtest-explained.png`: what the backtest is, its honesty checks and results so far (README, STRATEGY.md).
 - `docs/img/trading-day-ist.png`: the trading day in IST and New York time (SCHEDULE.md).
 - `docs/img/options-explained.png`: the Tiger paper options bot with a worked SPY example (README, TIGER-TRADER.md).
+- `docs/img/options-sameday.png`: the same-day (0DTE) strategy with a worked SPY example (README, TIGER-TRADER.md).
 
 All are exported from Claude design canvases; after a rule change, update the canvas and export the PNG again.

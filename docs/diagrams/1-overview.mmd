@@ -25,7 +25,7 @@ flowchart TB
         subgraph tigerbox["<b>Tiger options</b> · optional, 2 containers"]
             direction TB
             tc["<b>tiger-collector</b><br/>option chains, 13 symbols<br/>15:30 NY · read-only,<br/>no order code"]:::logic
-            tt["<b>tiger-trader</b><br/>put spreads on SPY, QQQ, IWM<br/>one each · PAPER only"]:::logic
+            tt["<b>tiger-trader</b><br/>put spreads on SPY, QQQ, IWM<br/>weekly + optional same-day<br/>PAPER only"]:::logic
             tpaper["<b>Paper check</b><br/>refuses a real account"]:::safety
             tdisk[("<b>option chains,</b><br/>trades.csv, state")]:::state
             tc --- tdisk

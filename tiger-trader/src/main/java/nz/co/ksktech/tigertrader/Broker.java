@@ -33,7 +33,11 @@ public interface Broker {
         }
     }
 
-    record Spot(double price, Instant time, boolean delayed) {
+    /** {@code open} is today's opening price, when Tiger gives one (null otherwise). */
+    record Spot(double price, Instant time, boolean delayed, Double open) {
+        public Spot(double price, Instant time, boolean delayed) {
+            this(price, time, delayed, null);
+        }
     }
 
     record OptionPosition(LocalDate expiry, BigDecimal strike, String right, long qty) {

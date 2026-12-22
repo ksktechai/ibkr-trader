@@ -46,8 +46,12 @@ public final class Executor {
      */
     public Fill work(Broker.Put put, boolean buy, int qty, Double limit) {
         Optional<OptionQuote> q = quote(put);
-        if (q.isEmpty() || !q.get().hasMarket()) return Fill.notFilled("no market in the " + put.describe());
-        List<Double> prices = Prices.ladder(q.get().bid(), q.get().ask(), buy, steps, limit);
+        if (q.isEmpty()) return Fill.notFilled("no quote for the " + put.describe());
+        boolean noBid = q.get().bid() == null || q.get().bid() <= 0;
+        if (!(q.get().hasMarket() || (buy && noBid && q.get().buyable()))) {
+            return Fill.notFilled("no market in the " + put.describe());
+        }
+        List<Double> prices = Prices.ladder(noBid ? 0.0 : q.get().bid(), q.get().ask(), buy, steps, limit);
         if (prices.isEmpty()) {
             return Fill.notFilled(String.format("market %.2f/%.2f is worse than the limit %.2f",
                     q.get().bid(), q.get().ask(), limit));

@@ -43,6 +43,15 @@ class SafetyTest {
     }
 
     @Test
+    void sameDaySellsTheShortOnlyAfterTheLongIsHeld() throws IOException {
+        String sd = read("SameDayTrader.java");
+        int guard = sd.indexOf("short put without the long put");
+        int sell = sd.indexOf("executor.work(new Broker.Put(u, today, s.strike()), false");
+        assertThat(guard).isPositive().isLessThan(sell);
+        assertThat(sd.indexOf("executor.work(longPut, true")).isLessThan(sell);
+    }
+
+    @Test
     void putsAreSoldToOpenOnlyThroughTheGuardedMethod() throws IOException {
         String trader = read("Trader.java");
         // executor.work(..., false, ...) to open happens only inside openShort, which checks the long put is held

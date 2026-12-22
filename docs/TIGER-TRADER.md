@@ -1,6 +1,6 @@
 # Tiger paper options trader (paper only)
 
-Added 22 Dec 2026. A small bot that trades **put credit spreads on SPY, QQQ and IWM, one per symbol (at most three open)** on Tiger Brokers' **paper
+Added 22 Dec 2026. A small bot that trades **put credit spreads on SPY, QQQ and IWM, one per symbol (at most three open)**, and optionally a **same-day (0DTE) strategy** on the same ETFs (see below), on Tiger Brokers' **paper
 (demo) account**, so we can learn how the strategy behaves with real prices and fake money. It is separate from the
 IBKR bot and from the read-only [option collector](TIGER.md).
 
@@ -41,6 +41,49 @@ each. Never a market order, never two orders working at once.
 **Safety stops (HALT).** If the account holds options the bot didn't expect (for example you traded SPY options by
 hand in the paper account), or Tiger won't confirm a cancel, the bot writes a HALT file, tells you on Telegram and
 places no more orders until you've looked. See [Resuming after a HALT](#resuming-after-a-halt).
+
+## Same-day strategy (0DTE, optional)
+
+Added 22 Dec 2026, **off until you switch it on**. A second strategy in the same bot, to find out whether same-day
+option selling makes money after fees. It has its own records and limits, so its results never mix with the weekly
+strategy's.
+
+![The same-day options strategy on one page: at 10:30 New York on an up morning, sell a put spread expiring today, take profit at half the credit, stop at twice the credit, close everything at 15:45](img/options-sameday.png)
+
+| | Rule |
+|---|---|
+| Symbols | SPY, QQQ, IWM (they have options expiring every trading day). One same-day trade per symbol per day |
+| Entry | 10:30-11:00 New York (9:00-9:30 pm IST), only on an **up morning**: the ETF above today's open |
+| Trade | Put credit spread **expiring today**: sell the put nearest 17.5 delta (12-25 allowed), buy the one 5 dollars lower (IWM 2) |
+| Minimum credit | 0.55 (USD 55), so fees (about USD 13 a round trip) stay under 25%. IWM's narrow spread will rarely qualify |
+| Take profit | When it can be bought back for half the credit |
+| Stop | When the spread is worth 2x the credit: the loss then equals the credit |
+| Hard close | **15:45 New York (2:15 am IST)**, whatever happens: nothing is left to expire |
+| Daily limit | No new same-day trade once today's same-day trades have lost USD 150 |
+| Checks | Every minute while a same-day trade is open (the weekly strategy keeps checking every 5 minutes) |
+| Records | `sameday/trades.csv` and `sameday/state-SYMBOL.properties`; Telegram lines start "Tiger same-day" |
+| Judge it on | 40-60 trades (2-3 months), net P&L after fees, not the win rate |
+
+Example: SPY at 700, up from 696 at the open. At 10:30 it buys today's 685 put for 0.58, then sells the 690 put for
+1.22: credit 0.64 (USD 64), most it can lose (5 - 0.64) x 100 = USD 436. Take profit when the spread is worth 0.32
+(about +32), stop when it's worth 1.28 (about -64), or close at 15:45 at whatever it is worth.
+
+**Legs, not one combined order (yet).** The smoke test showed Tiger accepts combined spread orders but its pricing
+rules for them aren't confirmed, so for now the bot trades the legs one at a time, quickly (15-second steps), in the
+safe order: long put first in, short put first out. A combined order may come after a dedicated smoke test.
+
+**The two strategies share** the account, the HALT file and the paper check, but each owns its own positions:
+same-day owns options expiring within 3 days, weekly owns the rest, so neither stops the other.
+
+**Switch it on** (in `.env`, then restart the trader):
+```
+TIGER_SAMEDAY_ENABLED=true
+```
+The "started" message then has a "Same-day:" line with the rules. Switch it off the same way (`false`).
+
+**Honest expectations:** published 0DTE results are mixed. High win rates are normal (70-90%), but one stop-out can
+undo several wins and fees eat small credits; one recent SPY 0DTE backtest won 70% of days and still lost money after
+costs. This paper run is how we find out for these rules.
 
 ## Setup (once)
 

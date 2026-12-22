@@ -19,8 +19,9 @@ One Quarkus service plus IB Gateway, run with Docker Compose on a home lab.
 
 **Options (experimental):** a separate, read-only collector saves daily option chains of 13 US stocks and ETFs from
 Tiger Brokers for future options research ([docs/TIGER.md](docs/TIGER.md)), and a **paper-only** bot trades put
-credit spreads on SPY, QQQ and IWM, one per symbol, on Tiger's demo account ([docs/TIGER-TRADER.md](docs/TIGER-TRADER.md),
-[one-page picture](docs/img/options-explained.png)).
+credit spreads on SPY, QQQ and IWM on Tiger's demo account: a weekly strategy held for weeks, and an optional
+same-day (0DTE) one ([docs/TIGER-TRADER.md](docs/TIGER-TRADER.md); pictures: [weekly](docs/img/options-explained.png),
+[same-day](docs/img/options-sameday.png)).
 
 **Setting up your own copy?** Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: step by step, with a check
 after each step (also the place to point an AI assistant at).

@@ -118,7 +118,7 @@ public final class Trader {
             return;
         }
         if (!today.equals(reconciledOn)) {
-            Optional<String> mismatch = reconcile();
+            Optional<String> mismatch = reconcile(today);
             if (mismatch.isPresent()) {
                 halt(mismatch.get());
                 return;
@@ -306,10 +306,11 @@ public final class Trader {
     // ---- reconcile -----------------------------------------------------------------------------------------
 
     /** The account must hold exactly what the state file says (nothing when no spread is open). */
-    Optional<String> reconcile() {
+    Optional<String> reconcile(LocalDate today) {
         List<Broker.OptionPosition> held = new ArrayList<>();
         for (Broker.OptionPosition p : broker.optionPositions(rules.underlying())) {
-            if (p.qty() != 0) held.add(p);
+            // expiries within 3 days belong to the same-day strategy (SameDayTrader), which checks those itself
+            if (p.qty() != 0 && p.expiry().isAfter(today.plusDays(SameDayTrader.OWNS_DAYS))) held.add(p);
         }
         List<String> expected = new ArrayList<>();
         Optional<Position> pos = store.position();

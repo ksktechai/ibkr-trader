@@ -18,6 +18,8 @@ time below is 1 hour earlier). Weekdays only; US market holidays have no trading
 | 9:00 pm - 2:20 am | 10:30 am - 3:50 pm | Open trades ride their stop and target at IBKR |
 | 2:00 am | 3:30 pm | Optional Tiger collector: option chains of the 13-symbol watchlist saved ([TIGER.md](TIGER.md)) |
 | 8:15 pm - 2:20 am | 9:45 am - 3:50 pm | Optional Tiger paper options bot (SPY, QQQ, IWM): checks every 5 minutes; a new spread only 8:30 pm - 1:30 am ([TIGER-TRADER.md](TIGER-TRADER.md)) |
+| 9:00 pm - 9:30 pm | 10:30 am - 11:00 am | Optional same-day (0DTE) strategy, if switched on: one put spread expiring today per ETF on an up morning |
+| 2:15 am | 3:45 pm | Same-day strategy: everything still open is closed |
 | 2:20 am | 3:50 pm | Sell everything still open |
 | 2:30 am | 4:00 pm | Market closes |
 | 2:40 am | 4:10 pm | Day summary (trades, P&L, weekly loss limit) |

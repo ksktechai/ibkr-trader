@@ -85,5 +85,11 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    20-day avg 720.17) and SMOKE TEST OK (single-leg place/cancel works). Multi-leg VERTICAL is accepted on paper but
    was Invalid: Tiger wants SELL + positive price for a credit spread, and rejects unrealistic prices. First live
    paper session 22 Dec 2026, 8 pm IST. Build/test: cd tiger-trader && mvn test.
+   Same-day (0DTE) strategy (owner OK 2026-12-22): SameDayTrader + SameDayRules, OFF unless TIGER_SAMEDAY_ENABLED=true.
+   SPY/QQQ/IWM, 10:30-11:00 NY on an up morning (price > today's open), put spread expiring today, short ~17.5 delta
+   (12-25), 5 wide (IWM 2), credit >= 0.55, TP 50%, stop at 2x credit, hard close 15:45, one per symbol/day, USD 150
+   daily loss. Own records (data/tiger-trader/sameday/), checks every minute; owns positions expiring within 3 days,
+   weekly owns the rest (reconcile split). Legs, not combo, until combo pricing is smoke-tested. Option quotes are
+   taken lazily (grab on a permission error, retry once) in trader and collector, as they overlap at 15:30-15:45.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
 3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, 3-4 weeks of paper results.

@@ -1,0 +1,171 @@
+package nz.co.ksktech.tigertrader;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class SameDayTraderTest {
+
+    private static final ZoneId NY = ZoneId.of("America/New_York");
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 22);
+    private static final ZonedDateTime AT_1030 = ZonedDateTime.of(2026, 12, 22, 10, 30, 0, 0, NY);
+
+    @TempDir
+    Path dir;
+
+    private FakeBroker broker;
+    private SameDayTrader sd;
+    private Trader weekly;
+    private final List<String> notes = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        broker = new FakeBroker();
+        broker.spot = FakeBroker.spotAt(700, AT_1030.toInstant(), 696);
+        broker.expirations = List.of(TODAY, TODAY.plusDays(38));
+        chain(1.20, 1.24, 0.55, 0.60);
+        weekly = new Trader(Rules.defaults(), broker, new StateStore(dir, "SPY"),
+                new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000), dir, notes::add, s -> { }, NY);
+        SameDayRules spyOnly = new SameDayRules(List.of("SPY"), SameDayRules.DEFAULT_WIDTHS, java.time.LocalTime.of(10, 30),
+                java.time.LocalTime.of(11, 0), 0.175, 0.12, 0.25, 0.55, 500, 0.15, 0.5, 2.0,
+                java.time.LocalTime.of(15, 45), 150, null, null);
+        sd = new SameDayTrader(spyOnly, broker, new Executor(broker, ms -> { }, s -> { }, 4, 15_000, 3_000), dir, weekly,
+                notes::add, s -> { }, NY);
+    }
+
+    /** Today's puts: 690 (short, ~18 delta) and 685 (long). */
+    private void chain(double sBid, double sAsk, double lBid, double lAsk) {
+        broker.chains.put(TODAY, List.of(
+                FakeBroker.put(TODAY, 695, 2.40, 2.45, -0.30),
+                FakeBroker.put(TODAY, 690, sBid, sAsk, -0.18),
+                FakeBroker.put(TODAY, 685, lBid, lAsk, -0.09)));
+    }
+
+    private void fills() {
+        broker.fillBuyAt.put(new BigDecimal("685.0"), 0.58);
+        broker.fillSellAt.put(new BigDecimal("690.0"), 1.22);
+        broker.fillBuyAt.put(new BigDecimal("690.0"), 0.0);
+        broker.fillSellAt.put(new BigDecimal("685.0"), 99.0);
+    }
+
+    @Test
+    void opensOnAnUpMorningLongLegFirst() {
+        fills();
+        sd.cycle(AT_1030);
+        assertThat(broker.orders).containsExactly("BUY 685 @0.58", "SELL 690 @1.22");
+        Position p = sd.store("SPY").position().orElseThrow();
+        assertThat(p.expiry()).isEqualTo(TODAY);
+        assertThat(p.credit()).isEqualTo(0.64);
+        assertThat(notes.getLast()).startsWith("Tiger same-day SPY OPENED SPY 2026-12-22 690/685 put spread for 0.64");
+        sd.cycle(AT_1030.plusMinutes(1));
+        assertThat(broker.orders).hasSize(2);
+    }
+
+    @Test
+    void noTradeOnADownMorningOrOutsideTheWindow() {
+        fills();
+        sd.cycle(AT_1030.minusMinutes(5));
+        assertThat(broker.orders).isEmpty();
+        broker.spot = FakeBroker.spotAt(694, AT_1030.toInstant(), 696);
+        sd.cycle(AT_1030);
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("not an up morning");
+    }
+
+    @Test
+    void takesProfitAndStopsOut() {
+        fills();
+        sd.cycle(AT_1030);
+        chain(0.40, 0.42, 0.10, 0.12);   // worth 0.30 <= half of 0.64
+        sd.cycle(AT_1030.plusMinutes(20));
+        assertThat(broker.orders.get(2)).startsWith("BUY 690");
+        assertThat(broker.orders.getLast()).startsWith("SELL 685");
+        assertThat(sd.store("SPY").trades().getLast()).contains("take profit");
+        assertThat(sd.dayPnl(TODAY)).isPositive();
+    }
+
+    @Test
+    void stopAtTwiceTheCredit() {
+        fills();
+        sd.cycle(AT_1030);
+        chain(2.10, 2.15, 0.70, 0.75);   // worth 1.40 >= 2 x 0.64
+        sd.cycle(AT_1030.plusMinutes(30));
+        assertThat(sd.store("SPY").trades().getLast()).contains("stop loss");
+        assertThat(sd.dayPnl(TODAY)).isNegative();
+    }
+
+    @Test
+    void closesEverythingAt1545AndLeavesABidlessLongToExpire() {
+        fills();
+        sd.cycle(AT_1030);
+        chain(0.0, 0.05, 0.0, 0.01);     // nearly worthless, no bids
+        broker.fillBuyAt.put(new BigDecimal("690.0"), 0.0);
+        sd.cycle(ZonedDateTime.of(2026, 12, 22, 15, 45, 0, 0, NY));
+        assertThat(broker.orders.get(2)).startsWith("BUY 690");
+        assertThat(sd.store("SPY").position()).isEmpty();
+        assertThat(sd.store("SPY").trades().getLast()).contains("end of day (long put left to expire)");
+    }
+
+    @Test
+    void dailyLossLimitStopsNewTrades() {
+        StateStore s = sd.store("SPY");
+        s.save(new Position("SPY", TODAY, new BigDecimal("690"), new BigDecimal("685"), 1, Position.Status.SHORT_CLOSED,
+                0.6, 1.2, 2.8, 0, TODAY));
+        s.close(s.position().orElseThrow(), TODAY, 0.6, 0, "stop loss");
+        assertThat(sd.dayPnl(TODAY)).isEqualTo(-160.0);
+        fills();
+        sd.cycle(AT_1030);
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("loss limit");
+    }
+
+    @Test
+    void weeklyAndSameDayDoNotTripEachOthersChecks() {
+        fills();
+        broker.closes = new ArrayList<>(Collections.nCopies(20, 650.0));
+        LocalDate exp = TODAY.plusDays(38);
+        broker.chains.put(exp, List.of(FakeBroker.put(exp, 640, 4.00, 4.10, -0.30), FakeBroker.put(exp, 635, 2.90, 3.00, -0.25)));
+        broker.fillBuyAt.put(new BigDecimal("635.0"), 2.95);
+        broker.fillSellAt.put(new BigDecimal("640.0"), 4.05);
+        weekly.cycle(AT_1030);                       // weekly opens 38-day 640/635
+        sd.cycle(AT_1030);                           // same-day opens today's 690/685
+        assertThat(weekly.position()).isPresent();
+        assertThat(sd.store("SPY").position()).isPresent();
+        Trader weekly2 = new Trader(Rules.defaults(), broker, new StateStore(dir, "SPY"),
+                new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000), dir, notes::add, s -> { }, NY);
+        assertThat(weekly2.reconcile(TODAY)).isEmpty();
+        assertThat(sd.reconcile("SPY", TODAY)).isEmpty();
+        assertThat(weekly2.halted()).isEmpty();
+    }
+
+    @Test
+    void stillOpenAfterExpiryHalts() {
+        StateStore s = sd.store("SPY");
+        s.save(new Position("SPY", TODAY.minusDays(1), new BigDecimal("690"), new BigDecimal("685"), 1,
+                Position.Status.OPEN, 0.6, 1.2, null, 0, TODAY.minusDays(1)));
+        sd.cycle(AT_1030);
+        assertThat(weekly.halted()).get().asString().contains("still open at expiry");
+    }
+
+    @Test
+    void rulesAndDescription() {
+        SameDayRules r = SameDayRules.fromEnv(Map.of("TIGER_TRADER_PAUSE_ENTRIES", "2027-01-06..2027-01-08"),
+                Rules.fromEnv(Map.of("TIGER_TRADER_PAUSE_ENTRIES", "2027-01-06..2027-01-08")));
+        assertThat(r.underlyings()).containsExactly("SPY", "QQQ", "IWM");
+        assertThat(r.describe()).contains("SPY 5.0 wide", "IWM 2.0 wide", "close all at 15:45", "daily loss limit USD 150",
+                "no new trades 2027-01-06 to 2027-01-08");
+        assertThat(r.paused(LocalDate.of(2027, 1, 7))).isTrue();
+    }
+}

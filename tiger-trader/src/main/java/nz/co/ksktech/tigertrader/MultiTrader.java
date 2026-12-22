@@ -31,6 +31,11 @@ public final class MultiTrader {
         }
     }
 
+    /** For the same-day strategy: shares this trader's HALT file. */
+    public Trader first() {
+        return traders.getFirst();
+    }
+
     public int openSpreads() {
         return (int) traders.stream().filter(t -> t.position().isPresent()).count();
     }
