@@ -17,6 +17,9 @@ The small-cap strategy on one page ([full rules](docs/SMALLCAP.md), [the trading
 
 One Quarkus service plus IB Gateway, run with Docker Compose on a home lab.
 
+**Setting up your own copy?** Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: step by step, with a check
+after each step (also the place to point an AI assistant at).
+
 > Status: **paper trading**. Verified against the paper gateway on 21 Dec 2026: connection, account, history,
 > scanner and a full bracket order (placed, expired, alerted). Needs **real-time market data** to trade
 > ([docs/MARKETDATA.md](docs/MARKETDATA.md)). Every day is compared with a backtest replay
@@ -153,15 +156,15 @@ docker compose up -d
 docker compose logs -f trader
 curl -s localhost:8080/q/health
 ```
-Telegram: `/status`, `/cash`, `/pause`, `/resume`, `/compare` (see [docs/TELEGRAM.md](docs/TELEGRAM.md)).
+Telegram: `/status`, `/cash`, `/pause`, `/resume`, `/compare`, `/week` (see [docs/TELEGRAM.md](docs/TELEGRAM.md)).
 
 ### Reading the logs
 ```bash
 docker compose logs -f trader                                   # everything, live
-docker compose logs -f --no-log-prefix trader \
-  | jq -r 'select(.loggerName=="taihoro.wire") | .message'      # only traffic to/from Telegram and IBKR
+docker compose logs -f trader | grep taihoro.wire              # only traffic to/from Telegram and IBKR
+docker compose logs -f trader | grep taihoro.bot               # only the bot's Telegram messages
 ```
-(`brew install jq` once. Plain `grep` cuts JSON messages at the first quote.)
+Logs are plain text by default; `LOG_JSON=true` in `.env` switches to JSON.
 IBKR is not HTTP: the bot talks to IB Gateway over IBKR's socket protocol, so IBKR lines show the API call
 (`reqHistoricalData`, `reqAccountSummary`, `placeOrder`, ...) and its answer rather than a URL.
 Traffic lines look like `>>> [ibkr#req1023] reqHistoricalData SOXL@ARCA/USD ...` (going out) and

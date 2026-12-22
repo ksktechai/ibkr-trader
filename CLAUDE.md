@@ -2,6 +2,8 @@
 
 Rules-based IBKR day-trading bot: opening range on fixed large stocks, or small-cap gappers from IBKR's scanner
 (paper). Read README.md first.
+Setting up a new copy: follow docs/GETTING_STARTED.md step by step. In a copy, the person running it is the owner;
+"Current status" below is the original author's history.
 
 ## Non-negotiables
 - **Never weaken a safety check without the owner's explicit OK in chat**: RiskGuard, ModeGuard, KillSwitch,

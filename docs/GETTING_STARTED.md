@@ -1,0 +1,101 @@
+# Getting started (your own copy)
+
+Setting this bot up for yourself, by hand or with an AI coding assistant such as Claude. Follow the steps in order:
+each one ends with a check, so you know it worked before going on. Nothing here places a real-money order.
+
+> **Personal experiment, not financial advice.** Paper trading only; no proven edge. Read
+> [STRATEGY.md](STRATEGY.md) and [SMALLCAP.md](SMALLCAP.md) to see what the bot does, and the backtest results, before
+> running it.
+
+## What you need
+
+| Thing | Why | Cost |
+|---|---|---|
+| A computer that stays on during US market hours (Mac, Linux or Windows with Docker Desktop) | The bot and IB Gateway run in Docker | |
+| An **Interactive Brokers** account with a **paper trading** login | The bot trades the paper account | Free; real-time data needs a funded live account |
+| The **TWS API** from IBKR (`TwsApi.jar`) | IBKR's licence doesn't allow sharing it, so it isn't in this repo | Free |
+| Java 21 and Maven (only to run the tests or build outside Docker) | | Free |
+| A **Telegram** bot (optional) | Alerts and commands; without one, messages only go to the log | Free |
+| **Real-time US market data** on the live account, shared with paper | Without it bars arrive ~15 minutes late and the bot refuses to trade | About USD 14.50 a month |
+
+## Step 1: try it with no IBKR at all
+
+```bash
+git clone <this repo> && cd <repo>
+mvn test                 # all tests run against a simulated broker
+mvn quarkus:dev          # starts with the simulated broker; nothing is sent anywhere
+```
+**Check:** `BUILD SUCCESS`. You can read and change the rules from here on without any IBKR setup.
+
+## Step 2: the IBKR API jar
+
+1. Download the **TWS API** (stable) from https://interactivebrokers.github.io and accept IBKR's licence.
+2. Copy `source/javaclient/TwsApi.jar` from the download to `lib/TwsApi.jar` in this repo. Never commit it
+   (`lib/*.jar` is in `.gitignore`).
+3. Built and tested with **10.50.02**. For another version: `docker compose build --build-arg TWS_API_VERSION=x.y.z`.
+
+**Check:** `ls lib/TwsApi.jar` shows the file.
+
+## Step 3: secrets and settings
+
+```bash
+mkdir -p secrets
+printf '%s' 'YOUR_PAPER_PASSWORD'  > secrets/ib_password.txt
+printf '%s' 'YOUR_TELEGRAM_TOKEN' > secrets/telegram_token.txt    # optional, see TELEGRAM.md
+chmod 600 secrets/*.txt
+cp .env.example .env    # set IB_USERNAME (your PAPER username) and TELEGRAM_CHAT_ID
+```
+`secrets/` and `.env` are in `.gitignore`: never commit them, never paste them into a chat. Telegram setup:
+[TELEGRAM.md](TELEGRAM.md).
+
+**Check:** `git status` does not list `secrets/` or `.env`.
+
+## Step 4: real-time market data
+
+In Client Portal, logged in with your **live** username: Settings → Market Data Subscriptions → the cog on
+"Subscriptions" → North America → tick **US Securities Snapshot and Futures Value Bundle** and **US Equity and Options
+Add-On Streaming Bundle** (non-professional). Then Settings → Paper Trading Account → share real-time market data
+with the paper user: **Yes**. Details and checks: [MARKETDATA.md](MARKETDATA.md).
+
+You can skip this at first: the scanner log, minute-bar history and virtual trades work on delayed data
+([HISTORY.md](HISTORY.md)); only paper trading itself needs real-time data.
+
+## Step 5: connection check (read-only)
+
+```bash
+docker compose build trader
+docker compose up -d ib-gateway        # approve the 2FA prompt in the IBKR Mobile app
+CHECK_ONLY=true docker compose run --rm trader
+```
+**Check:** `[check] connected: true`, a USD cash figure that matches Client Portal, the account check passes (paper
+account IDs start with "D"), recent bars, and `CHECK OK`. This step never places, changes or cancels an order.
+
+## Step 6: run on paper
+
+Pick a strategy in `.env`: `TRADER_STRATEGY_KIND=smallcap` (scanner gappers, [SMALLCAP.md](SMALLCAP.md)) or leave it
+out for the opening-range strategy ([STRATEGY.md](STRATEGY.md)).
+```bash
+docker compose up -d
+docker compose logs -f trader
+```
+**Check:** a "started" and, at 09:20 New York time, a "Ready for ..." message on Telegram. Times of every job:
+[SCHEDULE.md](SCHEDULE.md). Stop any time with `/pause` on Telegram or `docker compose stop trader`.
+
+## Step 7: keep it honest
+
+- Read the daily paper-vs-backtest comparison ([RECONCILE.md](RECONCILE.md)) and the Friday weekly summary.
+- Change rules only with tests, and backtest a change before trusting it ([STRATEGY.md](STRATEGY.md)).
+- The bot refuses small caps on a live account, and live trading needs its own checks: see "Going live" in the
+  README. Judge on several weeks of paper results first.
+
+## Using an AI assistant on this repo
+
+[CLAUDE.md](../CLAUDE.md) holds the rules any assistant must follow here (the "Non-negotiables"): never weaken a
+safety check without the owner's OK, no AI in the order path, never place orders on a live account from a dev
+session, never print or commit credentials, tests with every change. In your copy, **you are the owner**. Its
+"Current status" section is the original author's history; replace it with your own as you go.
+
+A good first prompt: *"Read CLAUDE.md and docs/GETTING_STARTED.md, then walk me through setting this up on paper,
+one step at a time, checking each step before the next."*
+
+How the pieces fit together: [ARCHITECTURE.md](ARCHITECTURE.md).
