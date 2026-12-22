@@ -29,7 +29,10 @@ run_check() {
   shift 2
   local out
   out="$("$@" 2>&1)" || true
-  printf '%s\n' "$out" | grep -E '^\[check\]|ERROR|FAILED' || true
+  # [check] lines (the Tiger tools put a timestamp first), and real errors. Tiger's refusal of a real-time STOCK
+  # quote is expected without Nasdaq Basic: the tools fall back to the free delayed price, so it is left out.
+  printf '%s\n' "$out" | grep -E '\[check\]|ERROR|FAILED' \
+    | grep -v 'realTimeQuote.*permission denied\|FAILED Tiger 4: 4000:permission denied' || true
   if grep -q "$pass" <<<"$out"; then
     ok "$name"
   else
