@@ -55,7 +55,13 @@ check_status() {
   bold "IBKR trader health (localhost:8080/q/health)"
   local health
   if health="$(curl -s --max-time 5 localhost:8080/q/health)"; then
-    if grep -q '"status": *"UP"' <<<"$health"; then ok "health UP"; else fail "health: $health"; fi
+    if grep -q '"status": *"UP"' <<<"$health"; then
+      ok "health UP"
+    else
+      fail "health: $(tr -d ' \n' <<<"$health")"
+      warn "broker DOWN = the trader isn't connected to IB Gateway (e.g. after a gateway restart)."
+      warn "Send /status to the bot on Telegram to reconnect now; it also retries every 5 minutes from 08:00 New York."
+    fi
   else
     fail "no answer on localhost:8080 (is the trader running?)"
   fi
