@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Read-only health checks for taihoro-trader. Places, changes and cancels no orders.
+#
+#   scripts/check.sh            everything below, in order
+#   scripts/check.sh status     containers, health endpoint, Docker disk use
+#   scripts/check.sh ibkr       IBKR connection check (paper account, positions, bars)
+#   scripts/check.sh tiger      Tiger trader check (paper account, prices, candidate spreads, scorecard)
+#   scripts/check.sh collector  Tiger collector check (permissions, expiries, one chain)
+#   scripts/check.sh data       after the open: is IBKR data real-time or still delayed?
+#   scripts/check.sh logs       recent errors and warnings of every container
+#
+# Run it from anywhere; it works in the repository folder. Each check exits on its own.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# The running trader uses IBKR client ID 17; the check needs a different one or IBKR refuses the connection.
+CHECK_CLIENT_ID="${CHECK_CLIENT_ID:-18}"
+PROFILES=(--profile tiger --profile tiger-trader)
+
+bold() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
+ok() { printf '\033[32mOK\033[0m   %s\n' "$*"; }
+warn() { printf '\033[33mWARN\033[0m %s\n' "$*"; }
+fail() { printf '\033[31mFAIL\033[0m %s\n' "$*"; }
+
+# Runs a check container, shows its output, and reports the verdict line it ends with.
+run_check() {
+  local name="$1" pass="$2"
+  shift 2
+  local out
+  out="$("$@" 2>&1)" || true
+  printf '%s\n' "$out" | grep -E '^\[check\]|ERROR|FAILED' || true
+  if grep -q "$pass" <<<"$out"; then
+    ok "$name"
+  else
+    fail "$name (full output: run the command below)"
+    printf '     %s\n' "$*"
+    if grep -q 'error code=162' <<<"$out"; then
+      warn "IBKR error 162: the live account is logged in somewhere else (website, phone app, TWS)."
+      warn "Log out everywhere, wait a minute and run this again."
+    fi
+    return 1
+  fi
+}
+
+check_status() {
+  bold "Containers"
+  docker compose "${PROFILES[@]}" ps --format 'table {{.Service}}\t{{.Status}}'
+  local states
+  states="$(docker compose "${PROFILES[@]}" ps --format '{{.Status}}')"
+  if grep -qi 'restarting' <<<"$states"; then
+    fail "a container keeps restarting: scripts/check.sh logs"
+  fi
+
+  bold "IBKR trader health (localhost:8080/q/health)"
+  local health
+  if health="$(curl -s --max-time 5 localhost:8080/q/health)"; then
+    if grep -q '"status": *"UP"' <<<"$health"; then ok "health UP"; else fail "health: $health"; fi
+  else
+    fail "no answer on localhost:8080 (is the trader running?)"
+  fi
+
+  bold "Docker disk use"
+  docker system df
+  warn "If space runs low: docker builder prune -af && docker image prune -af (never add --volumes)"
+}
+
+check_ibkr() {
+  bold "IBKR connection check (read-only, client ID $CHECK_CLIENT_ID)"
+  run_check "IBKR" '\[check\] CHECK OK' \
+    docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID="$CHECK_CLIENT_ID" trader
+}
+
+check_tiger() {
+  bold "Tiger trader check (read-only)"
+  run_check "Tiger trader" '\[check\] CHECK OK' \
+    env CHECK_ONLY=true docker compose --profile tiger-trader run --rm tiger-trader
+}
+
+check_collector() {
+  bold "Tiger collector check (read-only)"
+  run_check "Tiger collector" '\[check\] CHECK OK' \
+    env CHECK_ONLY=true docker compose --profile tiger run --rm tiger-collector
+}
+
+check_data() {
+  bold "IBKR market data (meaningful after 09:31 New York, 8:01 pm IST)"
+  local lines
+  lines="$(docker compose logs --since 30m trader 2>&1 | grep -iE 'delayed|real-time|realtime' || true)"
+  if [ -z "$lines" ]; then
+    ok "no 'delayed' warnings in the last 30 minutes (before the open this says nothing)"
+  elif grep -qi 'delayed' <<<"$lines"; then
+    printf '%s\n' "$lines" | tail -5
+    warn "still DELAYED: the data sharing with the paper account isn't active yet, or the live account is logged in elsewhere"
+  else
+    printf '%s\n' "$lines" | tail -5
+    ok "real-time"
+  fi
+}
+
+check_logs() {
+  bold "Errors and warnings, last 2 hours"
+  docker compose "${PROFILES[@]}" logs --since 2h 2>&1 | grep -E 'ERROR|WARN|FAILED|HALT' | grep -v 'telegram poll failed' | tail -40 || true
+}
+
+case "${1:-all}" in
+  status) check_status ;;
+  ibkr) check_ibkr ;;
+  tiger) check_tiger ;;
+  collector) check_collector ;;
+  data) check_data ;;
+  logs) check_logs ;;
+  all)
+    rc=0
+    check_status || rc=1
+    check_ibkr || rc=1
+    check_tiger || rc=1
+    check_collector || rc=1
+    bold "Summary"
+    if [ "$rc" -eq 0 ]; then ok "all checks passed"; else fail "something failed: see above"; fi
+    exit "$rc"
+    ;;
+  -h | --help | help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)
+    echo "unknown check: $1 (try: scripts/check.sh help)" >&2
+    exit 2
+    ;;
+esac

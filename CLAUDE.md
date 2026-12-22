@@ -63,7 +63,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    NY and /week (data/weekly/). Read-only. Goal: our own small-cap history to backtest on (docs/HISTORY.md).
    Virtual trades (2026-12-22): after the history capture, every scan candidate replayed on its own with the
    small-cap rules and none of the daily limits (data/virtual/), in the weekly summary too. Works on delayed data:
-   paper can't trade until a real-time US data subscription is active.
+   paper can't trade until a real-time US data subscription (US Securities Snapshot + US Equity and Options
+   Add-On Streaming, non-professional) is active and shared with the paper account.
    Not done: gateway watchdog (needs a host script; the trader has no Docker access).
    Tiger Brokers (2026-12-22): for options research on a Tiger account (no IBKR options permission needed). tiger-collector/ is a
    separate Java 21 project and container (profile "tiger"; Tiger's SDK clashes with Quarkus), read-only: daily

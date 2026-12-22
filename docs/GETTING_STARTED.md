@@ -106,6 +106,24 @@ one step at a time, checking each step before the next."*
 
 How the pieces fit together: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Checking everything with one command
+
+`scripts/check.sh` runs every read-only check and ends with a pass/fail summary; it places, changes and cancels no
+orders. Run it from the repository folder:
+
+```bash
+scripts/check.sh            # everything: containers, health, disk, IBKR, Tiger trader, Tiger collector
+scripts/check.sh status     # just containers, health endpoint and Docker disk use
+scripts/check.sh ibkr       # IBKR connection check (uses client ID 18, so the running bot keeps 17)
+scripts/check.sh tiger      # Tiger trader check, with the scorecard
+scripts/check.sh collector  # Tiger collector check
+scripts/check.sh data       # after the open: is IBKR data real-time or still delayed?
+scripts/check.sh logs       # recent errors and warnings from every container
+```
+
+If the IBKR check fails with error 162, the live account is logged in somewhere else (website, phone app, TWS):
+log out everywhere and run it again. The script says so too.
+
 ## If Docker runs out of disk space
 
 Symptom: the trader restarts over and over with "data folder is not writable: /app/data (No space left on device)".
@@ -113,9 +131,7 @@ Docker Desktop keeps everything in one virtual disk of fixed size, and every `--
 cache behind. Free space without touching your data:
 
 ```bash
-docker system df                 # what uses the space
-docker builder prune -af         # old build cache (safe)
-docker image prune -af           # images no container uses (safe)
+scripts/free-disk.sh             # build cache + unused images; shows usage before and after
 docker compose --profile tiger --profile tiger-trader up -d
 ```
 
