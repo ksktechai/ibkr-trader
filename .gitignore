@@ -1,0 +1,10 @@
+target/
+data/
+secrets/
+lib/*.jar
+.env
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store

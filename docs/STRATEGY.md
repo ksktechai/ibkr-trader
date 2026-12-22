@@ -1,0 +1,193 @@
+# The trading strategy, in plain English
+
+This page explains what the bot looks for, when it buys, when it sells and how much it risks, with a worked
+example. The numbers come from `src/main/resources/application.yaml`; if you change a setting there, the
+behaviour changes.
+
+How the backtest tests these rules, and what it has found so far, on one page:
+
+![How the backtest works and what it has told us: download, replay, fill fairly, score, challenge; four honesty checks; results and decisions so far](img/backtest-explained.png)
+
+> **On paper now: the small-cap scanner ([SMALLCAP.md](SMALLCAP.md)), since 21 Dec 2026.** The opening-range setup
+> below is unchanged and comes back with `TRADER_STRATEGY_KIND=orb` (or by removing that line from `.env`).
+
+## Opening-range paper setup (21 Dec 2026)
+
+The backtest found a better version, now running on **paper**. Where it differs from the worked example below:
+
+| Setting | Worked example | Paper setup now |
+|---|---|---|
+| Symbols | SOXL, SOXS | SOXL, NVDA, AMD, MU, AVGO, TSM, ARM, SMCI, NBIS, PLTR, TSLA (SOXS backtest-only since 21 Dec) |
+| Opening range | first 15 minutes (09:30-09:45) | first **5** minutes (09:30-09:35); signals from 09:35 |
+| Target | 2 x risk | **none** in practice (50 x risk): hold until the stop or 15:50 |
+| Max loss per trade | USD 15 | **USD 60** (about 1% of the paper account) |
+| Max position | USD 600 | **USD 3,000** |
+| Weekly loss limit | USD 40 | **USD 160** |
+
+Everything else (gap, volume, breakout close, bracket orders, one trade a day, 15:50 close) is the same.
+Backtest Dec 2025 - Dec 2026 with Tiered fees: 84 trades, +USD 873, worst drawdown USD 322, beat 98% of random
+entries. One year only, in a rising market: not yet proven.
+
+## The idea in one paragraph
+
+Some mornings a stock or fund opens clearly higher than yesterday, and lots of people are trading it. When the
+price then pushes above its first 15 minutes of trading, it often keeps going for a while, because buyers are in
+control. The bot waits for exactly that moment, buys, puts a safety exit (stop) below and a profit exit (target)
+above, and is always out of the market before the close. This is called an **opening range breakout**.
+
+It only buys (never sells short). It holds for minutes to hours, never overnight.
+
+## The rules
+
+All times are New York time. The US market opens at 09:30 and closes at 16:00.
+
+### 1. Is today worth watching? (checked at 09:45)
+
+All four must be true:
+
+| Check | Setting | Why |
+|---|---|---|
+| **Gap up**: today's open is at least 1% above yesterday's close | `min-gap-pct: 0.01` | Something happened overnight that people care about |
+| **Above yesterday's high**: price is above yesterday's highest price | | It has broken out of yesterday's range |
+| **Busy**: volume in the first 15 minutes is at least 1.5× the usual first-15-minute volume (14-day average) | `min-relative-volume: 1.5`, `volume-lookback-days: 14` | Real interest, not a drift on thin trading |
+| **Opening range set**: the high and low of 09:30–09:45 are known | `opening-range-minutes: 15` | This is the line to break |
+
+### 2. The signal (any 5-minute bar from 09:45 to 11:30)
+
+A 5-minute bar **closes above the opening-range high**. Waiting for the close, not just a touch, avoids
+buying a spike that falls straight back.
+
+### 3. The order
+
+- **Buy limit** = the breakout close + 0.1% (`entry-limit-buffer-pct`). The bot never chases above that price.
+- **Stop** (safety exit) = the opening-range low. If the price falls back there, the breakout failed.
+- **Target** (profit exit) = entry + 2 × the risk per share (`reward-to-risk: 2.0`), called "2R".
+- All three go to IBKR together as one **bracket order**. The stop and target sit at IBKR, so they work even if
+  the bot or your computer stops.
+- If the buy has not filled by **11:30**, it is cancelled.
+
+### 4. How many shares
+
+The bot sizes each trade so that **hitting the stop loses at most USD 15 including fees**
+(`max-loss-per-trade-usd`), and never spends more than **USD 600** on one position (`max-position-usd`).
+Fees are IBKR Pro Fixed: USD 0.005 a share, minimum USD 1 per order.
+
+### 5. Getting out
+
+Whichever comes first:
+- the **target** is hit: profit of about 2R;
+- the **stop** is hit: loss of about USD 15;
+- **15:50**: anything still open is sold at market (10 minutes before an early close on half days).
+
+### 6. Limits that protect the account
+
+- **One trade a day** (`max-trades-per-day: 1`). In a cash account, money from a sale takes a day to settle.
+- **Weekly loss limit USD 40** (`weekly-loss-limit-usd`): after that the bot pauses itself until you `/resume`.
+- **Settled cash only**, never margin.
+- Only symbols marked `live: true`, on a US listing in USD.
+- `/pause` in Telegram, or a `PAUSED` file, stops new trades at once.
+
+## Worked example
+
+SOXL on an imaginary Tuesday.
+
+**Monday:** high 30.20, close 29.50. Usual first-15-minute volume: 150,000 shares.
+
+**Tuesday 09:30:** opens at 30.10.
+- Gap: (30.10 − 29.50) / 29.50 = **+2.0%**. Above 1%. ✓
+
+**09:30–09:45** (the opening range): high **31.20**, low **30.40**, volume 300,000.
+- Volume: 300,000 / 150,000 = **2.0×**. Above 1.5×. ✓
+- Price above Monday's high of 30.20. ✓
+
+**09:45–09:50 bar** closes at **31.21**, above the range high of 31.20. **Signal.**
+
+**The order:**
+
+| | Calculation | Price |
+|---|---|---|
+| Buy limit | 31.21 + 0.1% | **31.24** |
+| Stop | opening-range low | **30.40** |
+| Risk per share | 31.24 − 30.40 | 0.84 |
+| Target | 31.24 + 2 × 0.84 | **32.92** |
+
+**Shares:** each share risks 0.84, and fees are about USD 2 (USD 1 in, USD 1 out). The most that keeps the loss at
+or under USD 15 is (15 − 2) / 0.84 = 15.5, so **15 shares**, costing 15 × 31.24 = **USD 468.60**
+(under the USD 600 cap).
+
+**Three ways it can end:**
+
+| Outcome | Calculation | Result |
+|---|---|---|
+| Target hit at 32.92 | 15 × 1.68 − 2 fees | **+USD 23.20** |
+| Stop hit at 30.40 | 15 × −0.84 − 2 fees | **−USD 14.60** (a little more with slippage) |
+| Neither; sold at 15:50 at, say, 31.60 | 15 × 0.36 − 2 fees | **+USD 3.40** |
+
+So a win at the target is worth about **1.6 losses**. The strategy makes money only if it wins often enough:
+at least about 4 times in 10 (39% breaks even) if trades end at the target or the stop.
+
+## What the backtest found (SOXL/SOXS, Dec 2025 – Dec 2026)
+
+- **17 trades in a year**: the setup is rare, about one every three weeks.
+- 41% wins; **−USD 14.47 after fees** (+USD 19.53 before fees, USD 34 in fees).
+- **Only 1 of 17 trades reached the target.** Most drifted until 15:50 and were sold for a small gain or loss.
+- **Conclusion: no proven edge yet.** It is not ready for real money. Paper trading is used to test the bot
+  itself (orders, alerts, exits), not to make money.
+
+A second exit style, **scale-out**, is available in the backtest only (live orders stay brackets): sell a third
+at 0.75R, move the stop to the entry price once 1R is reached, then raise the stop under each 5-minute swing low.
+On SOXL/SOXS it won more often but lost slightly more (−USD 16.60), because each extra sale costs another
+USD 1 fee.
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **Gap** | The difference between yesterday's close and today's open |
+| **Opening range** | The highest and lowest price in the first 15 minutes |
+| **Breakout** | Price closing above the opening-range high |
+| **R** | The risk per share: entry minus stop. "2R" means a profit of twice that |
+| **Bracket order** | A buy with its stop and target attached, all held at IBKR |
+| **Relative volume** | Today's volume divided by the usual volume for the same time of day |
+| **Settled cash** | Money from sales that has finished the one-day settlement |
+| **Slippage** | Getting a slightly worse price than planned, usually on stops and market orders |
+| **Backtest** | Replaying past prices through the same rules to see what would have happened |
+
+## Up and down markets: "down-day mode" (backtest only, 2026-12-22)
+
+The opening-range strategy only buys, so a falling market is a bad day for it. Inverse ETFs rise when their
+index falls: SOXS (3x inverse semiconductors) and SQQQ (3x inverse Nasdaq-100). Buying their breakout is a bet on a
+falling market that still only buys.
+
+Every backtest report now ends with an **Up and down markets** section (bracket exits). A day is "down" when QQQ
+closed below its 20-day average the day before (`MarketTrend`, the same label the small-cap log uses). The rule was
+fixed before looking at results, not tuned. Five variants, each with trades, win %, per trade, total, max drawdown
+and totals by year:
+
+| Variant | Trades |
+|---|---|
+| Normal stocks, every day | today's setup |
+| Normal stocks, sit out down days | the "do nothing when it's falling" option |
+| **Down-day mode** | normal stocks on up days, inverse ETFs on down days |
+| Inverse ETFs on down days only | does the inverse side make money on its own? |
+| Inverse ETFs every day | the control: is it the regime, or just the fund? |
+
+Instruments marked `inverse: true` in `application.yaml` (SOXS, SQQQ) count as inverse. Both are `live: false`.
+Down-day mode only earns a place if its total **and** most of its years beat "every day", with 30+ inverse trades.
+
+### Result (3-year run, Dec 2023 - Dec 2026, 270 of 763 days were "down")
+
+| Variant | Trades | Win % | Per trade | Total | Max DD | 2024 | 2025 | 2026 |
+|---|---|---|---|---|---|---|---|---|
+| Normal stocks, every day | 195 | 44.1 | 1.12 | **+218.63** | 554.37 | +113.68 | -362.93 | +433.02 |
+| Normal stocks, sit out down days | 141 | 43.3 | 1.22 | +171.59 | **372.21** | +111.27 | -192.80 | +218.26 |
+| Down-day mode | 157 | 42.0 | 0.38 | +60.35 | 498.00 | +48.29 | -203.14 | +180.34 |
+| Inverse ETFs on down days only | 16 | 31.3 | -2.24 | -35.87 | 146.55 | -46.44 | +14.60 | -4.03 |
+| Inverse ETFs every day | 47 | 40.4 | -1.77 | -83.23 | 245.34 | -9.61 | -17.79 | -55.83 |
+
+**Verdict:** down-day mode is rejected: it made less than trading normally in total and in 2024 and 2026. Buying
+inverse-ETF breakouts lost money on down days and on every day. Sitting out down days earns about the same per trade
+and cuts the worst drop by a third, but makes less overall. It's a risk choice, not an edge, so it hasn't been adopted.
+Down days were still slightly profitable for normal stocks (about 54 trades, +47).
+Keeping SOXS/SQQQ in the universe hurts: with them, the combined result falls to +38, because the one-trade-a-day
+limit lets inverse trades push out normal ones. Both stay `live: false`.

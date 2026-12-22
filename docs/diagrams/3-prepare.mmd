@@ -1,0 +1,14 @@
+sequenceDiagram
+    autonumber
+    participant S as Scheduler
+    participant E as Engine
+    participant B as IBKR adapter
+    participant G as IBKR
+    Note over S,G: 09:20 New York time
+    S->>E: prepareDay()
+    E->>B: daily bars, each live symbol
+    B->>G: historical data request
+    G-->>B: last 15 trading days
+    E->>B: 5-min bars, past 14 days
+    B-->>E: bars
+    E->>E: work out yesterday's high, low, close<br/>and normal opening volume

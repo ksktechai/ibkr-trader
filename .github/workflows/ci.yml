@@ -1,0 +1,22 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # The IBKR adapter needs IBKR's jar, which is not in the repo, so CI tests everything else:
+      # strategy, risk, engine, journal, Telegram, backtester (all against the simulated broker).
+      - name: Unit tests
+        run: mvn -B -ntp test

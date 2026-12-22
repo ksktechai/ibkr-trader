@@ -1,0 +1,114 @@
+# Architecture
+
+Ten diagrams, each small enough to read at a glance. Images are rendered from the Mermaid sources in
+[`diagrams/`](diagrams/) (see "Editing" at the bottom).
+
+**Colour key:** purple = decision logic · red = safety · green = talks to the outside world ·
+amber = state on disk · blue = external systems · gray = you.
+In sequence diagrams the yellow bars mark the time of day, and the numbered circles give the order of steps.
+
+---
+
+## 1. System overview
+What runs where. Nothing is exposed to the internet; the bot reaches IBKR only through the gateway container.
+
+<img src="diagrams/1-overview.png" width="772" alt="System overview">
+
+## 2. A trading day at a glance
+New York times. 09:30 New York = 20:00 India = 03:30 New Zealand (NZ summer). Every step in IST, both strategies:
+[SCHEDULE.md](SCHEDULE.md).
+
+<img src="diagrams/2-day-at-a-glance.png" width="762" alt="Trading day at a glance">
+
+## 3. 09:20: preparing the day
+The bot loads yesterday's high, low and close, and how much normally trades in the first 5 minutes (opening-range
+mode; in small-cap mode it only checks the session's hours and cash).
+
+<img src="diagrams/3-prepare.png" width="783" alt="Prepare sequence">
+
+## 4. 09:35 to 11:30: finding and placing one trade (opening range)
+Every 5 minutes until one trade is placed (or 11:30 passes). Nothing reaches IBKR unless every safety rule passes.
+
+<img src="diagrams/4-find-and-place.png" width="900" alt="Find and place sequence">
+
+## 5. 15:50 and 16:10: closing and the daily summary
+Nothing of the bot's is held overnight. Selling before the close is a minute-by-minute routine that only ever touches
+the bot's own orders and shares, waits for IBKR to confirm the stop and target are cancelled before selling, and
+retries and alerts instead of reporting success early. A $160 loss in a week pauses the bot until you send `/resume`.
+
+<img src="diagrams/5-close-and-summary.png" width="900" alt="Close and summary sequence">
+
+## 6. The safety path for one order
+Two independent checks must say yes. After that, the stop and target sit at IBKR, so the position stays protected
+even if the bot or the home lab goes down.
+
+<img src="diagrams/6-safety-path.png" width="699" alt="Safety path">
+
+## 7. Telegram commands
+Only your chat ID is obeyed. Commands: `/status`, `/cash`, `/pause`, `/resume`, `/compare`. None can place an order.
+
+<img src="diagrams/7-telegram.png" width="780" alt="Telegram command sequence">
+
+## 8. Startup and the read-only check
+The mode guard refuses to start if paper/live and the port disagree. `CHECK_ONLY=true` looks but never trades.
+
+<img src="diagrams/8-startup.png" width="781" alt="Startup sequence">
+
+## 9. 09:31 to 10:30: small-cap scanner mode
+Every minute. The scanner refreshes every 5 minutes until 10:00; every check is written to the candidate log, traded
+or not. Details: [SMALLCAP.md](SMALLCAP.md).
+
+<img src="diagrams/9-smallcap.png" width="900" alt="Small-cap sequence">
+
+## 10. 16:20: paper vs backtest
+The day is replayed with the same rules on the day's real bars and compared with what paper did. Read-only.
+Details: [RECONCILE.md](RECONCILE.md).
+
+<img src="diagrams/10-compare.png" width="900" alt="Daily comparison sequence">
+
+## 11. How backtests run: manual and scheduled
+
+There are two kinds, and both replay history through the **same rule code** the live engine trades with
+(strategy, sizing and fees, risk guard), so a rule change shows up in all three at once.
+
+| | 3-year backtest | Daily comparison |
+|---|---|---|
+| Started by | **you, by hand**: `docker compose run ... BACKTEST=true` | **the schedule**: 16:20 NY Mon-Fri, or `/compare` |
+| Runs in | a one-off trader container (own client id, scheduler off) that exits when done | the running paper bot |
+| Data | about 3 years of 5-min bars per stock, cached in `data/backtest-cache` | today's bars only |
+| Output | `data/backtest/report-*.txt`, `trades-*.csv`, Telegram summary | a row in `data/reconcile/reconcile.csv`, Telegram line |
+| Orders | none, ever | none, ever |
+| Code | `BacktestRunner` → `BacktestSuite` → `Backtester` | `TradingEngine.reconcileDay` → `Reconciler`, `SmallCapReplay` |
+
+The research run (`RESEARCH=true`, [RESEARCH.md](RESEARCH.md)) is manual too, with daily bars. Details:
+[STRATEGY.md](STRATEGY.md), [RECONCILE.md](RECONCILE.md).
+
+<img src="diagrams/11-backtest.png" width="760" alt="Backtest architecture: you start the 3-year backtest by hand in a one-off container; the daily comparison runs on a schedule inside the paper bot; both use the same strategy, sizing and risk-guard code as the live engine, and read price bars from IB Gateway">
+
+---
+
+## Editing the diagrams
+
+Edit the `.mmd` file, then re-render its image (needs Node and Chrome):
+
+```bash
+cd docs/diagrams
+npx -y @mermaid-js/mermaid-cli -i 4-find-and-place.mmd -o 4-find-and-place.png \
+    -c mermaid-config.json -b "#B8F4D2" -s 2
+```
+
+`mermaid-config.json` holds the shared look: mint background (`#B8F4D2`), white boxes with thick black outlines,
+**black boxes for the safety parts** (risk guard, notes), **orange for outside systems** (IBKR, Telegram), dashed
+outlines for stored data and groups, DM Sans type (install it, or Inter, before rendering; Chrome falls back to
+another font otherwise). In flowcharts use the classes `logic`/`io` (white), `safety` (black), `ext` (orange),
+`state` (dashed). Avoid `;` in sequence-diagram text: Mermaid reads it as a line break. Keep each diagram to about six participants so the
+text stays large when GitHub scales the image to the page width.
+
+
+## Infographics
+
+- `docs/img/smallcap-strategy.png`: the small-cap strategy on one page (README, SMALLCAP.md).
+- `docs/img/backtest-explained.png`: what the backtest is, its honesty checks and results so far (README, STRATEGY.md).
+- `docs/img/trading-day-ist.png`: the trading day in IST and New York time (SCHEDULE.md).
+
+All are exported from Claude design canvases; after a rule change, update the canvas and export the PNG again.

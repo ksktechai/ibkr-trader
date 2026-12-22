@@ -1,0 +1,164 @@
+# taihoro-trader settings. Every number here is a starting point for the backtest to test, not a recommendation.
+trader:
+  mode: PAPER                 # PAPER or LIVE (LIVE also needs TRADER_LIVE_CONFIRM=I_UNDERSTAND)
+  broker: sim                 # sim = dry run, ibkr = IB Gateway (build with -Pibkr)
+  data-dir: data
+  gateway:
+    host: 127.0.0.1
+    port: 4002                # IB Gateway paper. Docker relay (gnzsnz image): 4004 paper / 4003 live
+    client-id: 17
+  # US listings only (ARCA, NASDAQ or NYSE, in USD); anything else stops the bot at start-up.
+  # live: true  = the bot trades it (paper or live account).
+  # live: false = backtest only. Switch a symbol on only after it tests well, and never without the owner's OK.
+  instruments:
+    - symbol: SOXL            # Direxion 3x bull semis, US listing only
+      primary-exchange: ARCA
+      currency: USD
+      rescale-split-history: true
+    - symbol: SOXS            # Direxion 3x bear semis, US listing only
+      primary-exchange: ARCA
+      currency: USD
+      rescale-split-history: true
+      live: false             # owner-approved 2026-12-21: worst in the 3-year backtest (buying breakouts in a 3x inverse fund)
+      inverse: true           # rises when semis fall: the backtest's down-day mode trades it only on falling-market days
+    # --- added Dec 2026; live on paper since 2026-12-21 (owner-approved) ---
+    - {symbol: SQQQ, primary-exchange: NASDAQ, currency: USD, live: false, inverse: true}  # 3x inverse Nasdaq-100, backtest only
+    - {symbol: NVDA, primary-exchange: NASDAQ, currency: USD, live: true}   # Nvidia
+    - {symbol: AMD,  primary-exchange: NASDAQ, currency: USD, live: true}   # AMD
+    - {symbol: MU,   primary-exchange: NASDAQ, currency: USD, live: true}   # Micron
+    - {symbol: AVGO, primary-exchange: NASDAQ, currency: USD, live: true}   # Broadcom
+    - {symbol: TSM,  primary-exchange: NYSE,   currency: USD, live: true}   # TSMC (US ADR)
+    - {symbol: ARM,  primary-exchange: NASDAQ, currency: USD, live: true}   # Arm Holdings
+    - {symbol: SMCI, primary-exchange: NASDAQ, currency: USD, live: true}   # Super Micro
+    - {symbol: NBIS, primary-exchange: NASDAQ, currency: USD, live: true}   # Nebius
+    - {symbol: PLTR, primary-exchange: NASDAQ, currency: USD, live: true}   # Palantir
+    - {symbol: TSLA, primary-exchange: NASDAQ, currency: USD, live: true}   # Tesla
+  # Paper setup chosen from the Dec 2026 backtest (owner-approved 2026-12-21): about 1% of the paper account
+  # per trade. Before any live money, set these to match the live account size.
+  risk:
+    max-loss-per-trade-usd: 60.00     # was 15.00
+    max-position-usd: 3000.00         # was 600.00
+    max-trades-per-day: 1     # cash account: one round trip per day on settled cash
+    weekly-loss-limit-usd: 160.00     # was 40.00
+  schedule:
+    time-zone: America/New_York
+    entry-start: "09:35"              # was 09:45; right after the 5-minute opening range
+    entry-end: "11:30"
+    flatten-at: "15:50"
+  strategy:
+    # orb = opening-range breakout on the instruments below (docs/STRATEGY.md)
+    # smallcap = IBKR scanner for small-cap gappers, long only (docs/SMALLCAP.md). Paper first.
+    kind: ${TRADER_STRATEGY_KIND:orb}
+    opening-range-minutes: 5          # was 15
+    min-gap-pct: 0.01
+    min-relative-volume: 1.5
+    reward-to-risk: 50.0              # was 2.0; effectively no target: hold until the stop or 15:50
+    entry-limit-buffer-pct: 0.001
+    volume-lookback-days: 14
+  smallcap:                   # used only when strategy.kind = smallcap; see docs/SMALLCAP.md
+    scan-code: TOP_PERC_GAIN
+    scan-location: STK.US.MAJOR
+    scan-rows: 20
+    max-watched: 5
+    min-price: 2.00
+    max-price: 20.00
+    min-gap-pct: 0.20              # up 20%+ since yesterday's close
+    min-premarket-volume: 500000
+    max-market-cap-usd: 2000000000
+    entry-start: "09:31"
+    entry-end: "10:30"
+    rescan-until: "10:00"
+    max-stop-pct: 0.06
+    reward-to-risk: 2.0
+    entry-limit-buffer-pct: 0.005
+    entry-expiry-minutes: 5        # an unfilled entry is cancelled after 5 minutes: no chasing
+    scan-stock-type-filter: CORP   # company shares only; the scanner otherwise returns ETFs too
+    allowed-stock-types: COMMON    # checked per pick: drops ETFs (e.g. 2x leveraged funds) and REITs
+    max-trades-per-day: 10         # filled trades (owner's choice 2026-12-21); unfilled entries don't count
+    max-orders-per-day: 20         # backstop: orders sent, filled or not
+    daily-loss-limit-usd: 120      # no new trades after two full losses in a day
+  commission:                 # IBKR Pro Fixed. Kept until the account is switched to Tiered (more cautious sizing)
+    per-share: 0.005
+    minimum-per-order: 1.00
+    max-pct-of-trade-value: 0.01
+  telegram:
+    token-file: ${TELEGRAM_TOKEN_FILE:}
+    chat-id: ${TELEGRAM_CHAT_ID:}
+
+# Cron times in America/New_York, weekdays. Keep in step with trader.schedule above.
+schedule:
+  cron:
+    prepare: "0 20 9 ? * MON-FRI"
+    tick: "10 0/5 9-11 ? * MON-FRI"      # 10s after each 5-min bar closes (09:35:10, 09:40:10, ...); 12 symbols per check
+    smallcap-tick: "15 * 9-10 ? * MON-FRI"  # small-cap mode only: 15s after each 1-min bar closes
+    cancel-stale: "0 31 11 ? * MON-FRI"   # backup: unfilled entries also expire at IBKR at entry-end
+    heartbeat: "30 */5 8-16 ? * MON-FRI"   # check the IBKR link every 5 minutes, alert if lost/restored
+    flatten: "0 * 12-15 ? * MON-FRI"      # checks every minute; sells 10 min before the real close (half days too)
+    summary: "0 10 16 ? * MON-FRI"
+    movers: "0 15 16 ? * MON-FRI"        # small caps: today's top gainers vs what the bot watched
+    reconcile: "0 20 16 ? * MON-FRI"     # paper vs backtest for the day (docs/RECONCILE.md)
+    history: "0 30 16 ? * MON-FRI"       # save 1-min bars of every stock the scanner showed (docs/HISTORY.md)
+    history-catch-up: "0 0 8 ? * MON-FRI"  # retry any bars still missing from the last 7 days
+    weekly: "0 40 16 ? * FRI"            # the week in one Telegram message, saved to data/weekly/
+  telegram-poll: 15s
+
+quarkus:
+  application:
+    name: taihoro-trader
+  http:
+    host: 127.0.0.1           # health endpoint only; never exposed publicly
+    port: 8080
+  log:
+    console:
+      json:
+        enabled: false
+    category:
+      # Everything sent to / received from Telegram and IBKR (secrets masked).
+      # INFO = all real traffic; DEBUG = also the empty 15-second Telegram polls; WARN = errors only.
+      # Override without rebuilding: QUARKUS_LOG_CATEGORY__TAIHORO_WIRE__LEVEL=DEBUG
+      "taihoro.wire":
+        level: INFO
+      # Every Telegram message, one line each: docker compose logs -f trader | grep taihoro.bot
+      "taihoro.bot":
+        level: INFO
+  banner:
+    enabled: false
+
+"%prod":
+  quarkus:
+    log:
+      console:
+        json:
+          enabled: true
+
+# BACKTEST=true: download history (cached), replay through the live rules, write data/backtest/*, exit. No orders.
+backtest:
+  run: ${BACKTEST:false}
+  days: ${BACKTEST_DAYS:250}            # trading days per symbol (about one year)
+  start-cash: 1000
+  chunk-days: ${BACKTEST_CHUNK_DAYS:10}          # sessions per IBKR history request (1 = one day at a time)
+  pace-millis: ${BACKTEST_PACE_MILLIS:3000}   # pause between IBKR history requests; raise to 10500 if IBKR reports pacing errors
+
+# RESEARCH=true: daily-bar research with a locked test (docs/RESEARCH.md). Downloads adjusted daily bars
+# (cached), writes data/research/report-*.txt, exits. Places no orders.
+research:
+  run: ${RESEARCH:false}
+  years: 6                    # history to download (the 200-day average needs a year before training starts)
+  train-from: 2022-01-01      # every choice is made on these years...
+  train-to: 2024-12-31
+  test-from: 2025-01-01       # ...and these locked years are run once at the end
+  test-to: 2026-12-31
+  account-usd: 6000
+  core-weight: 0.6            # cash account, no borrowing: core + sleeves add up to at most 100%
+  sleeve-weight: 0.2
+  max-sleeves: 2
+  slippage: 0.0005            # 0.05% per side
+  fee-per-share: 0.0065       # IBKR Tiered, approximate, including exchange fees
+  min-fee: 0.40
+  engines: SPY:ARCA,QQQ:NASDAQ,IWM:ARCA,DIA:ARCA
+  safes: GLD:ARCA,TLT:NASDAQ,IEF:NASDAQ,SHY:NASDAQ
+  sleeves: SPY:ARCA,QQQ:NASDAQ,IWM:ARCA,DIA:ARCA,XLK:ARCA,XLF:ARCA,XLE:ARCA,XLV:ARCA,XLY:ARCA,XLP:ARCA,XLI:ARCA,XLU:ARCA,XLB:ARCA,XLRE:ARCA,XLC:ARCA,SMH:NASDAQ,GLD:ARCA,SLV:ARCA,TLT:NASDAQ,IEF:NASDAQ
+
+# CHECK_ONLY=true: connect, print account/positions/bars, exit. Places no orders.
+check:
+  only: ${CHECK_ONLY:false}

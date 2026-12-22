@@ -1,0 +1,52 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+    you(["<b>You</b><br/>terminal on the Mac"]):::person
+    subgraph manual["<b>MANUAL</b> · 3-year backtest · one-off container, exits when done"]
+        direction TB
+        runner["<b>Backtest runner</b><br/>downloads history,<br/>paced for IBKR limits"]:::logic
+        cache[("<b>data/backtest-cache</b><br/>5-min bars, reused")]:::state
+        suite["<b>Backtest suite</b><br/>2 exit styles · each stock<br/>by year · 200 random runs<br/>up/down markets"]:::logic
+        bt["<b>Backtester</b><br/>replays every day,<br/>bar by bar, no peeking"]:::logic
+        reports[("<b>data/backtest</b><br/>report + trades CSV<br/>+ Telegram summary")]:::state
+        runner --- cache
+        runner --> suite --> bt
+        suite --> reports
+    end
+    subgraph shared["<b>Same rule code</b> · pure Java"]
+        direction LR
+        strat["<b>Strategy</b><br/>opening range /<br/>small caps"]:::logic
+        sizer["<b>Sizing + fees</b>"]:::logic
+        guard["<b>Risk guard</b>"]:::safety
+        strat --> sizer --> guard
+    end
+    subgraph sched["<b>SCHEDULED</b> · inside the running paper bot"]
+        direction TB
+        clock["<b>16:20 NY</b> Mon-Fri<br/>or <b>/compare</b> on Telegram"]:::io
+        recon["<b>Daily comparison</b><br/>replays today, compares<br/>with what paper did"]:::logic
+        rcsv[("<b>data/reconcile</b><br/>one row per day<br/>+ Telegram line")]:::state
+        engine["<b>Live engine</b><br/>real paper orders"]:::logic
+        clock --> recon --> rcsv
+    end
+    gw["<b>IB Gateway → IBKR</b><br/>price bars"]:::ext
+
+    you == "docker compose run<br/>BACKTEST=true" ==> runner
+    bt ==> shared
+    recon ==> shared
+    engine ==> shared
+    runner -. "3 years of bars" .-> gw
+    recon -. "today's bars" .-> gw
+
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
+    classDef io fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111
+    classDef person fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    style manual fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style sched fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style shared fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

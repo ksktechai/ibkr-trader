@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    participant S as Scheduler
+    participant E as Engine
+    participant St as Strategy
+    participant R as Risk guard
+    participant B as IBKR
+    participant T as Telegram
+    Note over S,T: Opening-range mode: every 5 min, 09:35 to 11:30, until one trade
+    S->>E: tick()
+    E->>B: today's 5-min bars
+    E->>St: any breakout?
+    alt no breakout
+        St-->>E: no
+    else breakout
+        St-->>E: entry, stop, target
+        E->>B: USD cash?
+        E->>R: shares + all safety rules
+        alt every rule passes
+            E->>B: bracket order<br/>buy + target + stop<br/>(entry expires 11:30)
+            E->>T: BUY 15 NVDA ...
+            B-->>E: filled / target / stop / rejected
+            E->>T: Filled / Target hit / Stopped out
+        else a rule fails
+            E->>T: Skipped: reason
+        end
+    end

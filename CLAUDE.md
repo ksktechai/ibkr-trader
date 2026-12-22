@@ -1,0 +1,67 @@
+# CLAUDE.md: taihoro-trader
+
+Rules-based IBKR day-trading bot: opening range on fixed large stocks, or small-cap gappers from IBKR's scanner
+(paper). Read README.md first.
+
+## Non-negotiables
+- **Never weaken a safety check without the owner's explicit OK in chat**: RiskGuard, ModeGuard, KillSwitch,
+  bracket-only orders, flatten before close, instrument pinning (US listing ARCA/NASDAQ/NYSE + USD), the
+  weekly loss limit.
+- **Only the owner switches a symbol to `live: true`.** New symbols are backtest-only (`live: false`) until the owner
+  agrees in chat. Scale-out exits are backtest-only (live orders stay brackets).
+- **No LLM or AI call in the order path.** Strategy and risk are deterministic code.
+- **Never place, modify or cancel orders on the live account** from a dev session. Paper only, and only through the
+  app itself. The connection check (`CHECK_ONLY=true`) is read-only: keep it that way.
+- Never print, log or commit credentials. Secrets live in `secrets/` (gitignored) and are read from files.
+- Every change to strategy/risk/engine comes with tests. `mvn test` must pass before committing.
+
+## Conventions
+- Java 21, Quarkus 3.x, Maven, group `nz.co.ksktech`, `@ConfigMapping` for config.
+- Pure logic (strategy, sizing, risk) stays free of I/O and clocks so the backtest can reuse it.
+- Logging: `>>> [corrId]` on the way in, `<<< [corrId]` on the way out. Plain console logs by default (LOG_JSON=true for JSON); every Telegram message is also logged under `taihoro.bot`.
+- External HTTP tested with WireMock, offline.
+
+## Current status and next tasks
+Built: live engine (paper), IBKR adapter (compiles against TWS API 10.50.02; verified connect, account, history),
+order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wire logging, backtest runner.
+1. ORB setup (docs/STRATEGY.md, "Opening-range paper setup"; paper ran small caps instead from 2026-12-21):
+   5-minute range, no target, USD 60 risk. Compare paper fills and fees with the backtest.
+   3-year backtest (Dec 2023 - Dec 2026): +714 USD, but settings were tuned on 2026; 2024-25 alone lost ~390 USD.
+   No reliable edge. SOXS backtest-only since 2026-12-21. SQQQ added backtest-only (inverse: true) 2026-12-22;
+   every backtest report now compares up/down-market variants ("down-day mode", docs/STRATEGY.md).
+   Result (run 2026-12-21, 3 years): down-day mode +60 vs +219 trading normal stocks every day: rejected. Sitting out
+   down days: +172, max DD 372 vs 554, same per-trade result: not adopted (less risk, less profit, no clear win).
+   Inverse ETFs on down days: 16 trades, -36. Including SOXS/SQQQ in the universe costs money (+38 vs +219).
+   Research track: daily bars with a locked test (docs/RESEARCH.md, RESEARCH=true). Train 2022-24, test 2025-26 once.
+   Small-cap track (docs/SMALLCAP.md, TRADER_STRATEGY_KIND=smallcap): IBKR scanner for gappers, long-only break of
+   the premarket high. 4-6 week forward paper test judged on data/smallcap/*.csv. Scanner picks are approved by
+   RiskGuard for one day only (ARCA/NASDAQ/NYSE, USD); ModeGuard refuses smallcap in LIVE. Owner approved this RiskGuard change in chat on 2026-12-21. Untested against real IBKR scanner output so far.
+   2026-12-21: first live scan worked, but the account had DELAYED data (bars ~15 min behind). The bot now refuses
+   to trade on delayed bars (docs/MARKETDATA.md). Owner to subscribe to real-time US data and share it with paper.
+   Small caps: up to 10 filled trades/day, 20 orders/day, USD 120 daily loss stop, one order per stock per day
+   (owner approved 10/day in chat 2026-12-21). ORB keeps risk.max-trades-per-day = 1.
+   Daily paper-vs-backtest comparison (docs/RECONCILE.md): 16:20 NY and /compare, read-only, data/reconcile/.
+   2026-12-21 external review (ChatGPT, branch safety/review-p0, merged): fixed P0-01 (close-out marked done
+   too early), P0-03 (global cancel / sell-everything; now bot-owned only, sell after cancel confirmed, never more
+   than the bot bought), P0-04 (account check: paper IDs start with "D", allow-list required for live). Unknown
+   trading hours now assume a 13:00 close.
+   BEFORE LIVE, still open from that review: P0-02 durable order/execution reconciliation on restart (bot orders
+   are tagged `taihoro` and re-adopted via reqOpenOrders, but executions/fills are not persisted), P1-01 partial
+   fills and P&L from executions + real commissions, P1-02 journal durability (SQLite, backups, single writer),
+   P1-03 halts/gaps and live-specific hard limits, P1-04 /resume must not clear a risk halt on live, P1-05 IBKR
+   adapter build in private CI.
+   Overnight protection (2026-12-22): bracket stop + target are GTC; 09:20 tidy-up reports bot shares carried
+   overnight and cancels bot orders for symbols no longer held; close-out sells bot shares from the last 7 days.
+   Candidate log labels (not rules) since 2026-12-21: ISIN country, QQQ vs 20-day average, premarket-high time.
+   Also (2026-12-22, from Dave Mabe): vol_vs_avg_day, likely_halts (5+ min gaps after the open), and a 16:15 NY
+   movers review (data/review/DATE.csv: top 25 gainers vs what the bot watched).
+   Owner chose to log, not filter, Chinese/Cayman/BVI/HK gappers; decide on a filter from the data.
+   2026-12-22 (from Part Time Larry / Hacking the Markets): scanner log of every raw row (data/scans/), 1-min bar
+   history of every scanned US stock at 16:30 NY with an 08:00 catch-up (data/history/), weekly summary Fri 16:40
+   NY and /week (data/weekly/). Read-only. Goal: our own small-cap history to backtest on (docs/HISTORY.md).
+   Virtual trades (2026-12-22): after the history capture, every scan candidate replayed on its own with the
+   small-cap rules and none of the daily limits (data/virtual/), in the weekly summary too. Works on delayed data:
+   paper can't trade until a real-time US data subscription is active.
+   Not done: gateway watchdog (needs a host script; the trader has no Docker access).
+2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
+3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, 3-4 weeks of paper results.

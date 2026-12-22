@@ -1,0 +1,37 @@
+# A trading day, your time (IST vs New York)
+
+![A trading day in IST and New York time: Ready message 7:50 pm, open 8:00 pm, small-cap entries 8:01-9:00 pm, sell everything 2:20 am, close 2:30 am, reports 2:40 and 2:50 am](img/trading-day-ist.png)
+
+IST is 10½ hours ahead of New York until 14 March 2027 (US summer time from then until 7 November 2027: every IST
+time below is 1 hour earlier). Weekdays only; US market holidays have no trading.
+
+| IST | New York | What happens |
+|---|---|---|
+| 2:30 pm | 4:00 am | Premarket trading starts; IBKR records the premarket high |
+| 7:50 pm | 9:20 am | Ready message on Telegram (mode, settings, USD cash) |
+| 8:00 pm | 9:30 am | Market opens |
+| 8:01 pm | 9:31 am | Small cap: first scan, entries open; checks every minute |
+| 8:05 pm | 9:35 am | Opening range (ORB mode only): entries open |
+| 8:30 pm | 10:00 am | Small cap: last rescan, watch list fixed |
+| 9:00 pm | 10:30 am | Small cap: last new entry |
+| 10:00 pm | 11:30 am | Opening range: last new entry |
+| 9:00 pm - 2:20 am | 10:30 am - 3:50 pm | Open trades ride their stop and target at IBKR |
+| 2:20 am | 3:50 pm | Sell everything still open |
+| 2:30 am | 4:00 pm | Market closes |
+| 2:40 am | 4:10 pm | Day summary (trades, P&L, weekly loss limit) |
+| 2:45 am | 4:15 pm | Small cap: top movers of the day vs what the bot watched |
+| 2:50 am | 4:20 pm | Paper vs backtest comparison ([RECONCILE.md](RECONCILE.md)) |
+| 3:00 am | 4:30 pm | Save 1-minute bars of every stock the scanner showed, then virtual trades ([HISTORY.md](HISTORY.md)) |
+| 3:10 am Sat | 4:40 pm Fri | The week in one message (also any time with `/week`) |
+| 6:30 pm | 8:00 am | Catch-up: retry any bars still missing from the last 7 days |
+| ≈10:45 am | ≈12:15 am | IBKR nightly reset; the bot reconnects by itself |
+
+Half days (e.g. 24 December): the market closes 1:00 pm New York (11:30 pm IST) and the bot sells at 12:50 pm New
+York (11:20 pm IST).
+
+Why entries stop at 10:30 New York: small-cap breakouts happen in the first hour while news and volume are fresh;
+later, volume fades and breakouts fail more often. It's a setting (`trader.smallcap.entry-end`); the paper test's
+candidate log will show whether to move it.
+
+The times come from `schedule.cron.*` and `trader.smallcap.*` in `application.yaml`; if those change, update this
+page and re-render the image.

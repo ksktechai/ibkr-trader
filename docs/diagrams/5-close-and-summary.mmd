@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant S as Scheduler
+    participant E as Engine
+    participant B as IBKR
+    participant J as Journal
+    participant T as Telegram
+    Note over S,T: From 15:50 New York (12:50 on half days), every minute until done
+    S->>E: flattenIfDue()
+    E->>J: shares the bot bought today (and not sold)
+    E->>B: bot's positions + bot's working orders
+    E->>B: 1st: cancel the bot's stop + target (that symbol only)
+    E->>B: next minute, once IBKR confirms: sell exactly the bot's shares
+    E->>B: next minute: nothing of the bot's left?
+    E->>T: Closed before the bell
+    Note over E,T: Disconnected, rejected or stuck: retry each minute, alert once.<br/>Never touches holdings that aren't the bot's
+    Note over S,T: 16:10 New York time
+    S->>E: dailySummary()
+    E->>B: today's realised P&L
+    E->>J: record the day
+    E->>T: Day summary
+    opt this week's loss reached $160
+        E->>J: pause
+        E->>T: PAUSED: weekly loss limit
+    end

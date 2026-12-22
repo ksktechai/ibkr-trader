@@ -1,0 +1,30 @@
+sequenceDiagram
+    autonumber
+    participant S as Scheduler
+    participant E as Engine
+    participant B as IBKR
+    participant St as Small-cap rules
+    participant R as Risk guard
+    participant T as Telegram
+    Note over S,T: Every minute, 09:31 to 10:30 New York (20:01 to 21:00 IST)
+    S->>E: smallCapTick()
+    E->>E: daily stop? limit? entry pending?<br/>position open? (any yes: wait)
+    opt every 5 min until 10:00
+        E->>B: scanner: top % gainers<br/>2-20 USD, small caps, company shares
+        E->>B: stock type of each (ETF? skip)
+        E->>T: Scanner: watching ...
+    end
+    loop each watched stock, not yet ordered today
+        E->>B: today's 1-min bars incl. premarket
+        E->>St: gap, premarket volume, first close<br/>above premarket high? data delayed?
+        St-->>E: decision (logged to data/smallcap/DATE.csv)
+        opt signal
+            E->>R: approve today only (US listing, USD)<br/>+ all safety rules
+            alt every rule passes
+                E->>B: bracket order (entry expires in 5 min)
+                E->>T: BUY ...
+            else a rule fails
+                E->>T: Skipped: reason
+            end
+        end
+    end
