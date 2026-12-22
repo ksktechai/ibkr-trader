@@ -6,7 +6,7 @@
 
 **All strategies on one page** (what each trades, when, how it exits, its limits and status):
 
-![Strategies at a glance: small caps, opening range, weekly options and same-day options side by side](docs/img/strategies-at-a-glance.png)
+![Strategies at a glance: small caps, opening range, monthly options spreads and same-day options spreads side by side](docs/img/strategies-at-a-glance.png)
 
 A small, rules-based day-trading bot for US stocks on Interactive Brokers, with two strategies (one runs at a time):
 
@@ -23,9 +23,10 @@ One Quarkus service plus IB Gateway, run with Docker Compose on a home lab.
 
 **Options (experimental):** a separate, read-only collector saves daily option chains of 13 US stocks and ETFs from
 Tiger Brokers for future options research ([docs/TIGER.md](docs/TIGER.md)), and a **paper-only** bot trades put
-credit spreads on SPY, QQQ and IWM on Tiger's demo account: a weekly strategy held for weeks, and an optional
-same-day (0DTE) one ([docs/TIGER-TRADER.md](docs/TIGER-TRADER.md); pictures: [weekly](docs/img/options-explained.png),
-[same-day](docs/img/options-sameday.png)).
+credit spreads on SPY, QQQ and IWM on Tiger's demo account: monthly spreads (options expiring in 30-45 days, held
+2-4 weeks) and an optional same-day (0DTE) one ([docs/TIGER-TRADER.md](docs/TIGER-TRADER.md); pictures: [monthly](docs/img/options-explained.png),
+[same-day](docs/img/options-sameday.png)). A Friday scorecard says, per strategy, whether it has passed the
+paper-to-live gates yet (it starts as "not enough data").
 
 **Setting up your own copy?** Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: step by step, with a check
 after each step (also the place to point an AI assistant at).

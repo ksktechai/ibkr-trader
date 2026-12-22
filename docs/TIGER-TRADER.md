@@ -10,7 +10,10 @@ IBKR bot and from the read-only [option collector](TIGER.md).
 config file has 17 digits (Tiger paper IDs do; real ones have 5-10 digits or start with U), and Tiger's own account
 list calls that account `PAPER`. There is no setting to switch it to live.
 
-## The strategy (plain rules, no AI)
+## Monthly spreads: the main strategy (plain rules, no AI)
+
+Called "monthly" because the options it sells expire 30-45 days out and a trade usually lasts 2-4 weeks. (Its loss
+limit is weekly; the code calls this strategy `Trader` and the weekly limit `weekly`.)
 
 | | Rule |
 |---|---|
@@ -20,6 +23,7 @@ list calls that account `PAPER`. There is no setting to switch it to live.
 | Filter | Only when that ETF is above its average close of the last 20 days |
 | Which | Expiry 30-45 days out (nearest to 38); the short put is the one nearest to 30 delta (about a 70% chance of expiring worthless) |
 | Size | 1 spread per symbol. The credit must be at least 20% of the width (1.00 on SPY/QQQ, 0.60 on IWM) and the most it can lose at most USD 500 per spread |
+| Prices | Judged on prices you can actually trade at (since 22 Dec 2026): the short put fill minus the long put fill must reach the minimum credit, and take profit and stop use the real cost to close (short put ask minus long put bid), not the mid price. When a quote is too wide to trust, that check uses the mid price and the log says so |
 | Take profit | When it can be bought back for half the credit or less |
 | Stop loss | When the loss reaches twice the credit (spread worth 3x the credit) |
 | Time exit | 21 days before expiry, whatever happens: no expiry-week or assignment risk |
@@ -45,7 +49,7 @@ places no more orders until you've looked. See [Resuming after a HALT](#resuming
 ## Same-day strategy (0DTE, optional)
 
 Added 22 Dec 2026, **off until you switch it on**. A second strategy in the same bot, to find out whether same-day
-option selling makes money after fees. It has its own records and limits, so its results never mix with the weekly
+option selling makes money after fees. It has its own records and limits, so its results never mix with the monthly
 strategy's.
 
 ![The same-day options strategy on one page: at 10:30 New York on an up morning, sell a put spread expiring today, take profit at half the credit, stop at twice the credit, close everything at 15:45](img/options-sameday.png)
@@ -60,7 +64,7 @@ strategy's.
 | Stop | When the spread is worth 2x the credit: the loss then equals the credit |
 | Hard close | **15:45 New York (2:15 am IST)**, whatever happens: nothing is left to expire |
 | Daily limit | No new same-day trade once today's same-day trades have lost USD 150 |
-| Checks | Every minute while a same-day trade is open (the weekly strategy keeps checking every 5 minutes) |
+| Checks | Every minute while a same-day trade is open (the monthly strategy keeps checking every 5 minutes) |
 | Records | `sameday/trades.csv` and `sameday/state-SYMBOL.properties`; Telegram lines start "Tiger same-day" |
 | Judge it on | 40-60 trades (2-3 months), net P&L after fees, not the win rate |
 
@@ -73,7 +77,7 @@ rules for them aren't confirmed, so for now the bot trades the legs one at a tim
 safe order: long put first in, short put first out. A combined order may come after a dedicated smoke test.
 
 **The two strategies share** the account, the HALT file and the paper check, but each owns its own positions:
-same-day owns options expiring within 3 days, weekly owns the rest, so neither stops the other.
+same-day owns options expiring within 3 days, monthly owns the rest, so neither stops the other.
 
 **Switch it on** (in `.env`, then restart the trader):
 ```
@@ -84,6 +88,25 @@ The "started" message then has a "Same-day:" line with the rules. Switch it off 
 **Honest expectations:** published 0DTE results are mixed. High win rates are normal (70-90%), but one stop-out can
 undo several wins and fees eat small credits; one recent SPY 0DTE backtest won 70% of days and still lost money after
 costs. This paper run is how we find out for these rules.
+
+## Scorecard: when is a strategy good enough?
+
+Every Friday at 16:10 New York (Saturday 2:40 am IST) the bot sends one pass/fail line per strategy, from its
+trades file. Paper fills are kinder than real ones, so every number takes an extra USD 3 per contract off each
+of the four orders of a spread (USD 12 per spread; `TIGER_SCORECARD_STRESS`, 0.03 per share). The worst drop is
+measured against the money you would really trade (`TIGER_SCORECARD_CAPITAL_USD`, default 10,000), not the demo
+account's USD 1M. The check (`CHECK_ONLY=true`) prints it too.
+
+| Gate | Monthly spreads | Same-day spreads |
+|---|---|---|
+| Enough trades | 30 closed spreads and 12 weeks | 60 spreads on 60 different days |
+| Expectancy (average stressed P&L per spread) | above 0 | above 0 |
+| Profit factor (stressed wins / stressed losses) | 1.35 or more | 1.30 or more |
+| Worst drop (closed trades, stressed) | 8% of capital or less | 6% of capital or less |
+
+The verdict is NOT ENOUGH DATA until the sample is complete, then HOLD IN PAPER / RETIRE if any gate fails, or
+ALL GATES PASSED. Passing switches nothing on: going live always needs the owner's decision and starts at the
+smallest size. Three or four weeks of paper prove the plumbing works, not that a strategy makes money.
 
 ## Setup (once)
 
@@ -177,7 +200,7 @@ An open spread stays in the paper account; when the bot starts again it picks it
 
 ## Settings (optional, in `.env`)
 
-`TIGER_TRADER_UNDERLYINGS` (`SPY,QQQ,IWM`; only these three are allowed until single stocks get an earnings filter), `TIGER_TRADER_MAX_OPEN` (3), `TIGER_TRADER_MAX_LOSS_USD` (500), `TIGER_TRADER_WEEKLY_LOSS_USD` (500), `TIGER_TRADER_PAUSE_ENTRIES`
+`TIGER_SCORECARD_CAPITAL_USD` (10000) and `TIGER_SCORECARD_STRESS` (0.03): the Friday scorecard. `TIGER_TRADER_UNDERLYINGS` (`SPY,QQQ,IWM`; only these three are allowed until single stocks get an earnings filter), `TIGER_TRADER_MAX_OPEN` (3), `TIGER_TRADER_MAX_LOSS_USD` (500), `TIGER_TRADER_WEEKLY_LOSS_USD` (500), `TIGER_TRADER_PAUSE_ENTRIES`
 (for example `2027-01-02..2027-01-08`: no new spreads on those New York dates, exits keep running; set it before
 time away with the computer off, then `docker compose --profile tiger-trader up -d tiger-trader`; empty for none). The strategy itself (delta, width, days,
 take profit, stop) is fixed in code (`Rules.java`) so paper results stay comparable; change it only together with

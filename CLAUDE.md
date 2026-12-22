@@ -85,11 +85,18 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    20-day avg 720.17) and SMOKE TEST OK (single-leg place/cancel works). Multi-leg VERTICAL is accepted on paper but
    was Invalid: Tiger wants SELL + positive price for a credit spread, and rejects unrealistic prices. First live
    paper session 22 Dec 2026, 8 pm IST. Build/test: cd tiger-trader && mvn test.
-   Same-day (0DTE) strategy (owner OK 2026-12-22): SameDayTrader + SameDayRules, OFF unless TIGER_SAMEDAY_ENABLED=true.
+   Same-day (0DTE) strategy (owner OK 2026-12-22): SameDayTrader + SameDayRules, OFF unless TIGER_SAMEDAY_ENABLED=true (owner switched it on 2026-12-22).
    SPY/QQQ/IWM, 10:30-11:00 NY on an up morning (price > today's open), put spread expiring today, short ~17.5 delta
    (12-25), 5 wide (IWM 2), credit >= 0.55, TP 50%, stop at 2x credit, hard close 15:45, one per symbol/day, USD 150
    daily loss. Own records (data/tiger-trader/sameday/), checks every minute; owns positions expiring within 3 days,
    weekly owns the rest (reconcile split). Legs, not combo, until combo pricing is smoke-tested. Option quotes are
    taken lazily (grab on a permission error, retry once) in trader and collector, as they overlap at 15:30-15:45.
+   2026-12-22 (from a ChatGPT strategy review, owner OK): both Tiger bots judge on real prices (fill floor = full
+   min credit; take profit/stop on short ask - long bid, mid only when quotes are too wide: CloseCost). Collector adds
+   same-day chains of SPY/QQQ/IWM at 10:30, 11:00, 13:00, 15:00 NY (data/options/DATE/intraday/). Friday 16:10 NY
+   scorecard (Scorecard: stressed USD 12/spread, vs TIGER_SCORECARD_CAPITAL_USD 10000): monthly 30 spreads/12 weeks,
+   PF 1.35, DD 8%; same-day 60 days, PF 1.30, DD 6%. The 30-45 day strategy is called "monthly spreads" in docs.
+   Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
-3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, 3-4 weeks of paper results.
+3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, and the scorecard gates passed
+   (3-4 weeks of paper prove the plumbing only, not an edge).

@@ -1,11 +1,11 @@
 flowchart TB
-    start(["<b>Every 5 minutes, for each of</b><br/>SPY, QQQ, IWM<br/>09:45 – 15:50 New York"]):::io
+    start(["<b>Monthly spreads: every 5 minutes, for each of</b><br/>SPY, QQQ, IWM<br/>09:45 – 15:50 New York"]):::io
     halt{"<b>HALT file?</b>"}:::safety
     idle["Do nothing,<br/>wait for you"]:::safety
     rec{"<b>Account matches<br/>the bot's state?</b><br/>(first check each day)"}:::safety
     open{"<b>Spread open?</b>"}:::logic
 
-    val["<b>Value the spread</b><br/>cost to buy it back, at mid"]:::logic
+    val["<b>Value the spread</b><br/>real cost to buy it back<br/>short ask − long bid"]:::logic
     ex{"<b>Exit?</b><br/>worth ≤ 50% of credit<br/>loss ≥ 2× credit<br/>21 days left"}:::logic
     hold["Hold<br/>(15:45 status line)"]:::io
     bs["<b>1. Buy back the short put</b><br/>limit, mid → ask"]:::safety
@@ -15,7 +15,7 @@ flowchart TB
     gate{"<b>New spread today?</b><br/>10:00 – 15:00 · once a day<br/>not paused · weekly loss OK<br/>fewer than 3 open<br/>ETF above 20-day average"}:::logic
     pick["<b>Pick the spread</b><br/>expiry 30 – 45 days<br/>sell ~30 delta, buy 5 lower<br/>(IWM 3 lower) · credit ≥ 20%<br/>of width · max loss ≤ USD 500"]:::logic
     bl["<b>1. Buy the long put</b><br/>limit, mid → ask"]:::safety
-    ss{"<b>2. Sell the short put</b><br/>not below the<br/>minimum credit"}:::safety
+    ss{"<b>2. Sell the short put</b><br/>credit actually received<br/>≥ minimum credit"}:::safety
     opened["<b>state + Telegram</b><br/>OPENED, credit, max loss"]:::io
     back["Sell the long put back<br/>(entry abandoned)"]:::safety
     skip["Telegram: why not today"]:::io

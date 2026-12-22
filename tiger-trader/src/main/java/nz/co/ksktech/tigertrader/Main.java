@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
@@ -31,6 +32,8 @@ import java.util.function.Consumer;
  * CHECK_ONLY=true        read-only check (paper account, positions, prices, today's spread), then exit
  * SMOKE_TEST=true        place and cancel two orders outside US market hours, then exit
  * TIGER_TRADER_*         strategy settings, see {@link Rules#fromEnv}
+ * TIGER_SCORECARD_CAPITAL_USD (default 10000), TIGER_SCORECARD_STRESS (default 0.03 per share per order):
+ *                        Friday 16:10 NY pass/fail scorecard, see {@link Scorecard}
  * </pre>
  */
 public final class Main {
@@ -56,6 +59,9 @@ public final class Main {
         if (Boolean.parseBoolean(env("CHECK_ONLY", "false"))) {
             boolean ok = true;
             for (Rules r : symbols) ok &= check(api, r, new StateStore(data, r.underlying()), data);
+            log("[check] " + scorecard(data, ZonedDateTime.now(NY).toLocalDate(),
+                    Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "10000")),
+                    Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03")), true).replace("\n", "\n[check] "));
             System.exit(ok ? 0 : 1);
         }
         if (Boolean.parseBoolean(env("SMOKE_TEST", "false"))) {
@@ -85,13 +91,25 @@ public final class Main {
         String sameDayLine = sameDay == null ? "Same-day strategy: off (TIGER_SAMEDAY_ENABLED=true to start it)"
                 : sameDay.rules().describe();
         log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + trader.describe() + ". " + sameDayLine);
-        notify.accept("Tiger PAPER trader started.\nWeekly: " + trader.describe() + "\nOpen: " + trader.openSummary()
+        notify.accept("Tiger PAPER trader started.\nMonthly spreads: " + trader.describe() + "\nOpen: " + trader.openSummary()
                 + "\n" + sameDayLine + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
         long cycleMinutes = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5"));
         Map<String, Instant> lastError = new HashMap<>();
+        double capital = Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "10000"));
+        double stress = Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03"));
+        LocalDate scorecardSentOn = null;
         while (true) {
             ZonedDateTime now = ZonedDateTime.now(NY);
             List<RuntimeException> errors = new java.util.ArrayList<>();
+            if (now.getDayOfWeek() == java.time.DayOfWeek.FRIDAY && !now.toLocalTime().isBefore(LocalTime.of(16, 10))
+                    && !now.toLocalDate().equals(scorecardSentOn)) {
+                scorecardSentOn = now.toLocalDate();
+                try {
+                    notify.accept(scorecard(data, now.toLocalDate(), capital, stress, sameDay != null));
+                } catch (RuntimeException e) {
+                    errors.add(new IllegalStateException("scorecard: " + e.getMessage(), e));
+                }
+            }
             if (now.getMinute() % cycleMinutes == 0) errors.addAll(trader.cycle(now));
             if (sameDay != null) {
                 try {
@@ -112,6 +130,19 @@ public final class Main {
             long ms = System.currentTimeMillis();
             sleep(60_000 - ms % 60_000 + 1000);
         }
+    }
+
+    /** The Friday pass/fail scorecard for each strategy, from its trades.csv. Read-only. */
+    static String scorecard(Path data, LocalDate today, double capital, double stress, boolean sameDayOn) {
+        StringBuilder sb = new StringBuilder("Tiger paper scorecard " + today + " (stressed fills, vs USD "
+                + Math.round(capital) + " real capital):\n");
+        sb.append(Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), today, capital, stress).text());
+        Path sd = data.resolve("sameday");
+        if (sameDayOn || Files.exists(sd.resolve("trades.csv"))) {
+            sb.append("\n").append(Scorecard.compute(Scorecard.Gates.sameDay(), new StateStore(sd, "SPY").trades(), today,
+                    capital, stress).text());
+        }
+        return sb.toString();
     }
 
     /** Read-only: everything the trader would look at, without placing any order. */

@@ -202,4 +202,39 @@ class CollectorTest {
             }
         }
     }
+
+    @Test
+    void sameDaySnapshotKeepsOnlyTodaysExpiryInItsOwnFile() throws IOException {
+        FakeSource s = new FakeSource();
+        Collector c = new Collector(s, new SnapshotWriter(dir, NY), new ChainSelection(0, 0.10), NY, messages::add);
+        var results = c.runSameDay(List.of("SPY"), at(DAY, 10, 30));
+        assertThat(s.requested).containsExactly(DAY);
+        assertThat(results.getFirst().outcome()).isEqualTo("saved");
+        Path f = dir.resolve(DAY.toString()).resolve("intraday").resolve("SPY-1030.csv");
+        List<String> rows = Files.readAllLines(f);
+        assertThat(rows.getFirst()).isEqualTo(SnapshotWriter.HEADER);
+        assertThat(rows).hasSize(4).allMatch(r -> r.equals(SnapshotWriter.HEADER) || r.contains(",2026-12-22,0,"));
+        assertThat(Files.exists(dir.resolve(DAY.toString()).resolve("SPY.csv"))).isFalse();   // daily file untouched
+        assertThat(messages).isEmpty();   // no Telegram noise
+    }
+
+    @Test
+    void sameDaySnapshotSkipsDaysWithoutAnExpiryOrTrades() {
+        FakeSource s = new FakeSource() {
+            @Override public List<LocalDate> expirations(String symbol) {
+                return List.of(DAY.plusDays(1));
+            }
+        };
+        Collector c = new Collector(s, new SnapshotWriter(dir, NY), new ChainSelection(0, 0.10), NY, messages::add);
+        assertThat(c.runSameDay(List.of("SPY"), at(DAY, 10, 30)).getFirst().outcome()).isEqualTo("skipped: no expiry today");
+        assertThat(s.requested).isEmpty();
+    }
+
+    @Test
+    void earliestOfSeveralTimes() {
+        var times = List.of(new Schedule(LocalTime.of(10, 30), NY), new Schedule(LocalTime.of(15, 30), NY));
+        assertThat(Schedule.earliest(times, at(DAY, 9, 0))).contains(at(DAY, 10, 30));
+        assertThat(Schedule.earliest(times, at(DAY, 11, 0))).contains(at(DAY, 15, 30));
+        assertThat(Schedule.earliest(List.of(), at(DAY, 11, 0))).isEmpty();
+    }
 }

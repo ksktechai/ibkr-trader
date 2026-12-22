@@ -65,6 +65,8 @@ services:
       TIGER_MAX_DAYS: ${TIGER_MAX_DAYS:-45}
       TIGER_STRIKE_RANGE: ${TIGER_STRIKE_RANGE:-0.10}
       TIGER_SNAPSHOT_TIME: ${TIGER_SNAPSHOT_TIME:-15:30}
+      TIGER_SAMEDAY_SYMBOLS: ${TIGER_SAMEDAY_SYMBOLS:-SPY,QQQ,IWM}
+      TIGER_SAMEDAY_TIMES: ${TIGER_SAMEDAY_TIMES-10:30,11:00,13:00,15:00}   # same-day chains during the day; empty = off
       CHECK_ONLY: ${CHECK_ONLY:-false}
       TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
@@ -92,6 +94,8 @@ services:
       # Same-day (0DTE) strategy: off until you switch it on (docs/TIGER-TRADER.md, "Same-day strategy")
       TIGER_SAMEDAY_ENABLED: ${TIGER_SAMEDAY_ENABLED:-false}
       TIGER_SAMEDAY_DAILY_LOSS_USD: ${TIGER_SAMEDAY_DAILY_LOSS_USD:-150}
+      TIGER_SCORECARD_CAPITAL_USD: ${TIGER_SCORECARD_CAPITAL_USD:-10000}   # Friday scorecard: drawdown vs this real capital
+      TIGER_SCORECARD_STRESS: ${TIGER_SCORECARD_STRESS:-0.03}             # extra cost per option share per order
       TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-500}
       TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-500}
       # No NEW spreads on these days (exits keep running), e.g. while the computer is off for travel

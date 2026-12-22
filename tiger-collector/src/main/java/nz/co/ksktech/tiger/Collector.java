@@ -58,6 +58,37 @@ public final class Collector {
         return out;
     }
 
+    /**
+     * A small intraday snapshot for same-day research: only options expiring today, strikes near the money, saved as
+     * {@code DATE/intraday/SYMBOL-HHMM.csv}. No Telegram message (it runs several times a day); failures are returned.
+     * Quote permission is not grabbed up front: the paper trader may be using it, and the source takes it back
+     * only if a call is refused.
+     */
+    public List<Result> runSameDay(List<String> symbols, Instant now) {
+        LocalDate today = now.atZone(zone).toLocalDate();
+        String hhmm = String.format("%02d%02d", now.atZone(zone).getHour(), now.atZone(zone).getMinute());
+        List<Result> out = new ArrayList<>();
+        for (String symbol : symbols) {
+            try {
+                OptionSource.Spot spot = source.spot(symbol);
+                if (spot.time() == null || !spot.time().atZone(zone).toLocalDate().equals(today)) {
+                    out.add(new Result(symbol, "skipped: no trade today (market closed?)", 0, 0));
+                    continue;
+                }
+                if (!source.expirations(symbol).contains(today)) {
+                    out.add(new Result(symbol, "skipped: no expiry today", 0, 0));
+                    continue;
+                }
+                List<OptionQuote> kept = selection.strikes(source.chain(symbol, List.of(today)), spot.price());
+                writer.writeIntraday(today, symbol, hhmm, spot.price(), spot.delayed(), now, kept);
+                out.add(new Result(symbol, "saved", 1, kept.size()));
+            } catch (RuntimeException e) {
+                out.add(new Result(symbol, "failed: " + e.getMessage(), 0, 0));
+            }
+        }
+        return out;
+    }
+
     static String message(LocalDate day, List<Result> results) {
         StringBuilder sb = new StringBuilder("Tiger options " + day + ":");
         for (Result r : results) {

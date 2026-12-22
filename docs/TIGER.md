@@ -131,6 +131,12 @@ snapshot_ny,underlying,underlying_price,price_source,expiry,days,strike,right,bi
 
 `price_source` says whether the underlying price was `realtime` or `delayed`.
 
+**Same-day snapshots (since 22 Dec 2026):** SPY, QQQ and IWM also get a small snapshot at 10:30, 11:00, 13:00 and
+15:00 New York (9:00 pm, 9:30 pm, 11:30 pm and 1:30 am IST): only the options expiring that day, strikes within 5%,
+saved as `data/options/YYYY-MM-DD/intraday/SYMBOL-1030.csv` (same columns). The daily 15:30 file can't show what a
+same-day trade would have got at 10:30 or how it moved before 15:45; these can. They send no Telegram message, and
+they don't grab the quote permission up front, so they don't knock the paper trader off it during its entry window.
+
 ## Settings (optional, in `.env`)
 
 | Setting | Default | Meaning |
@@ -139,6 +145,8 @@ snapshot_ny,underlying,underlying_price,price_source,expiry,days,strike,right,bi
 | `TIGER_MAX_DAYS` | `45` | Furthest expiry, in days |
 | `TIGER_STRIKE_RANGE` | `0.10` | Strikes within ±10% of the price |
 | `TIGER_SNAPSHOT_TIME` | `15:30` | New York time of the daily snapshot |
+| `TIGER_SAMEDAY_SYMBOLS` | `SPY,QQQ,IWM` | Underlyings for the same-day snapshots |
+| `TIGER_SAMEDAY_TIMES` | `10:30,11:00,13:00,15:00` | New York times of the same-day snapshots; set it empty to turn them off |
 
 Requests are paced (1.5 s apart, 3 expiries each) to stay inside Tiger's rate limits; each symbol takes about a
 minute, so 13 take about 13 minutes: that is why the snapshot starts at 15:30, to finish before the 16:00 close.

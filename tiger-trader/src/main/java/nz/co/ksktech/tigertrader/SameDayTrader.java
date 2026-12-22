@@ -164,8 +164,8 @@ public final class SameDayTrader {
             notify.accept(String.format("%s: no trade, max loss USD %.0f above USD %.0f.", u, maxLoss, rules.maxLossUsd()));
             return;
         }
-        log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, credit about %.2f", u, spot.price(),
-                spot.open(), desc, credit));
+        log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, credit about %.2f (%.2f at bid/ask)", u,
+                spot.price(), spot.open(), desc, credit, CloseCost.realCredit(s, l)));
 
         Broker.Put longPut = new Broker.Put(u, today, longStrike);
         Executor.Fill lf = executor.work(longPut, true, 1, l.ask());
@@ -180,7 +180,8 @@ public final class SameDayTrader {
         Position pos = new Position(u, today, s.strike(), longStrike, 1, Position.Status.LONG_ONLY, lf.price(), null,
                 null, lf.fee(), today);
         store.save(pos);
-        double floor = Prices.round(lf.price() + rules.minCredit() - 0.05);
+        // the credit actually received (short fill - long fill) must reach the minimum
+        double floor = Prices.round(lf.price() + rules.minCredit());
         if (pos.status() != Position.Status.LONG_ONLY) throw new IllegalStateException("short put without the long put");
         Executor.Fill sf = executor.work(new Broker.Put(u, today, s.strike()), false, 1, floor);
         if (sf.outcome() == Executor.Outcome.STUCK) {
@@ -222,10 +223,10 @@ public final class SameDayTrader {
                     log.accept("same-day: no market for " + pos.describe());
                     return;
                 }
-                double lMid = l.get().hasMarket() ? l.get().mid() : 0;
-                double sMid = s.get().hasMarket() ? s.get().mid() : Prices.round(s.get().ask() / 2);
-                double value = Prices.round(sMid - lMid);
-                log.accept(String.format("same-day %s: value %.2f vs credit %.2f", pos.describe(), value, pos.credit()));
+                CloseCost cost = CloseCost.of(s.get(), l.get(), rules.maxLegSpread());
+                double value = cost.value();
+                log.accept(String.format("same-day %s: cost to close %s vs credit %.2f", pos.describe(), cost.describe(),
+                        pos.credit()));
                 if (value <= pos.credit() * rules.takeProfit() + 1e-9) close(u, pos, today, "take profit");
                 else if (value >= pos.credit() * rules.stopMultiple() - 1e-9) close(u, pos, today, "stop loss");
             }

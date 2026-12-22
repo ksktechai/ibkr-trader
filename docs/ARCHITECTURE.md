@@ -96,12 +96,14 @@ virtual trades; the optional Tiger collector saves option chains of a 13-symbol 
 
 ---
 
-## 13. Tiger paper options bot (optional)
+## 13. Tiger paper options bot: monthly spreads (optional)
 
 A separate container trades put credit spreads on SPY, QQQ and IWM (one per symbol, at most three open) on Tiger Brokers' **paper** account
 ([TIGER-TRADER.md](TIGER-TRADER.md)). It refuses to start unless Tiger lists the account as `PAPER`. Every 5 minutes
 during US hours it either manages the open spread (exit at 50% profit, at a loss of 2x the credit, or 21 days before
-expiry) or, once a day, looks for a new one. Legs go one at a time in the safe order: the long put is bought first
+expiry) or, once a day, looks for a new one (options expiring in 30-45 days, so "monthly spreads"). Exits are
+judged on the real cost to close (short put ask minus long put bid), and the credit actually received must reach the
+minimum. Every Friday at 16:10 New York a scorecard says whether each strategy has passed the paper-to-live gates. Legs go one at a time in the safe order: the long put is bought first
 and sold last, so the risk is always limited to the spread's width.
 
 <img src="diagrams/13-tiger-trader.png" width="620" alt="Tiger paper bot every 5 minutes: HALT file or unexpected positions stop it; with a spread open it values it and exits by buying back the short put then selling the long put; without one, once a day between 10:00 and 15:00 and only above the 20-day average, it picks a 30-delta, 30-45 day, 5-wide spread, buys the long put, then sells the short put or sells the long put back">

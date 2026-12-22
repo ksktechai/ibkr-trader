@@ -117,7 +117,7 @@ class TraderTest {
         trader.cycle(AT_10);
         assertThat(broker.orders.getFirst()).isEqualTo("BUY 685 @2.95");
         assertThat(broker.orders).filteredOn(o -> o.startsWith("SELL 690")).isNotEmpty()
-                .allMatch(o -> Double.parseDouble(o.substring(o.indexOf('@') + 1)) >= 2.95 + 0.90 - 1e-9);
+                .allMatch(o -> Double.parseDouble(o.substring(o.indexOf('@') + 1)) >= 2.95 + 1.00 - 1e-9);
         assertThat(broker.orders.getLast()).startsWith("SELL 685");
         assertThat(store.position()).isEmpty();
         assertThat(store.trades().getLast()).contains("entry abandoned");
@@ -128,7 +128,7 @@ class TraderTest {
     void takesProfitBuyingTheShortBackFirst() {
         fills();
         trader.cycle(AT_10);
-        chain(1.60, 1.70, 1.10, 1.20);   // spread now worth 0.50 <= 50% of 1.10
+        chain(1.50, 1.55, 1.00, 1.05);   // costs 0.55 to close at bid/ask (1.55 - 1.00) <= 50% of 1.10
         trader.cycle(AT_10.plusMinutes(30));
         assertThat(broker.orders.subList(2, broker.orders.size())).first().asString().startsWith("BUY 690");
         assertThat(broker.orders.getLast()).startsWith("SELL 685");
@@ -199,7 +199,7 @@ class TraderTest {
         assertThat(store.position()).isPresent();
         Trader t = new Trader(paused, broker, store, new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000), dir,
                 notes::add, s -> { }, NY);
-        chain(1.60, 1.70, 1.10, 1.20);
+        chain(1.50, 1.55, 1.00, 1.05);
         broker.spot = FakeBroker.spotAt(700, AT_10.plusDays(1).toInstant());
         t.cycle(AT_10.plusDays(1));   // paused day: the exit still happens
         assertThat(store.trades().getLast()).contains("take profit");

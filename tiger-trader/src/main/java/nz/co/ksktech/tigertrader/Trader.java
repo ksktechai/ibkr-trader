@@ -184,8 +184,9 @@ public final class Trader {
             return;
         }
         SpreadPicker.Candidate c = r.candidate().get();
-        log.accept(String.format("entry: %s %.2f above its %d-day average %.2f; %s", rules.underlying(), spot.price(),
-                rules.smaDays(), sma, c.describe()));
+        log.accept(String.format("entry: %s %.2f above its %d-day average %.2f; %s; at bid/ask the credit would be %.2f",
+                rules.underlying(), spot.price(), rules.smaDays(), sma, c.describe(),
+                CloseCost.realCredit(c.shortPut(), c.longPut())));
 
         // 1. buy the long put first: from here on the risk is defined
         Broker.Put longPut = new Broker.Put(rules.underlying(), c.expiry(), c.longStrike());
@@ -202,8 +203,8 @@ public final class Trader {
                 rules.contracts(), Position.Status.LONG_ONLY, longFill.price(), null, null, longFill.fee(), today);
         store.save(pos);
 
-        // 2. sell the short put, never for less than the minimum credit allows
-        double floor = Prices.round(longFill.price() + Math.max(rules.minCredit() - 0.10,
+        // 2. sell the short put: the credit actually received (short fill - long fill) must reach the minimum
+        double floor = Prices.round(longFill.price() + Math.max(rules.minCredit(),
                 rules.width() - rules.maxLossUsd() / (100.0 * rules.contracts())));
         Broker.Put shortPut = new Broker.Put(rules.underlying(), c.expiry(), c.shortStrike());
         Executor.Fill shortFill = openShort(pos, shortPut, floor);
@@ -248,15 +249,17 @@ public final class Trader {
                     log.accept("no market for " + pos.describe() + " right now");
                     return;
                 }
-                double value = Prices.round(s.get().mid() - l.get().mid());
+                CloseCost cost = CloseCost.of(s.get(), l.get(), rules.maxLegSpread());
+                double value = cost.value();
                 ExitRule.Exit exit = exits.decide(pos.credit(), value, pos.expiry(), today);
                 double openPnl = Prices.round((pos.credit() - value) * 100 * pos.qty() - pos.fees());
-                log.accept(String.format("%s: value %.2f vs credit %.2f, open P&L %s, %d days left: %s",
-                        pos.describe(), value, pos.credit(), money(openPnl), ChronoUnit.DAYS.between(today, pos.expiry()), exit));
+                log.accept(String.format("%s: cost to close %s vs credit %.2f, open P&L %s, %d days left: %s",
+                        pos.describe(), cost.describe(), pos.credit(), money(openPnl),
+                        ChronoUnit.DAYS.between(today, pos.expiry()), exit));
                 if (exit == ExitRule.Exit.HOLD) {
                     if (!t.isBefore(rules.checkUntil().minusMinutes(5)) && !today.equals(statusSentOn)) {
                         statusSentOn = today;
-                        notify.accept(String.format("Tiger trader %s: %s open, value %.2f vs credit %.2f, open P&L %s, "
+                        notify.accept(String.format("Tiger trader %s: %s open, cost to close %.2f vs credit %.2f, open P&L %s, "
                                         + "%d days left.", today, pos.describe(), value, pos.credit(), money(openPnl),
                                 ChronoUnit.DAYS.between(today, pos.expiry())));
                     }

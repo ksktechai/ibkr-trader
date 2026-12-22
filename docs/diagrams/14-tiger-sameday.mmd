@@ -5,7 +5,7 @@ flowchart TB
     open{"<b>Same-day trade<br/>open?</b>"}:::logic
 
     eod{"<b>15:45?</b>"}:::safety
-    ex{"<b>Exit?</b><br/>worth ≤ half the credit<br/>worth ≥ 2× the credit"}:::logic
+    ex{"<b>Exit?</b> (real cost to close:<br/>short ask − long bid)<br/>≤ half the credit<br/>≥ 2× the credit"}:::logic
     hold["Hold"]:::io
     bs["<b>1. Buy back the short put</b>"]:::safety
     sl["<b>2. Sell the long put</b><br/>(no bid: let it expire)"]:::safety
@@ -14,7 +14,7 @@ flowchart TB
     gate{"<b>New trade?</b><br/>10:30 – 11:00 · once per ETF<br/>not paused · daily loss &lt; USD 150<br/>price above today's open"}:::logic
     pick["<b>Pick today's spread</b><br/>expires today<br/>sell ~17.5 delta, buy 5 lower<br/>(IWM 2) · credit ≥ 0.55"]:::logic
     bl["<b>1. Buy the long put</b>"]:::safety
-    ss{"<b>2. Sell the short put</b><br/>not below the<br/>minimum credit"}:::safety
+    ss{"<b>2. Sell the short put</b><br/>credit actually received<br/>≥ 0.55"}:::safety
     opened["<b>Telegram: OPENED</b><br/>credit, max loss"]:::io
     back["Sell the long put back"]:::safety
     skip["Telegram: why not today"]:::io

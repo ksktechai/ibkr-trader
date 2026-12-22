@@ -34,8 +34,23 @@ public final class SnapshotWriter {
         return dir.resolve(day.toString()).resolve(symbol + ".csv");
     }
 
+    /** Same-day snapshot during the day: {@code <dir>/DATE/intraday/SYMBOL-HHMM.csv} (same columns). */
+    public Path intradayFile(LocalDate day, String symbol, String hhmm) {
+        return dir.resolve(day.toString()).resolve("intraday").resolve(symbol + "-" + hhmm + ".csv");
+    }
+
     public void write(LocalDate day, String symbol, double spot, boolean delayedSpot, Instant at,
                       List<OptionQuote> quotes) {
+        write(file(day, symbol), day, symbol, spot, delayedSpot, at, quotes);
+    }
+
+    public void writeIntraday(LocalDate day, String symbol, String hhmm, double spot, boolean delayedSpot, Instant at,
+                              List<OptionQuote> quotes) {
+        write(intradayFile(day, symbol, hhmm), day, symbol, spot, delayedSpot, at, quotes);
+    }
+
+    private void write(Path f, LocalDate day, String symbol, double spot, boolean delayedSpot, Instant at,
+                       List<OptionQuote> quotes) {
         List<String> out = new ArrayList<>();
         out.add(HEADER);
         String time = at.atZone(zone).toLocalDateTime().withNano(0).toString();
@@ -48,10 +63,9 @@ public final class SnapshotWriter {
                         q.right(), num(q.bid()), num(q.ask()), num(q.mid()), num(q.last()), num(q.volume()),
                         num(q.openInterest()), num(q.impliedVol()), num(q.delta()), num(q.gamma()), num(q.theta()),
                         num(q.vega()), num(q.multiplier()))));
-        Path f = file(day, symbol);
         try {
             Files.createDirectories(f.getParent());
-            Path tmp = f.resolveSibling(symbol + ".csv.tmp");
+            Path tmp = f.resolveSibling(f.getFileName() + ".tmp");
             Files.write(tmp, out);
             Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {

@@ -16,7 +16,7 @@ public final class ExitRule {
 
     /**
      * @param credit     credit received when opening (per share)
-     * @param closeValue what it costs now to buy the spread back, at mid prices (per share)
+     * @param closeValue what it costs now to buy the spread back (per share; see {@link CloseCost})
      */
     public Exit decide(double credit, double closeValue, LocalDate expiry, LocalDate today) {
         if (ChronoUnit.DAYS.between(today, expiry) <= rules.exitDays()) return Exit.TIME;

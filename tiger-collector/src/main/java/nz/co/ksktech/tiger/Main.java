@@ -25,6 +25,8 @@ import java.util.function.Consumer;
  * TIGER_CONFIG_FILE: the tiger_openapi_config.properties file from Tiger's developer page (Demo account), or else
  * TIGER_ID, TIGER_LICENSE, TIGER_ACCOUNT (paper account) and TIGER_PRIVATE_KEY_FILE
  * TIGER_SYMBOLS=SPY,QQQ,...  TIGER_MAX_DAYS=45  TIGER_STRIKE_RANGE=0.10  TIGER_SNAPSHOT_TIME=15:30 (New York)
+ * TIGER_SAMEDAY_SYMBOLS=SPY,QQQ,IWM  TIGER_SAMEDAY_TIMES=10:30,11:00,13:00,15:00 (New York; options expiring
+ * today only, to DATE/intraday/; blank TIMES turns it off)
  * TIGER_DATA_DIR=/app/data/options  CHECK_ONLY=true (connection check, then exit)
  * TELEGRAM_TOKEN_FILE, TELEGRAM_CHAT_ID (optional)
  * </pre>
@@ -61,11 +63,29 @@ public final class Main {
         Collector collector = new Collector(source, new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY),
                 selection, NY, notifier);
         Schedule schedule = new Schedule(LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:30")), NY);
-        log("tiger-collector started (read-only). Symbols " + symbols + ", next snapshot " + schedule.next(Instant.now()));
-        notifier.accept("Tiger options collector started (read-only): " + String.join(", ", symbols));
+        List<String> sameDaySymbols = Arrays.stream(env("TIGER_SAMEDAY_SYMBOLS", "SPY,QQQ,IWM").split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).toList();
+        String timesEnv = System.getenv("TIGER_SAMEDAY_TIMES");
+        List<Schedule> sameDay = Arrays.stream((timesEnv == null ? "10:30,11:00,13:00,15:00" : timesEnv).split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).map(t -> new Schedule(LocalTime.parse(t), NY)).toList();
+        Collector sameDayCollector = new Collector(source,
+                new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY),
+                new ChainSelection(0, 0.05), NY, notifier);
+        log("tiger-collector started (read-only). Symbols " + symbols + ", next snapshot " + schedule.next(Instant.now())
+                + "; same-day snapshots of " + sameDaySymbols + " at " + (timesEnv == null ? "10:30,11:00,13:00,15:00" : timesEnv));
+        notifier.accept("Tiger options collector started (read-only): " + String.join(", ", symbols)
+                + (sameDay.isEmpty() ? "" : "; same-day chains of " + String.join(", ", sameDaySymbols) + " during the day"));
         while (true) {
-            Instant next = schedule.next(Instant.now());
+            Instant daily = schedule.next(Instant.now());
+            Instant intraday = Schedule.earliest(sameDay, Instant.now()).orElse(Instant.MAX);
+            Instant next = intraday.isBefore(daily) ? intraday : daily;
             Thread.sleep(Math.max(1000, Duration.between(Instant.now(), next).toMillis()));
+            if (next.equals(intraday) && next.isBefore(daily)) {
+                for (Collector.Result r : sameDayCollector.runSameDay(sameDaySymbols, Instant.now())) {
+                    log("same-day " + r.symbol() + ": " + r.outcome() + " (" + r.options() + " options)");
+                }
+                continue;
+            }
             try {
                 source.grabQuotePermission();
             } catch (RuntimeException e) {
