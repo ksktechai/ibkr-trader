@@ -6,6 +6,10 @@
 
 A small, rules-based day-trading bot for US stocks on Interactive Brokers, with two strategies (one runs at a time):
 
+**All strategies on one page** (what each trades, when, how it exits, its limits and status):
+
+![Strategies at a glance: small caps, opening range, weekly options and same-day options side by side](docs/img/strategies-at-a-glance.png)
+
 - **Opening range** (`orb`, default): a breakout of the first 5 minutes on a fixed list of large stocks
   (SOXL, NVDA, AMD and others). Backtested over 3 years: no reliable edge. [docs/STRATEGY.md](docs/STRATEGY.md)
 - **Small-cap gappers** (`smallcap`, **running on paper now**): IBKR's scanner finds stocks up 20%+, and the bot

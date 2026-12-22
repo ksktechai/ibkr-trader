@@ -134,6 +134,8 @@ text stays large when GitHub scales the image to the page width.
 
 ## Infographics
 
+- `docs/img/strategies-at-a-glance.png`: all four strategies side by side, with status (README).
+- `docs/img/opening-range-strategy.png`: the parked opening-range strategy with a worked SOXL example (STRATEGY.md).
 - `docs/img/smallcap-strategy.png`: the small-cap strategy on one page (README, SMALLCAP.md).
 - `docs/img/backtest-explained.png`: what the backtest is, its honesty checks and results so far (README, STRATEGY.md).
 - `docs/img/trading-day-ist.png`: the trading day in IST and New York time (SCHEDULE.md).

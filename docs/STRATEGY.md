@@ -1,5 +1,8 @@
 # The trading strategy, in plain English
 
+![The opening-range strategy on one page: four checks, a worked SOXL example, limits, and why it is parked](img/opening-range-strategy.png)
+
+
 This page explains what the bot looks for, when it buys, when it sells and how much it risks, with a worked
 example. The numbers come from `src/main/resources/application.yaml`; if you change a setting there, the
 behaviour changes.
