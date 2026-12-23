@@ -9,7 +9,7 @@ flowchart TB
         direction LR
         subgraph trader["<b>trader container</b> · Quarkus, Java 21"]
             direction TB
-            engine["<b>Engine + strategy</b><br/>clock, rules, sizing"]:::logic
+            engine["<b>Engine + strategy</b><br/>clock, rules, sizing,<br/>warns if a job stops"]:::logic
             ibkr["<b>IBKR adapter</b><br/>TWS API client"]:::io
             guard["<b>Risk guard</b><br/>checks every order"]:::safety
             disk[("<b>data/</b> volume<br/>journal, pause flag, candidates,<br/>scans, minute history, virtual<br/>trades, comparisons, weekly")]:::state
@@ -24,8 +24,8 @@ flowchart TB
         end
         subgraph tigerbox["<b>Tiger options</b> · optional, 2 containers"]
             direction TB
-            tc["<b>tiger-collector</b><br/>option chains, 13 symbols<br/>15:30 NY · read-only,<br/>no order code"]:::logic
-            tt["<b>tiger-trader</b><br/>put spreads on SPY, QQQ, IWM<br/>monthly (30-45 day) + same-day<br/>PAPER only"]:::logic
+            tc["<b>tiger-collector</b><br/>option chains, 13 symbols<br/>15:30 NY · read-only,<br/>no order code,<br/>warns on missing symbols"]:::logic
+            tt["<b>tiger-trader</b><br/>put spreads on SPY, QQQ, IWM<br/>monthly (30-45 day) + same-day<br/>PAPER only · watchdog"]:::logic
             tpaper["<b>Paper check</b><br/>refuses a real account"]:::safety
             tdisk[("<b>option chains,</b><br/>trades.csv, state")]:::state
             tc --- tdisk

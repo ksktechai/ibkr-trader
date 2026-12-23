@@ -6,16 +6,18 @@ config:
 ---
 flowchart TB
     you(["<b>You</b><br/>terminal on the Mac"]):::person
-    subgraph manual["<b>MANUAL</b> · 3-year backtest · one-off container, exits when done"]
+    subgraph manual["<b>MANUAL</b> · backtest or study · one-off container, exits when done"]
         direction TB
         runner["<b>Backtest runner</b><br/>downloads history,<br/>paced for IBKR limits"]:::logic
         cache[("<b>data/backtest-cache</b><br/>5-min bars, reused")]:::state
-        suite["<b>Backtest suite</b><br/>2 exit styles · each stock<br/>by year · 200 random runs<br/>up/down markets"]:::logic
+        suite["<b>Backtest suite</b><br/>2 exit styles · each stock<br/>by year · 200 random runs<br/>up/down markets<br/>Monte Carlo · vs holding SPY"]:::logic
+        study["<b>Range study</b> · STUDY=range<br/>IWM, SPY, QQQ · 4 variants<br/>fixed in advance<br/>train before 2025, test after"]:::logic
         bt["<b>Backtester</b><br/>replays every day,<br/>bar by bar, no peeking"]:::logic
         reports[("<b>data/backtest</b><br/>report + trades CSV<br/>+ Telegram summary")]:::state
         runner --- cache
         runner --> suite --> bt
         suite --> reports
+        runner --> study --> reports
     end
     subgraph shared["<b>Same rule code</b> · pure Java"]
         direction LR

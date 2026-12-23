@@ -80,6 +80,10 @@ There are two kinds, and both replay history through the **same rule code** the 
 | Orders | none, ever | none, ever |
 | Code | `BacktestRunner` → `BacktestSuite` → `Backtester` | `TradingEngine.reconcileDay` → `Reconciler`, `SmallCapReplay` |
 
+The 3-year report ends with two honesty checks: a Monte Carlo line (whole weeks of trades resampled 2,000 times) and a
+comparison with just holding SPY. The range-breakout study (`BACKTEST_STUDY=range`) uses the same runner and cache but
+its own pre-registered rules (`RangeBreakoutStudy`, `RangeStudyReport`) on IWM, SPY and QQQ
+([STRATEGY.md](STRATEGY.md#range-breakout-study-research-only-pre-registered-23-dec-2026)).
 The research run (`RESEARCH=true`, [RESEARCH.md](RESEARCH.md)) is manual too, with daily bars. Details:
 [STRATEGY.md](STRATEGY.md), [RECONCILE.md](RECONCILE.md).
 
