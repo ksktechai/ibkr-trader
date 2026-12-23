@@ -110,6 +110,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    train+test avg R > 0, 50+ test trades, Monte Carlo 5% > 0; docs/STRATEGY.md). Honesty checks: MonteCarlo (weeks
    resampled, fixed seed) + Benchmark (hold SPY) in the backtest report and the Tiger scorecard (MC 5% gate once the
    sample is complete). Alerts: Tiger Watchdog thread, IBKR JobWatch in TradingScheduler, collector shortfall WARNINGs.
+   Range study result (run 2026-12-23): 1 of 12 PASS (QQQ up-only, test +0.108R, train only +0.015R); his IWM rules no
+   edge (-0.011R/-0.006R). Up-only best everywhere only in 2025-26 (SPY +24%): likely market drift. Not built; owner to decide.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

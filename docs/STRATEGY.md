@@ -229,6 +229,14 @@ docker compose run --rm -e BACKTEST=true -e BACKTEST_STUDY=range -e BACKTEST_DAY
   -e TRADER_GATEWAY_CLIENT_ID=19 -e QUARKUS_SCHEDULER_ENABLED=false trader
 docker compose run --rm --entrypoint sh trader -c 'cat /app/data/backtest/range-study-*.txt'
 ```
+**Result (run 23 Dec 2026, Dec 2021 - Dec 2026): 1 of 12 passed, and that one is probably the bull market.**
+- His rules on IWM: no edge in either period (avg -0.011R train, -0.006R test, 57% wins, not the post's 78%).
+- The one PASS is QQQ, up only: +0.108R a trade in the test years, but +0.015R (PF 1.04) in 2022-24. Up-only was the
+  best version on all three ETFs, and only in 2025-26, while SPY rose 24%: that looks like riding the market, not a
+  signal. With 12 tries, one marginal pass is about what chance gives.
+- The chart-exit version is slightly positive on SPY and QQQ in both periods, but the cautious estimate is not above zero.
+- Not built. Next check, if any: QQQ up-only by year (2022 was a falling year) from `range-trades-*.csv`.
+
 If nothing passes, the idea is dropped: a new variant has to be written down first and tested on data it hasn't seen,
 not tuned on these years. If something passes, the next step (only with the owner) is pricing it as options from the
 saved IWM same-day chains and paper trading it with its own scorecard.
