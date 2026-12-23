@@ -235,7 +235,12 @@ docker compose run --rm --entrypoint sh trader -c 'cat /app/data/backtest/range-
   best version on all three ETFs, and only in 2025-26, while SPY rose 24%: that looks like riding the market, not a
   signal. With 12 tries, one marginal pass is about what chance gives.
 - The chart-exit version is slightly positive on SPY and QQQ in both periods, but the cautious estimate is not above zero.
-- Not built. Next check, if any: QQQ up-only by year (2022 was a falling year) from `range-trades-*.csv`.
+- By year (checked the same day), QQQ up-only: 2022 -0.036R, 2023 +0.034R, 2024 +0.053R, 2025 +0.131R, 2026 +0.087R.
+  It lost in the one falling year and made 40% of its total in 2025. SPY up-only lost in 2022 (-0.094R) and in 2024
+  too, although 2024 was a rising year. **Dropped.**
+- Found while looking, so NOT tested: SPY with the chart exit made money in all five years (+0.038, +0.105, +0.006,
+  +0.025, +0.076R; about +0.05R a trade, 20% wins). It still failed the cautious check, and there are no unseen years
+  left, so it can only be judged on future days (a forward record, no orders), never on these.
 
 If nothing passes, the idea is dropped: a new variant has to be written down first and tested on data it hasn't seen,
 not tuned on these years. If something passes, the next step (only with the owner) is pricing it as options from the
