@@ -58,11 +58,11 @@ logs() {
   scripts/check.sh status 2>&1 | sed 's/\x1b\[[0-9;]*m//g' || true
 
   section "Tiger trader: records"
-  show tiger-trader /app/data/trades.csv
-  inside tiger-trader 'for f in /app/data/state-*.properties; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done; true'
-  show tiger-trader /app/data/sameday/trades.csv
-  inside tiger-trader 'for f in /app/data/sameday/state-*.properties; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done; true'
-  inside tiger-trader 'ls /app/data/HALT* 2>/dev/null && cat /app/data/HALT* || echo "no HALT file"'
+  show tiger-trader /app/data/tiger-trader/trades.csv
+  inside tiger-trader 'for f in /app/data/tiger-trader/state-*.properties; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done; true'
+  show tiger-trader /app/data/tiger-trader/sameday/trades.csv
+  inside tiger-trader 'for f in /app/data/tiger-trader/sameday/state-*.properties; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done; true'
+  inside tiger-trader 'ls /app/data/tiger-trader/HALT* 2>/dev/null && cat /app/data/tiger-trader/HALT* || echo "no HALT file"'
 
   section "Tiger trader: log"
   logs tiger-trader

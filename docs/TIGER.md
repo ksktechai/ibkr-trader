@@ -131,6 +131,12 @@ snapshot_ny,underlying,underlying_price,price_source,expiry,days,strike,right,bi
 
 `price_source` says whether the underlying price was `realtime` or `delayed`.
 
+**Tiger's limits:** delayed stock prices are limited to 10 a minute for the whole Tiger account, shared by the
+collector and the paper trader. The collector spaces them at least 12 seconds apart and, if Tiger still says
+"rate limit", waits a minute and tries again (up to 3 times). On 22 Dec 2026, before this, 6 of the 13 symbols
+(AMD, AMZN, MSFT, INTC, SOXL, NBIS) failed at 15:30 for that reason. Once Tiger refuses a real-time stock quote
+(no stock quote subscription), both programs stop asking and use the delayed price, so the log stays quiet.
+
 **Same-day snapshots (since 22 Dec 2026):** SPY, QQQ and IWM also get a small snapshot at 10:30, 11:00, 13:00 and
 15:00 New York (9:00 pm, 9:30 pm, 11:30 pm and 1:30 am IST): only the options expiring that day, strikes within 5%,
 saved as `data/options/YYYY-MM-DD/intraday/SYMBOL-1030.csv` (same columns). The daily 15:30 file can't show what a

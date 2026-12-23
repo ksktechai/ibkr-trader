@@ -44,6 +44,8 @@ public final class TigerSource implements OptionSource {
 
     private final TigerHttpClient client;
     private final Wire wire = Wire.stdout();
+    /** Set once Tiger refuses a real-time US stock quote (no stock quote subscription): delayed prices from then on. */
+    private volatile boolean realTimeStockDenied;
     private final ZoneId zone;
     private final long paceMillis;
 
@@ -85,11 +87,37 @@ public final class TigerSource implements OptionSource {
      */
     @Override
     public Spot spot(String symbol) {
+        if (!realTimeStockDenied) {
+            try {
+                return realTimeSpot(symbol);
+            } catch (IllegalStateException e) {
+                if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("permission")) throw e;
+                realTimeStockDenied = true;
+                System.out.println("no real-time US stock quotes on this Tiger account: using delayed prices from now on"
+                        + " (option quotes are not affected)");
+            }
+        }
+        // The delayed-quote limit (10 a minute) is shared with the paper trader: wait for the next minute if hit.
+        // Spaced at least 12 s apart (at most 5 a minute), leaving the other half for the trader.
+        long wait = lastDelayedQuote + DELAYED_QUOTE_GAP_MILLIS - System.currentTimeMillis();
+        if (lastDelayedQuote > 0 && wait > 0) sleepQuietly(wait);
         try {
-            return realTimeSpot(symbol);
-        } catch (IllegalStateException e) {
-            if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("permission")) throw e;
-            return delayedSpot(symbol);
+            return RateLimit.retry("delayedQuote " + symbol, () -> delayedSpot(symbol), 3, 61_000,
+                    TigerSource::sleepQuietly, System.out::println);
+        } finally {
+            lastDelayedQuote = System.currentTimeMillis();
+        }
+    }
+
+    private static final long DELAYED_QUOTE_GAP_MILLIS = 12_000;
+    private long lastDelayedQuote;
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted", e);
         }
     }
 

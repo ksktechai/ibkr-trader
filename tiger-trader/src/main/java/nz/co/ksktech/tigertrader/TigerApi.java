@@ -63,6 +63,8 @@ public final class TigerApi implements Broker {
     private final String account;
     private final ZoneId zone;
     private final Wire wire = Wire.stdout();
+    /** Set once Tiger refuses a real-time US stock quote (no stock quote subscription): delayed prices from then on. */
+    private volatile boolean realTimeStockDenied;
 
     /** {@code configDir} holds Tiger's tiger_openapi_config.properties; the SDK reads it and may write a token. */
     public TigerApi(Path configDir, String account, ZoneId zone) {
@@ -111,7 +113,7 @@ public final class TigerApi implements Broker {
 
     @Override
     public Spot spot(String symbol) {
-        try {
+        if (!realTimeStockDenied) try {
             QuoteRealTimeQuoteResponse r = wire.call("realTimeQuote " + symbol,
                     () -> check(client.execute(QuoteRealTimeQuoteRequest.newRequest(List.of(symbol)))),
                     x -> x.getRealTimeQuoteItems() == null || x.getRealTimeQuoteItems().isEmpty() ? "no quote"
@@ -120,11 +122,15 @@ public final class TigerApi implements Broker {
             return new Spot(q.getLatestPrice(), q.getLatestTime() == null ? null : Instant.ofEpochMilli(q.getLatestTime()), false, q.getOpen());
         } catch (IllegalStateException e) {
             if (e.getMessage() == null || !e.getMessage().toLowerCase().contains("permission")) throw e;
+            realTimeStockDenied = true;
+            System.out.println("no real-time US stock quotes on this Tiger account: using delayed prices from now on"
+                    + " (option quotes are not affected)");
         }
-        QuoteDelayResponse r = wire.call("delayedQuote " + symbol,
+        QuoteDelayResponse r = RateLimit.retry("delayedQuote " + symbol, () -> wire.call("delayedQuote " + symbol,
                 () -> check(client.execute(QuoteDelayRequest.newRequest(List.of(symbol)))),
                 x -> x.getQuoteDelayItems() == null || x.getQuoteDelayItems().isEmpty() ? "no quote"
-                        : "close " + x.getQuoteDelayItems().getFirst().getClose());
+                        : "close " + x.getQuoteDelayItems().getFirst().getClose()),
+                2, 61_000, TigerApi::sleepQuietly, System.out::println);
         if (r.getQuoteDelayItems() == null || r.getQuoteDelayItems().isEmpty()) throw new IllegalStateException("no quote for " + symbol);
         QuoteDelayItem q = r.getQuoteDelayItems().getFirst();
         return new Spot(q.getClose(), q.getTime() == null ? null : Instant.ofEpochMilli(q.getTime()), true, q.getOpen());
@@ -339,5 +345,14 @@ public final class TigerApi implements Broker {
         if (r == null) throw new IllegalStateException("no response from Tiger");
         if (!r.isSuccess()) throw new IllegalStateException("Tiger " + r.getCode() + ": " + r.getMessage());
         return r;
+    }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted", e);
+        }
     }
 }

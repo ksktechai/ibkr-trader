@@ -100,6 +100,11 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Rules fingerprint (RulesVersion, owner OK 2026-12-22): every Tiger trade row ends with a `rules` version (settings
    without the travel pause + RulesVersion.REVISION); the scorecard counts only the current version. BUMP
    RulesVersion.REVISION whenever entry/exit logic changes in a way the settings don't show.
+   First paper session 2026-12-22: SPY 715/710 (credit 1.35) and QQQ 657/652 (1.47) for 29 Jan opened at 10:04 NY;
+   same-day skipped (down morning). Fixes after it: Tiger delayed quotes limited to 10/min across the account, so
+   the collector spaces them 12 s and both retry after 61 s on "rate limit" (RateLimit); real-time stock quotes are
+   asked once, then delayed only. scripts/report.sh reads the Tiger trader's /app/data/tiger-trader. Open: IBKR
+   error 322 (account summary limit) at 16:20 NY made the reconcile skip its balance line.
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
 3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, and the scorecard gates passed
