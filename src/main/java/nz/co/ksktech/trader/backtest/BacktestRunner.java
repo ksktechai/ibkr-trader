@@ -7,6 +7,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Instance;
 import nz.co.ksktech.trader.broker.BrokerGateway;
+import nz.co.ksktech.trader.broker.MarketData;
 import nz.co.ksktech.trader.config.TraderConfig;
 import nz.co.ksktech.trader.core.Candle;
 import nz.co.ksktech.trader.core.Instrument;
@@ -82,7 +83,7 @@ public class BacktestRunner {
         run(brokers.get());
     }
 
-    BacktestResult run(BrokerGateway broker) throws IOException, InterruptedException {
+    BacktestResult run(MarketData broker) throws IOException, InterruptedException {
         broker.connect();
         ZoneId zone = ZoneId.of(cfg.schedule().timeZone());
         LocalDate today = clock.instant().atZone(zone).toLocalDate();
@@ -140,7 +141,7 @@ public class BacktestRunner {
      * Daily dates from IBKR, then every missing session's 5-minute bars into the cache (chunked, paced, retried),
      * then all sessions from the cache. Shared by the backtest and the range study.
      */
-    private Map<Instrument, List<Session>> download(BrokerGateway broker, List<Instrument> instruments, int days,
+    private Map<Instrument, List<Session>> download(MarketData broker, List<Instrument> instruments, int days,
                                                     int lookback, ZoneId zone, LocalDate today, BarCache cache,
                                                     List<String> problems, String label) throws InterruptedException {
             Map<Instrument, List<LocalDate>> dates = new LinkedHashMap<>();
@@ -221,7 +222,7 @@ public class BacktestRunner {
      * One history request, paced. IBKR throttles bursts, so a failure waits and tries once more. A day that still
      * fails is left out (and not cached, so the next run tries it again).
      */
-    private List<Candle> fetchWithRetry(BrokerGateway broker, Instrument i, LocalDate d, List<String> problems)
+    private List<Candle> fetchWithRetry(MarketData broker, Instrument i, LocalDate d, List<String> problems)
             throws InterruptedException {
         for (int attempt = 1; ; attempt++) {
             Thread.sleep(attempt == 1 ? paceMillis : Math.max(paceMillis, retryWaitMillis));
@@ -266,7 +267,7 @@ public class BacktestRunner {
      * list, so gaps (already cached days) are covered too. Any failure returns an empty map, and the caller fetches
      * those days one by one with retries and reconnects.
      */
-    private Map<LocalDate, List<Candle>> fetchChunk(BrokerGateway broker, Instrument i, List<LocalDate> all,
+    private Map<LocalDate, List<Candle>> fetchChunk(MarketData broker, Instrument i, List<LocalDate> all,
                                                     List<LocalDate> chunk) throws InterruptedException {
         if (chunk.size() < 2) return Map.of();
         int span = all.indexOf(chunk.getLast()) - all.indexOf(chunk.getFirst()) + 1;
@@ -286,7 +287,7 @@ public class BacktestRunner {
      * The two honesty checks for the fixed-exit results: Monte Carlo (weeks of trades resampled) and "would just
      * holding SPY have done better?". Read-only; left out with a note if SPY's bars can't be fetched.
      */
-    private String honestyChecks(BrokerGateway broker, BacktestResult fixed, ZoneId zone, LocalDate today) {
+    private String honestyChecks(MarketData broker, BacktestResult fixed, ZoneId zone, LocalDate today) {
         if (fixed == null || fixed.trades().isEmpty()) return "";
         List<nz.co.ksktech.trader.research.MonteCarlo.Trade> mc = fixed.trades().stream()
                 .map(t -> new nz.co.ksktech.trader.research.MonteCarlo.Trade(t.date(), t.pnl().doubleValue())).toList();
@@ -326,7 +327,7 @@ public class BacktestRunner {
      * The range-breakout study: downloads 5-minute bars for the study symbols (same cache as the backtest), runs the
      * pre-registered variants, writes data/backtest/range-study-*.txt and range-trades-*.csv. Read-only.
      */
-    private void runStudy(BrokerGateway broker, ZoneId zone, LocalDate today, BarCache cache, Path data,
+    private void runStudy(MarketData broker, ZoneId zone, LocalDate today, BarCache cache, Path data,
                           List<String> problems) throws IOException, InterruptedException {
         List<Instrument> instruments = java.util.Arrays.stream(studySymbols.split(",")).map(String::trim)
                 .filter(x -> !x.isEmpty()).map(BacktestRunner::etf).toList();
@@ -389,7 +390,7 @@ public class BacktestRunner {
     long retryWaitMillis = 30_000;
 
     /** QQQ above/below its 20-day average for every backtested day (MarketTrend), from one daily-bar request. */
-    private Map<LocalDate, String> qqqTrend(BrokerGateway broker, Map<Instrument, List<Session>> sessions, ZoneId zone,
+    private Map<LocalDate, String> qqqTrend(MarketData broker, Map<Instrument, List<Session>> sessions, ZoneId zone,
                                             List<String> problems) {
         try {
             java.util.TreeSet<LocalDate> days = new java.util.TreeSet<>();

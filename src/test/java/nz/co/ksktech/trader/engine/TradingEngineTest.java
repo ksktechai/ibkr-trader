@@ -362,4 +362,14 @@ class TradingEngineTest {
         assertThat(broker.orders()).isEmpty();
         assertThat(after.forwardRecordLine()).contains("1 trade(s)");
     }
+
+    /** Characterisation (2026-12-23, before the BrokerGateway split): the exact ORB bracket and expiry. */
+    @Test
+    void characterisationOrbBracketIsUnchanged() {
+        engineAt(at(DAY, 9, 20)).prepareDay();
+        engineAt(at(DAY, 9, 50)).tick();
+        assertThat(broker.orders()).hasSize(1);
+        assertThat(broker.orders().getFirst().toString() + " expires " + broker.expiries().getFirst()).isEqualTo(
+                "BracketOrder[instrument=Instrument[symbol=SOXL, exchange=SMART, primaryExchange=ARCA, currency=USD], quantity=15, entryLimit=31.24, stop=30.40, target=32.92] expires 2026-12-16T16:30:00Z");
+    }
 }

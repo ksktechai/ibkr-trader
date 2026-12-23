@@ -114,6 +114,16 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    edge (-0.011R/-0.006R). Up-only best everywhere only in 2025-26 (SPY +24%): likely market drift. By year QQQ up-only lost in 2022 (-0.036R), most profit 2025: dropped. Post-hoc only: SPY chart exit positive all 5 years (~+0.05R), failed the cautious check, needs future data.
    SPY forward record (owner OK 2026-12-23): ForwardRecord, 16:25 NY + 08:05 catch-up, data/forward/spy-chart-exit.csv,
    no orders; judged once at 125 trades: avg R and MC 5% > 0 at 0.03/share stressed cost, else drop. Weekly summary line.
+   2026-12-23 enhancement programme (external review): Phase 1 docs (ARCHITECTURE-GAP-ANALYSIS, STRATEGY-RESEARCH,
+   MARCH-2027-ROADMAP, LIVE-READINESS-CHECKLIST, STRATEGY-COMPARISON, STRATEGY-EXTENSIBILITY). Owner decisions on live capital
+   and Tiger in the go-live: see the roadmap. Research A (sector momentum) and B (ETF mean reversion) pre-registered in
+   e0aa23d on unexamined 2001-2021 BEFORE any code; judge only on those pass marks. Change C (split BrokerGateway into
+   market data vs orders) on branch safety/split-gateway, merge only with owner OK after a clean session.
+   A/B RESULT (run 2026-12-23): A FAIL (A1 +6.4%/yr vs SPY +7.8%, 3/7 blocks, MC -3.8%; A2 trend filter info only),
+   B FAIL (SPY avg +0.16%/trade but MC cautious -0.11%, return/DD half of buy-hold). No shadow slot; registry not needed.
+   C MERGED to main 2026-12-23 (owner OK): broker/MarketData (11 read-only methods) + broker/OrderGateway (12), BrokerGateway extends
+   both (adapters unchanged; IBKR adapter compiled against TwsApi.jar 10.50). ResearchRunner, BacktestRunner and the
+   forward record take MarketData only (GatewaySplitTest); exact ORB/small-cap brackets pinned by characterisation tests.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

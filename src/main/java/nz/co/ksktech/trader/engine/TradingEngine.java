@@ -1407,6 +1407,10 @@ public class TradingEngine {
      */
     public synchronized boolean recordForward() {
         if (!ensureConnected()) return false;
+        return recordForward(broker);   // the record itself only ever sees the read-only half
+    }
+
+    private boolean recordForward(nz.co.ksktech.trader.broker.MarketData broker) {
         var now = clock.instant().atZone(zone);
         LocalDate last = now.toLocalTime().isBefore(java.time.LocalTime.of(16, 5)) ? now.toLocalDate().minusDays(1)
                 : now.toLocalDate();

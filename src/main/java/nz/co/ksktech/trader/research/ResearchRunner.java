@@ -8,6 +8,7 @@ import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import nz.co.ksktech.trader.broker.BrokerGateway;
+import nz.co.ksktech.trader.broker.MarketData;
 import nz.co.ksktech.trader.config.TraderConfig;
 import nz.co.ksktech.trader.core.Candle;
 import nz.co.ksktech.trader.core.Instrument;
@@ -33,10 +34,19 @@ import java.util.Set;
 /**
  * RESEARCH=true: download dividend-adjusted daily bars for the research universe (cached for a day in
  * data/research-cache), run {@link DailyResearch}, write data/research/report-*.txt, send a summary, exit.
- * Read-only: never places an order. Run it with its own client id next to the live bot.
+ * Read-only: it only ever sees {@link MarketData}, so it cannot place an order. Run it with its own client id next
+ * to the live bot.
  */
 @ApplicationScoped
 public class ResearchRunner {
+
+    /** "daily" (the original research) or "etf" (pre-registered research A + B, docs/STRATEGY-RESEARCH.md). */
+    @Inject
+    @ConfigProperty(name = "research.study", defaultValue = "daily")
+    String study = "daily";
+
+    /** Years of daily bars for the ETF study: from December 1998, so 2001 has 12 months of history before it. */
+    static final int ETF_YEARS = 29;
 
     private final Config c;
     private final TraderConfig cfg;
@@ -87,7 +97,8 @@ public class ResearchRunner {
         new Thread(() -> {
             int exit = 0;
             try {
-                run(brokers.get());
+                if ("etf".equalsIgnoreCase(study.trim())) runEtf(brokers.get());
+                else run(brokers.get());
             } catch (Exception e) {
                 System.out.println("[research] FAILED: " + e.getMessage());
                 notifier.send("Research failed: " + e.getMessage());
@@ -97,7 +108,7 @@ public class ResearchRunner {
         }, "research").start();
     }
 
-    DailyResearch.Outcome run(BrokerGateway broker) throws IOException {
+    DailyResearch.Outcome run(MarketData broker) throws IOException {
         broker.connect();
         ZoneId zone = ZoneId.of(cfg.schedule().timeZone());
         Path dataDir = Path.of(cfg.dataDir());
@@ -157,6 +168,63 @@ public class ResearchRunner {
                                 : String.join(", ", o.chosen().stream().map(r -> r.symbol() + " " + r.kind()).toList()),
                         o.accountLocked().line(), o.accountTrain().line(), "data/research/" + reportFile.getFileName()));
         return o;
+    }
+
+    /**
+     * RESEARCH=true RESEARCH_STUDY=etf: research A (sector momentum) and B (ETF mean reversion), as pre-registered.
+     * Downloads about 29 years of adjusted daily bars into data/research-cache-long (cached a day, separate from the
+     * original research's cache), writes data/research/etf-study-*.txt. Read-only: never places an order.
+     */
+    String runEtf(MarketData broker) throws IOException {
+        broker.connect();
+        ZoneId zone = ZoneId.of(cfg.schedule().timeZone());
+        Path dataDir = Path.of(cfg.dataDir());
+        Path cacheDir = dataDir.resolve("research-cache-long");
+        Files.createDirectories(cacheDir);
+        Map<String, String> universe = new LinkedHashMap<>();
+        for (String s : EtfStudy.SECTORS) universe.put(s, "ARCA");
+        universe.put("SPY", "ARCA");
+        universe.put("QQQ", "NASDAQ");
+        universe.put("IWM", "ARCA");
+        universe.put("DIA", "ARCA");
+        notifier.send("ETF research A + B started: %d ETFs, judged on 2001-2021 (pre-registered, docs/STRATEGY-RESEARCH.md)."
+                .formatted(universe.size()));
+        Map<String, DailySeries> data = new LinkedHashMap<>();
+        List<String> problems = new ArrayList<>();
+        for (Map.Entry<String, String> e : universe.entrySet()) {
+            Path file = cacheDir.resolve(e.getKey() + ".csv");
+            try {
+                if (!Files.exists(file) || Files.getLastModifiedTime(file).toInstant()
+                        .isBefore(clock.instant().minus(Duration.ofHours(20)))) {
+                    List<Candle> bars = broker.dailyBarsAdjusted(new Instrument(e.getKey(), "SMART", e.getValue(), "USD"),
+                            ETF_YEARS);
+                    if (bars.size() < 300) throw new IllegalStateException("only " + bars.size() + " daily bars returned");
+                    write(file, bars, zone);
+                    out("downloaded %s: %d days".formatted(e.getKey(), bars.size()));
+                }
+                DailySeries s = read(e.getKey(), file);
+                if (s.dates().get(0).isAfter(LocalDate.of(2000, 1, 31))) {
+                    problems.add("%s starts %s: too late for the 2001 judgement (needs a year of history)"
+                            .formatted(e.getKey(), s.dates().get(0)));
+                }
+                data.put(e.getKey(), s);
+            } catch (RuntimeException ex) {
+                problems.add(e.getKey() + ": " + ex.getMessage());
+                out("SKIPPED " + e.getKey() + ": " + ex.getMessage());
+            }
+        }
+        LocalDate last = data.values().stream().map(s -> s.dates().get(s.size() - 1)).min(LocalDate::compareTo)
+                .orElse(EtfStudy.JUDGE_TO);
+        String report = EtfStudy.report(data, last, problems);
+        String stamp = clock.instant().atZone(zone).format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"));
+        Path outDir = dataDir.resolve("research");
+        Files.createDirectories(outDir);
+        Path reportFile = outDir.resolve("etf-study-" + stamp + ".txt");
+        Files.writeString(reportFile, report, StandardCharsets.UTF_8);
+        report.lines().forEach(ResearchRunner::out);
+        String verdicts = report.lines().filter(l -> l.startsWith("Verdicts:")).findFirst().orElse("Verdicts: see report");
+        notifier.send("ETF research A + B finished. " + verdicts + "\nReport: data/research/" + reportFile.getFileName());
+        return report;
     }
 
     /** "SPY:ARCA,QQQ:NASDAQ" to an ordered symbol -> primary exchange map. */

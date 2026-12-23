@@ -1,0 +1,53 @@
+# Live readiness checklist (all live trading stays disabled until every line is green and the owner decides)
+
+Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failure scenario has an explicit test or drill.
+
+## Capital and scope (owner decisions)
+
+| Item | Status | Notes |
+|---|---|---|
+| Live capital | ✅ decided | a small amount per broker (owner's choice) |
+| Tiger in the go-live | ✅ decided | Yes. Needs live sizing (1-wide, 1-2 open, weekly ~USD 100) on paper first |
+| Strategy passed its pre-registered pass mark | ❌ | None yet |
+| IBKR cash account, separate bot user, order-size precautions at IBKR | ❌ | From the earlier review |
+
+## Execution safety
+
+| Item | Status | Where / test |
+|---|---|---|
+| Kill switch | ✅ | `safety/KillSwitch`, Telegram /pause; tested |
+| Bracket-only orders, flatten before close, instrument pinning | ✅ | `RiskGuard`, engine; tested |
+| Weekly loss limit | 🟡 | `RiskGuard` per strategy; not persisted across restarts as its own record (computed from journal) |
+| Persistent risk limits across restarts | 🟡 | Journal-derived; durable journal (P1-02) open |
+| Delayed / stale market data rejected | ✅ | Small caps refuse delayed bars (docs/MARKETDATA.md); ORB: to verify the same check applies |
+| Duplicate order prevention | 🟡 | One order per stock per day, bot tags; no idempotency key across restarts |
+| Startup reconciliation | 🟡 | Open orders re-adopted (tag `taihoro`); fills not persisted (P0-02) |
+| Order lifecycle recovery | 🟡 | Entry expiry, cancel-stale backup; recovery after a crash mid-order untested |
+| Partial fill protection | ❌ | P1-01 |
+| Unexpected overnight positions | ✅ | 09:20 tidy-up, close-out of bot shares (7 days); Tiger HALTs on unexpected positions |
+| `/resume` cannot clear a risk halt on live | ❌ | P1-04 |
+| Shadow code structurally unable to order | ✅ | Change C, merged 2026-12-23: `MarketData` vs `OrderGateway`; research, backtests and the SPY forward record take `MarketData` only (guard test `GatewaySplitTest`) |
+| No LLM in the order path | ✅ | Deterministic code only |
+| Paper/live account guard | ✅ | `AccountCheck` (IBKR), `PaperCheck` (Tiger, hard gate) |
+
+## Operations (Mac mini)
+
+| Item | Status | Notes |
+|---|---|---|
+| Broker reconnection | ✅ | Reconnect + heartbeat alerts; tested on the simulated broker |
+| IB Gateway authentication / weekly re-login | ❌ | Plan needed (IBKR resets daily, asks for 2FA periodically) |
+| Mac mini restart recovery | ❌ | Drill: reboot, check Docker Desktop starts at login, containers restart, bots reconcile |
+| Network / power interruption | 🟡 | Energy setting "start up after power failure" (owner); network drop = reconnect path |
+| Independent heartbeat (outside the Mac) | ❌ | E.g. a dead-man's-switch ping service; alerts if the Mac goes quiet |
+| Emergency alerts | ✅ | Telegram + JobWatch / Watchdog "expected work missing" |
+| Daily broker reconciliation | 🟡 | IBKR paper vs backtest daily (16:20 NY); broker-statement reconciliation not yet |
+| Backup and recovery of data volumes | ❌ | Nightly copy of `/app/data` (read-only export script exists: `reports/export-for-review.sh`) |
+| Disk-full protection | ✅ | Log caps, `scripts/free-disk.sh` |
+
+## Evidence
+
+| Item | Status |
+|---|---|
+| Scorecard gates passed at live size (Tiger) | ❌ (collecting) |
+| Small-cap paper verdict | ❌ (blocked by delayed data until real-time is active) |
+| Paper fills and fees match the backtest | ❌ (no fills yet) |

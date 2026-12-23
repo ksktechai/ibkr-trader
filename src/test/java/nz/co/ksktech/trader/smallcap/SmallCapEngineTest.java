@@ -245,4 +245,14 @@ class SmallCapEngineTest {
         assertThat(engine("orb", at(DAY, 16, 15)).moversReview()).isEmpty();
         assertThat(broker.scans()).isZero();
     }
+
+    /** Characterisation (2026-12-23, before the BrokerGateway split): the exact small-cap bracket and expiry. */
+    @Test
+    void characterisationSmallCapBracketIsUnchanged() {
+        Instant now = at(DAY, 9, 32).plusSeconds(15);
+        engine("smallcap", now).smallCapTick();
+        assertThat(broker.orders()).hasSize(1);
+        assertThat(broker.orders().getFirst().toString() + " expires " + broker.expiries().getFirst()).isEqualTo(
+                "BracketOrder[instrument=Instrument[symbol=GAPR, exchange=SMART, primaryExchange=NASDAQ, currency=USD], quantity=38, entryLimit=6.64, stop=6.30, target=7.32] expires 2026-12-16T14:37:15Z");
+    }
 }

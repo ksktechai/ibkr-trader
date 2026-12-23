@@ -148,6 +148,7 @@ backtest:
 # (cached), writes data/research/report-*.txt, exits. Places no orders.
 research:
   run: ${RESEARCH:false}
+  study: ${RESEARCH_STUDY:daily}  # "etf": pre-registered research A (sector momentum) + B (ETF mean reversion), docs/STRATEGY-RESEARCH.md
   years: 6                    # history to download (the 200-day average needs a year before training starts)
   train-from: 2022-01-01      # every choice is made on these years...
   train-to: 2024-12-31
