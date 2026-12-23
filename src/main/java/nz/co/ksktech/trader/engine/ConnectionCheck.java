@@ -50,6 +50,13 @@ public class ConnectionCheck {
                     : "NO TRADES: " + acct.problem()));
             out("account (USD): " + b.account());
             out("positions: " + b.positions());
+            ZoneId ny = ZoneId.of(cfg.schedule().timeZone());
+            try {
+                List<Candle> spy = b.intradayBarsExtended(SPY, clock.instant().atZone(ny).toLocalDate());
+                out("market data: " + freshness(spy, clock.instant(), ny));
+            } catch (RuntimeException e) {
+                out("market data: could not test (" + e.getMessage() + ")");
+            }
             LocalDate lastSession = clock.instant().atZone(ZoneId.of(cfg.schedule().timeZone())).toLocalDate();
             for (Instrument i : cfg.instruments().stream().map(Instrument::from).toList()) {
                 List<Candle> daily = b.dailyBars(i, 3);
@@ -67,6 +74,31 @@ public class ConnectionCheck {
             exit = 1;
         }
         Quarkus.asyncExit(exit);
+    }
+
+    static final Instrument SPY = new Instrument("SPY", "SMART", "ARCA", "USD");
+
+    /**
+     * Pure: is IBKR sending real-time or delayed bars? Compares the newest completed 1-minute SPY bar (premarket
+     * included) with the clock, using the same limit as the bot's own refusal to trade on delayed data
+     * ({@link nz.co.ksktech.trader.strategy.SmallCapMomentum#MAX_DELAY_MINUTES}). Works from 04:00 New York.
+     */
+    static String freshness(List<Candle> bars, java.time.Instant now, ZoneId zone) {
+        List<Candle> done = bars.stream().filter(c -> !c.start().plusSeconds(60).isAfter(now)).toList();
+        if (done.isEmpty()) {
+            return "no SPY bars yet today (market closed: run this between 04:00 and 20:00 New York on a trading day)";
+        }
+        long late = nz.co.ksktech.trader.strategy.SmallCapMomentum.delayMinutes(done, now);
+        String end = done.getLast().start().plusSeconds(60).atZone(zone).toLocalTime().toString();
+        if (late > 60) {
+            return "no recent SPY bars (newest ends %s New York, %d min ago): market closed or quiet, try again in trading hours"
+                    .formatted(end, late);
+        }
+        return late <= nz.co.ksktech.trader.strategy.SmallCapMomentum.MAX_DELAY_MINUTES
+                ? "REAL-TIME (newest 1-min SPY bar ends %s New York, %d min ago)".formatted(end, late)
+                : ("DELAYED (newest 1-min SPY bar ends %s New York, %d min ago): the paper account isn't getting the "
+                + "real-time subscription yet, or the live account is logged in elsewhere (docs/MARKETDATA.md)")
+                .formatted(end, late);
     }
 
     private static void out(String s) {

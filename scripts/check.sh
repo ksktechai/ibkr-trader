@@ -93,18 +93,15 @@ check_collector() {
 }
 
 check_data() {
-  bold "IBKR market data (meaningful after 09:31 New York, 8:01 pm IST)"
-  local lines
-  lines="$(docker compose logs --since 30m trader 2>&1 | grep -iE 'delayed|real-time|realtime' || true)"
-  if [ -z "$lines" ]; then
-    ok "no 'delayed' warnings in the last 30 minutes (before the open this says nothing)"
-  elif grep -qi 'delayed' <<<"$lines"; then
-    printf '%s\n' "$lines" | tail -5
-    warn "still DELAYED: the data sharing with the paper account isn't active yet, or the live account is logged in elsewhere"
-  else
-    printf '%s\n' "$lines" | tail -5
-    ok "real-time"
+  bold "IBKR market data: real-time or delayed? (works from 04:00 New York = 2:30 pm IST, premarket included)"
+  local out
+  out="$(docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID=23 trader 2>&1 | grep '\[check\] market data:' || true)"
+  if [ -z "$out" ]; then
+    warn "no answer from the read-only check (is ib-gateway running? try: scripts/check.sh ibkr)"
+    return 1
   fi
+  printf '%s\n' "$out"
+  if grep -q 'REAL-TIME' <<<"$out"; then ok "real-time"; elif grep -q 'DELAYED' <<<"$out"; then warn "still DELAYED"; return 1; else warn "can't tell now (market closed?)"; fi
 }
 
 check_logs() {

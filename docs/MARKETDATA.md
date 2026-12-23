@@ -26,6 +26,17 @@ the paper session may fall back to delayed data.
 
 ## Check it worked
 
+**Quick answer (since 2026-12-23):** `scripts/check.sh data`. It runs the read-only connection check, which asks IBKR
+for SPY's newest 1-minute bar (premarket included) and compares it with the clock, using the same 3-minute limit as
+the bot's own refusal to trade. It works from 04:00 New York (2:30 pm IST), so you can check before the open:
+
+```
+[check] market data: REAL-TIME (newest 1-min SPY bar ends 08:44 New York, 1 min ago)
+[check] market data: DELAYED (newest 1-min SPY bar ends 08:29 New York, 16 min ago): ...
+```
+
+The same line is in every `CHECK_ONLY=true` run. Manual way, from the trading bot's own log:
+
 ```bash
 docker compose logs --no-log-prefix trader | grep -A1 "incl. premarket" | grep "<<<" | tail -2
 ```
