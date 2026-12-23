@@ -97,6 +97,13 @@ class ForwardRecordTest {
     }
 
     @Test
+    void daysTheStudyAlreadySawAreNeverRecorded(@TempDir Path dir) {
+        var rec = new ForwardRecord(dir.resolve("f.csv"), NY);
+        assertThat(rec.record(winner(LocalDate.of(2026, 12, 21)))).isEmpty();
+        assertThat(rec.record(winner(ForwardRecord.FIRST_DAY))).isPresent();
+    }
+
+    @Test
     void rowsOfAnOlderVersionDoNotCount(@TempDir Path dir) throws Exception {
         Path f = dir.resolve("f.csv");
         Files.writeString(f, ForwardRecord.HEADER + "\n2026-12-01,old-v0,long,1,1,1,stop,-1.000,-1.000\n");

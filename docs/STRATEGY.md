@@ -247,7 +247,8 @@ docker compose run --rm --entrypoint sh trader -c 'cat /app/data/backtest/range-
 The SPY chart-exit version can only be judged on days nobody has seen yet, so the bot records it going forward.
 At 16:25 New York (and 08:05 the next morning, to fill in any missed day), the trader reads SPY's 5-minute bars
 for each finished day and runs them through the **unchanged** study rules (`ForwardRecord`, version
-`spy-chart-exit-v1`): one row per day in `data/forward/spy-chart-exit.csv`, also on days without a trade. It never
+`spy-chart-exit-v1`): one row per day in `data/forward/spy-chart-exit.csv`, also on days without a trade. It starts on 22 Dec 2026, the
+first day after the study's data, so no day the study saw is ever counted. It never
 places an order. The Friday weekly summary shows where it stands.
 
 **Pass mark, fixed before the first day:** judged once, at **125 trades** (about six months). PASS needs the average

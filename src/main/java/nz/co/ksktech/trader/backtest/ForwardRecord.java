@@ -29,6 +29,8 @@ public final class ForwardRecord {
     public static final double COST = 0.01;          // the study's cost per share, each way
     public static final double STRESSED_COST = 0.03; // what the verdict uses: three times the study's cost
     public static final int JUDGE_AFTER = 125;       // trades, about six months
+    /** The study's data ended on 2026-12-21: only days after that are unseen and may be recorded. */
+    public static final LocalDate FIRST_DAY = LocalDate.of(2026, 12, 22);
 
     static final String HEADER = "date,version,direction,entry,stop,exit,reason,r,r_stressed";
 
@@ -65,7 +67,7 @@ public final class ForwardRecord {
 
     /** Runs the rules on one finished session; returns the row, written unless the day is already there. */
     public synchronized Optional<Row> record(Session s) {
-        if (s.bars().isEmpty()) return Optional.empty();
+        if (s.bars().isEmpty() || s.date().isBefore(FIRST_DAY)) return Optional.empty();
         if (has(s.date())) return Optional.empty();
         Row row = compute(s, zone);
         append(row);
