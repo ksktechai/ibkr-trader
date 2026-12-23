@@ -46,7 +46,8 @@ class JobWatchTest {
     @Test
     void jobsFollowTheStrategyKind() {
         assertThat(TradingScheduler.jobs("orb")).extracting(JobWatch.Job::name)
-                .containsExactly("IBKR opening-range check", "IBKR link check", "IBKR history capture");
+                .containsExactly("IBKR opening-range check", "IBKR link check", "IBKR history capture",
+                        "IBKR SPY forward record");
         assertThat(TradingScheduler.jobs("smallcap")).extracting(JobWatch.Job::name).first()
                 .isEqualTo("IBKR small-cap scan");
     }

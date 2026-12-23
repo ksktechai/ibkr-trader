@@ -369,7 +369,7 @@ public class BacktestRunner {
     }
 
     /** A US ETF by symbol, with its primary listing (ARCA unless known otherwise). */
-    static Instrument etf(String symbol) {
+    public static Instrument etf(String symbol) {
         String primary = switch (symbol) {
             case "QQQ", "TQQQ", "SQQQ" -> "NASDAQ";
             default -> "ARCA";

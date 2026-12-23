@@ -112,6 +112,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    sample is complete). Alerts: Tiger Watchdog thread, IBKR JobWatch in TradingScheduler, collector shortfall WARNINGs.
    Range study result (run 2026-12-23): 1 of 12 PASS (QQQ up-only, test +0.108R, train only +0.015R); his IWM rules no
    edge (-0.011R/-0.006R). Up-only best everywhere only in 2025-26 (SPY +24%): likely market drift. By year QQQ up-only lost in 2022 (-0.036R), most profit 2025: dropped. Post-hoc only: SPY chart exit positive all 5 years (~+0.05R), failed the cautious check, needs future data.
+   SPY forward record (owner OK 2026-12-23): ForwardRecord, 16:25 NY + 08:05 catch-up, data/forward/spy-chart-exit.csv,
+   no orders; judged once at 125 trades: avg R and MC 5% > 0 at 0.03/share stressed cost, else drop. Weekly summary line.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

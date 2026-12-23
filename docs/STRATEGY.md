@@ -242,6 +242,20 @@ docker compose run --rm --entrypoint sh trader -c 'cat /app/data/backtest/range-
   +0.025, +0.076R; about +0.05R a trade, 20% wins). It still failed the cautious check, and there are no unseen years
   left, so it can only be judged on future days (a forward record, no orders), never on these.
 
+### SPY forward record (no orders, from 23 Dec 2026)
+
+The SPY chart-exit version can only be judged on days nobody has seen yet, so the bot records it going forward.
+At 16:25 New York (and 08:05 the next morning, to fill in any missed day), the trader reads SPY's 5-minute bars
+for each finished day and runs them through the **unchanged** study rules (`ForwardRecord`, version
+`spy-chart-exit-v1`): one row per day in `data/forward/spy-chart-exit.csv`, also on days without a trade. It never
+places an order. The Friday weekly summary shows where it stands.
+
+**Pass mark, fixed before the first day:** judged once, at **125 trades** (about six months). PASS needs the average
+R AND the Monte Carlo cautious (5%) average both above zero, measured with a **stressed cost of 0.03 USD a share each
+way** (three times the study's cost, for worse fills on stops). Otherwise the idea is dropped. A rule change means a
+new version and starting from zero. A PASS earns only the next step, with the owner: paper orders, which need
+engine and RiskGuard changes (a second strategy and an exit the bracket can't express).
+
 If nothing passes, the idea is dropped: a new variant has to be written down first and tested on data it hasn't seen,
 not tuned on these years. If something passes, the next step (only with the owner) is pricing it as options from the
 saved IWM same-day chains and paper trading it with its own scorecard.

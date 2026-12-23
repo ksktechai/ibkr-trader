@@ -99,6 +99,8 @@ schedule:
     reconcile: "0 20 16 ? * MON-FRI"     # paper vs backtest for the day (docs/RECONCILE.md)
     history: "0 30 16 ? * MON-FRI"       # save 1-min bars of every stock the scanner showed (docs/HISTORY.md)
     history-catch-up: "0 0 8 ? * MON-FRI"  # retry any bars still missing from the last 7 days
+    forward: "0 25 16 ? * MON-FRI"       # SPY forward record: study rules on today's bars, no orders (docs/STRATEGY.md)
+    forward-catch-up: "0 5 8 ? * MON-FRI"   # fills in any day missed in the last week
     weekly: "0 40 16 ? * FRI"            # the week in one Telegram message, saved to data/weekly/
   telegram-poll: 15s
 

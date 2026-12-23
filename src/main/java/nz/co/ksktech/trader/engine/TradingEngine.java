@@ -66,6 +66,7 @@ public class TradingEngine {
     private final nz.co.ksktech.trader.history.ScanLog scanLog;
     private final nz.co.ksktech.trader.history.BarHistory barHistory;
     private final nz.co.ksktech.trader.history.VirtualLog virtualLog;
+    private final nz.co.ksktech.trader.backtest.ForwardRecord forwardRecord;
     /** Pause between history downloads, to stay well inside IBKR's pacing limits. Tests set it to 0. */
     private long historyPaceMillis = 2000;
     /** How many days back the history capture looks for stocks whose bars are still missing. */
@@ -132,6 +133,8 @@ public class TradingEngine {
         this.scanLog = new nz.co.ksktech.trader.history.ScanLog(data.resolve("scans"), zone);
         this.barHistory = new nz.co.ksktech.trader.history.BarHistory(data.resolve("history"), zone);
         this.virtualLog = new nz.co.ksktech.trader.history.VirtualLog(data.resolve("virtual"), zone);
+        this.forwardRecord = new nz.co.ksktech.trader.backtest.ForwardRecord(
+                data.resolve("forward").resolve("spy-chart-exit.csv"), zone);
         this.journal = new TradeJournal(data.resolve("journal.jsonl"), zone);
         this.killSwitch = new KillSwitch(data.resolve("PAUSED"));
         broker.setOrderListener(u -> this.events.execute(() -> onOrderUpdate(u)));
@@ -1070,9 +1073,10 @@ public class TradingEngine {
                     virtualLog.stats(mon, mon.plusDays(4)), cfg.risk().weeklyLossLimitUsd(), zone);
             Path dir = data.resolve("weekly");
             java.nio.file.Files.createDirectories(dir);
-            java.nio.file.Files.writeString(dir.resolve(mon + ".txt"), report.text() + "\n");
-            notifier.send(report.text());
-            return report.text();
+            String text = report.text() + "\n" + forwardRecord.stats().line();
+            java.nio.file.Files.writeString(dir.resolve(mon + ".txt"), text + "\n");
+            notifier.send(text);
+            return text;
         } catch (java.io.IOException | RuntimeException e) {
             notifier.send("Weekly summary failed: " + e.getMessage());
             return "";
@@ -1393,6 +1397,38 @@ public class TradingEngine {
         if (notifiedErrorsToday.add(msg)) {
             notifier.send("ERROR " + msg);
         }
+    }
+
+    /**
+     * Forward record (docs/STRATEGY.md): runs finished SPY sessions of the last 7 days through the unchanged
+     * range-study chart-exit rules and writes one row per day to data/forward/. Reads bars only; places no orders.
+     * Days already recorded are skipped, so a missed evening is filled in by the next run. Returns false if the
+     * broker was unreachable or a day failed.
+     */
+    public synchronized boolean recordForward() {
+        if (!ensureConnected()) return false;
+        var now = clock.instant().atZone(zone);
+        LocalDate last = now.toLocalTime().isBefore(java.time.LocalTime.of(16, 5)) ? now.toLocalDate().minusDays(1)
+                : now.toLocalDate();
+        Instrument spy = nz.co.ksktech.trader.backtest.BacktestRunner.etf(nz.co.ksktech.trader.backtest.ForwardRecord.SYMBOL);
+        boolean ok = true;
+        for (LocalDate d = last.minusDays(6); !d.isAfter(last); d = d.plusDays(1)) {
+            if (d.getDayOfWeek().getValue() >= 6 || forwardRecord.has(d)) continue;
+            try {
+                List<Candle> bars = broker.intradayBars(spy, d);
+                forwardRecord.record(new nz.co.ksktech.trader.backtest.Session(d, bars))
+                        .ifPresent(r -> LOG.infof("forward record %s: %s %s r=%.3f", r.date(),
+                                r.direction() == 0 ? "no trade" : r.direction() > 0 ? "long" : "short", r.reason(), r.r()));
+            } catch (RuntimeException e) {
+                ok = false;
+                error("forward record " + d, e);
+            }
+        }
+        return ok;
+    }
+
+    public String forwardRecordLine() {
+        return forwardRecord.stats().line();
     }
 
     private LocalDate today() {

@@ -132,6 +132,7 @@ last finished cleanly, and a separate watcher sends one WARNING on Telegram if a
 | IBKR opening-range check (ORB mode) | 9:36-11:59 | 12 min |
 | IBKR link check | 8:06-16:59 | 12 min |
 | IBKR history capture | from 16:30 | not done by 17:15 |
+| IBKR SPY forward record | from 16:25 | not done by 17:15 |
 
 The collector also warns when it saves fewer symbols than asked (daily: "WARNING: collector saved 7 of 13 symbols";
 same-day snapshots: a warning only when one fails).

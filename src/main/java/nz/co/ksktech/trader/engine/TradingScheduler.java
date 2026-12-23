@@ -38,6 +38,8 @@ public class TradingScheduler {
                 java.time.Duration.ofMinutes(12)));
         jobs.add(new JobWatch.Job("IBKR history capture", java.time.LocalTime.of(16, 30), java.time.LocalTime.of(23, 59),
                 java.time.Duration.ofMinutes(45), true));
+        jobs.add(new JobWatch.Job("IBKR SPY forward record", java.time.LocalTime.of(16, 25), java.time.LocalTime.of(23, 59),
+                java.time.Duration.ofMinutes(50), true));
         return jobs;
     }
 
@@ -104,6 +106,19 @@ public class TradingScheduler {
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void reconcile() {
         engine.reconcileDayIfTrading();
+    }
+
+    /** After the close and next morning: the SPY forward record (bars only, no orders; docs/STRATEGY.md). */
+    @Scheduled(cron = "${schedule.cron.forward}", timeZone = "America/New_York",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void forward() {
+        if (engine.recordForward()) done("IBKR SPY forward record");
+    }
+
+    @Scheduled(cron = "${schedule.cron.forward-catch-up}", timeZone = "America/New_York",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void forwardCatchUp() {
+        engine.recordForward();
     }
 
     /** After the close and next morning: save minute bars for every stock the scanner showed (read-only). */

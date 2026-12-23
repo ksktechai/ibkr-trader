@@ -334,4 +334,31 @@ class TradingEngineTest {
         assertThat(dir.resolve("reconcile").resolve("reconcile.csv")).exists();
         assertThat(broker.orders()).hasSize(1);
     }
+
+    @Test
+    void forwardRecordReadsSpyBarsAndPlacesNoOrders() throws Exception {
+        var spy = nz.co.ksktech.trader.backtest.BacktestRunner.etf("SPY");
+        List<Candle> bars = new ArrayList<>();
+        String[][] first = {{"100", "101", "99.5", "100.5"}, {"100.5", "100.8", "99", "99.5"}, {"99.5", "100.6", "99.2", "100"},
+                {"100.9", "101.3", "100.9", "101.2"}, {"101.2", "103.1", "101.1", "103"}};
+        java.time.LocalTime t = java.time.LocalTime.of(9, 30);
+        for (int k = 0; t.isBefore(java.time.LocalTime.of(16, 0)); k++, t = t.plusMinutes(5)) {
+            String[] b = k < first.length ? first[k] : new String[]{"103", "103", "103", "103"};
+            bars.add(bar(at(DAY, t.getHour(), t.getMinute()), b[0], b[1], b[2], b[3], 1000));
+        }
+        broker.setIntraday(spy, DAY, bars);
+
+        TradingEngine before = engineAt(at(DAY, 15, 0));
+        assertThat(before.recordForward()).isTrue();
+        Path csv = dir.resolve("forward").resolve("spy-chart-exit.csv");
+        assertThat(java.nio.file.Files.exists(csv)).isFalse();   // today isn't finished yet
+
+        TradingEngine after = engineAt(at(DAY, 16, 25));
+        assertThat(after.recordForward()).isTrue();
+        assertThat(java.nio.file.Files.readString(csv)).contains(DAY + ",spy-chart-exit-v1,long");
+        assertThat(after.recordForward()).isTrue();
+        assertThat(java.nio.file.Files.readAllLines(csv)).hasSize(2);   // header + one day, not repeated
+        assertThat(broker.orders()).isEmpty();
+        assertThat(after.forwardRecordLine()).contains("1 trade(s)");
+    }
 }
