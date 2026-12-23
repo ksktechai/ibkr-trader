@@ -104,7 +104,7 @@ services:
       # Live-size paper (owner 2026-12-23): 3-wide spreads for a small account. Tiger fees ~USD 12 a
       # round trip make narrower spreads lose money; see docs/TIGER-TRADER.md "Sizing for a small account".
       TIGER_TRADER_WIDTHS: ${TIGER_TRADER_WIDTHS:-SPY:3,QQQ:3,IWM:3}   # min credit scales to 20% of width (0.60)
-      TIGER_TRADER_MAX_OPEN: ${TIGER_TRADER_MAX_OPEN:-2}
+      TIGER_TRADER_MAX_OPEN: ${TIGER_TRADER_MAX_OPEN:-1}   # 1 (owner 2026-12-23): two correlated spreads could lose ~25% of the account
       # Same-day (0DTE) strategy: off until you switch it on (docs/TIGER-TRADER.md, "Same-day strategy")
       TIGER_SAMEDAY_ENABLED: ${TIGER_SAMEDAY_ENABLED:-false}
       TIGER_SAMEDAY_DAILY_LOSS_USD: ${TIGER_SAMEDAY_DAILY_LOSS_USD:-150}

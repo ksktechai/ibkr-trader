@@ -24,6 +24,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Startup reconciliation | 🟡 | Open orders re-adopted (tag `taihoro`); fills not persisted (P0-02) |
 | Order lifecycle recovery | 🟡 | Entry expiry, cancel-stale backup; recovery after a crash mid-order untested |
 | Partial fill protection | ❌ | P1-01 |
+| Tiger aggregate risk | 🟡 | 1 spread open at a time; weekly limit counts open spreads (2026-12-23). Open: scorecard drawdown gate (8% = USD 160) is smaller than one spread's worst case (~USD 250): owner decision |
 | Unexpected overnight positions | ✅ | 09:20 tidy-up, close-out of bot shares (7 days); Tiger HALTs on unexpected positions |
 | `/resume` cannot clear a risk halt on live | ❌ | P1-04 |
 | Shadow code structurally unable to order | ✅ | Change C, merged 2026-12-23: `MarketData` vs `OrderGateway`; research, backtests and the SPY forward record take `MarketData` only (guard test `GatewaySplitTest`) |

@@ -275,4 +275,50 @@ class TraderTest {
         broker.account = "50129912";
         assertThat(trader.paperProblem()).isPresent();
     }
+
+    /** Review finding 2026-12-23: the weekly limit counts open spreads' losses, not only closed trades. */
+    @Test
+    void weeklyLimitCountsLossesOnOpenSpreads() {
+        fills();
+        Rules r250 = Rules.fromEnv(java.util.Map.of("TIGER_TRADER_WEEKLY_LOSS_USD", "250"));
+        OpenMarks marks = new OpenMarks();
+        marks.mark("QQQ", -260.0);   // another symbol's spread is losing USD 260 right now
+        Executor ex = new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000);
+        Trader t = new Trader(r250, broker, store, ex, dir, notes::add, s -> { }, NY, () -> true, marks, () -> false);
+        t.cycle(AT_10);
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("weekly loss limit reached counting open spreads").contains("USD 260.00");
+
+        marks.mark("QQQ", -100.0);   // a smaller open loss leaves room: next day the entry goes ahead
+        broker.spot = FakeBroker.spotAt(700, AT_10.plusDays(1).toInstant());
+        Trader t2 = new Trader(r250, broker, store, ex, dir, notes::add, s -> { }, NY, () -> true, marks, () -> false);
+        t2.cycle(AT_10.plusDays(1));
+        assertThat(broker.orders).containsExactly("BUY 685 @2.95", "SELL 690 @4.05");
+        assertThat(marks.total("QQQ")).isNegative();   // marked at entry with its fees, priced at the next check
+        broker.spot = FakeBroker.spotAt(700, AT_10.plusDays(1).plusMinutes(5).toInstant());
+        t2.cycle(AT_10.plusDays(1).plusMinutes(5));
+        assertThat(marks.has("SPY")).isTrue();
+    }
+
+    @Test
+    void noNewSpreadWhileAnotherOpenSpreadCannotBePriced() {
+        fills();
+        Executor ex = new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000);
+        Trader t = new Trader(Rules.defaults(), broker, store, ex, dir, notes::add, s -> { }, NY, () -> true,
+                new OpenMarks(), () -> true);
+        t.cycle(AT_10);
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("couldn't be priced");
+    }
+
+    @Test
+    void openMarksSumOtherSymbolsOnly() {
+        OpenMarks m = new OpenMarks();
+        m.mark("SPY", -50);
+        m.mark("QQQ", 20);
+        assertThat(m.total("SPY")).isEqualTo(20);
+        assertThat(m.total(null)).isEqualTo(-30);
+        m.clear("QQQ");
+        assertThat(m.total("SPY")).isZero();
+    }
 }

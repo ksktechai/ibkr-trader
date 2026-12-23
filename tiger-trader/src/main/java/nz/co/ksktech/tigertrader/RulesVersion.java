@@ -17,7 +17,7 @@ import java.util.List;
 public final class RulesVersion {
 
     /** Bump when entry/exit logic changes (not settings). 2026-12-22: fills and exits on real bid/ask prices. */
-    public static final String REVISION = "2026-12-22 real prices";
+    public static final String REVISION = "2026-12-23 weekly limit counts open spreads";   // was "2026-12-22 real prices"
 
     private RulesVersion() {
     }

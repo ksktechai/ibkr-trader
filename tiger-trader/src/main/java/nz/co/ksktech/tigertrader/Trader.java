@@ -42,11 +42,24 @@ public final class Trader {
         this(rules, broker, store, executor, dataDir, notify, log, zone, () -> true);
     }
 
-    /** {@code roomForAnother}: false when the bot-wide cap on open spreads is reached (see {@link MultiTrader}). */
     public Trader(Rules rules, Broker broker, StateStore store, Executor executor, Path dataDir,
                   Consumer<String> notify, Consumer<String> log, ZoneId zone,
                   java.util.function.BooleanSupplier roomForAnother) {
+        this(rules, broker, store, executor, dataDir, notify, log, zone, roomForAnother, new OpenMarks(), () -> false);
+    }
+
+    /**
+     * {@code roomForAnother}: false when the bot-wide cap on open spreads is reached (see {@link MultiTrader}).
+     * {@code marks}: open P&L of every symbol's spread, shared by the symbols. {@code unpricedOthers}: true when another
+     * symbol has an open spread that couldn't be priced this cycle (then no new spread: its loss is unknown).
+     */
+    public Trader(Rules rules, Broker broker, StateStore store, Executor executor, Path dataDir,
+                  Consumer<String> notify, Consumer<String> log, ZoneId zone,
+                  java.util.function.BooleanSupplier roomForAnother, OpenMarks marks,
+                  java.util.function.BooleanSupplier unpricedOthers) {
         this.roomForAnother = roomForAnother;
+        this.marks = marks;
+        this.unpricedOthers = unpricedOthers;
         this.rules = rules;
         this.broker = broker;
         this.store = store;
@@ -60,6 +73,9 @@ public final class Trader {
     }
 
     /** Refuses anything but a paper account. Returns the problem, if any; the caller must then stop. */
+    private final OpenMarks marks;
+    private final java.util.function.BooleanSupplier unpricedOthers;
+
     public Rules rules() {
         return rules;
     }
@@ -126,6 +142,7 @@ public final class Trader {
             reconciledOn = today;
         }
         Optional<Position> pos = store.position();
+        if (pos.isEmpty()) marks.clear(rules.underlying());
         if (pos.isPresent()) {
             manage(pos.get(), today, t);
         } else if (!t.isBefore(rules.entryFrom()) && !t.isAfter(rules.entryUntil())
@@ -153,6 +170,16 @@ public final class Trader {
         double week = store.weekPnl(today);
         if (week <= -rules.weeklyLossUsd()) {
             notify.accept(String.format("Tiger trader: no new spread, weekly loss limit reached (%s).", money(week)));
+            return;
+        }
+        if (unpricedOthers.getAsBoolean()) {
+            notify.accept("Tiger trader: no new spread, another open spread couldn't be priced this check (its loss is unknown).");
+            return;
+        }
+        double openLoss = marks.total(rules.underlying());
+        if (week + openLoss <= -rules.weeklyLossUsd()) {
+            notify.accept(String.format("Tiger trader: no new spread, weekly loss limit reached counting open spreads "
+                    + "(closed this week %s, open now %s).", money(week), money(openLoss)));
             return;
         }
         List<Double> closes;
@@ -215,6 +242,7 @@ public final class Trader {
         if (shortFill.isFilled()) {
             Position open = pos.withShortOpen(shortFill.price(), shortFill.fee());
             store.save(open);
+            marks.mark(open.underlying(), -open.fees());   // known so far: the fees; priced at the next check
             notify.accept(String.format("Tiger trader OPENED %s for a credit of %.2f (USD %.0f). Max loss USD %.0f. "
                             + "Take profit at %.2f, stop at %.2f, close by %s.", open.describe(), open.credit(),
                     open.credit() * 100 * open.qty(), (rules.width() - open.credit()) * 100 * open.qty(),
@@ -253,6 +281,7 @@ public final class Trader {
                 double value = cost.value();
                 ExitRule.Exit exit = exits.decide(pos.credit(), value, pos.expiry(), today);
                 double openPnl = Prices.round((pos.credit() - value) * 100 * pos.qty() - pos.fees());
+                marks.mark(pos.underlying(), openPnl);
                 log.accept(String.format("%s: cost to close %s vs credit %.2f, open P&L %s, %d days left: %s",
                         pos.describe(), cost.describe(), pos.credit(), money(openPnl),
                         ChronoUnit.DAYS.between(today, pos.expiry()), exit));

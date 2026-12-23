@@ -103,7 +103,23 @@ at about 30 delta):
 | 5 (before) | USD 105 | USD 95 | USD 395 | 11% |
 
 Current paper settings (`docker-compose.yml`): 3-wide on SPY, QQQ and IWM, minimum credit 0.60 (20% of the width),
-at most 2 open, max loss and weekly loss limit USD 250, scorecard capital = the planned live amount.
+**at most 1 open** (since the 2026-12-23 review: SPY, QQQ and IWM fall together, so two open spreads could lose about
+USD 500, a quarter of the account), max loss and weekly loss limit USD 250, scorecard capital = the planned live amount.
+
+**The weekly limit counts open spreads** (since 2026-12-23, rules revision "weekly limit counts open spreads"): no new
+spread when this week's closed trades plus the open spreads' current P&L reach the limit, or when an open spread
+can't be priced. Open spreads are checked first each cycle so their P&L is fresh; a new spread counts its fees until
+its first check. Closed trades come from trades.csv and open spreads from the live check, so nothing is counted twice.
+
+**Known inconsistency, owner to decide:** the monthly scorecard's drawdown gate is 8% of the planned capital = USD 160, but one
+3-wide spread can lose about USD 250 with fees. A single full loss fails the gate. The gate was left as it is (not
+changed after the fact); the choice is between accepting a larger drawdown budget explicitly or a smaller spread,
+which Tiger's fees make uneconomic (2-wide: worst case ~USD 166, fees ~26% of the credit).
+
+**Break-even, simplified (target or stop, no time exits):** a USD 64 credit wins USD 32 at the 50% target and loses
+USD 128 at the stop (buy-back at 3x the credit). Break-even win rate: 80% without fees, 87.5% with ~USD 12 fees, 95%
+with the scorecard's extra USD 12 stress. Exits at 21 days left give in-between results, so these are approximate.
+Whether 30-delta spreads win that often has not been measured here (one day of chains).
 
 Same-day spreads only clear the fees at 5 wide (credits at 10:30: USD 15 at 1 wide, 25 at 2, 32 at 3), so they keep
 their size, stay paper-only and are judged against their own capital (`TIGER_SAMEDAY_SCORECARD_CAPITAL_USD`).

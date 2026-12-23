@@ -128,6 +128,11 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    now 3-wide SPY/QQQ/IWM, max open 2, max loss + weekly limit USD 250, scorecard capital = planned live amount; same-day unchanged,
    paper-only, own scorecard capital (TIGER_SAMEDAY_SCORECARD_CAPITAL_USD 10000). StateStore records the rules
    version at ENTRY (opened_rules); the two 5-wide spreads of 22 Dec close as opened-before-2026-12-23.
+   2026-12-23 quant review (ChatGPT, reproduced here: ORB best-5 removal -318.78/-606.49, QQQ up-only at USD 1,000
+   whole shares ~USD 646, sector cost variants 4,358/2,967 all CONFIRMED). Tiger: TIGER_TRADER_MAX_OPEN 1; weekly
+   limit counts open spreads (OpenMarks, open spreads checked first, new spread marked with its fees, unpriced open
+   spread blocks entries); RulesVersion.REVISION "2026-12-23 weekly limit counts open spreads". Open owner decision:
+   scorecard DD gate 8% (USD 160) < one spread's worst case (~USD 250). Break-even win rate ~87.5% with fees.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
