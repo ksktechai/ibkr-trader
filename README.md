@@ -238,6 +238,10 @@ docker compose run --rm -e BACKTEST=true -e BACKTEST_DAYS=250 \
   fees), 200 times. The report says what share of those random runs the strategy beat; aim for about 95%.
 - **Report:** all symbols together (one trade a day, as the bot would trade), then a table with each symbol on its
   own. Trades are saved as `trades-fixed-2R-*.csv` and `trades-scale-out-*.csv`.
+- **Honesty checks (since 23 Dec 2026):** a Monte Carlo line (whole weeks of trades resampled 2,000 times: the cautious
+  average per trade and a bad-case drawdown) and "would just holding SPY have done better?" over the same dates.
+- **Range-breakout study:** `-e BACKTEST_STUDY=range` tests the IWM opening-range idea instead (rules fixed in
+  advance, train/test split): [STRATEGY.md](docs/STRATEGY.md#range-breakout-study-research-only-pre-registered-23-dec-2026).
 - Results: printed at the end, sent to Telegram, and saved in the data volume:
   ```bash
   docker compose run --rm --entrypoint sh trader -c 'ls /app/data/backtest; cat /app/data/backtest/report-*.txt'

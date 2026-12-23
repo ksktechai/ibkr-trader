@@ -109,7 +109,7 @@ class CollectorTest {
         assertThat(results.get(0).outcome()).isEqualTo("failed: unknown symbol");
         assertThat(results.get(1).outcome()).isEqualTo("saved");
         assertThat(messages.getFirst()).isEqualTo(
-                "Tiger options 2026-12-22: BAD failed: unknown symbol; SPY 9 options, 3 expiries");
+                "WARNING: collector saved 1 of 2 symbols (1 failed). Tiger options 2026-12-22: BAD failed: unknown symbol; SPY 9 options, 3 expiries");
     }
 
     @Test
@@ -236,5 +236,26 @@ class CollectorTest {
         assertThat(Schedule.earliest(times, at(DAY, 9, 0))).contains(at(DAY, 10, 30));
         assertThat(Schedule.earliest(times, at(DAY, 11, 0))).contains(at(DAY, 15, 30));
         assertThat(Schedule.earliest(List.of(), at(DAY, 11, 0))).isEmpty();
+    }
+
+    @Test
+    void aShortfallIsCalledOut() {
+        String m = Collector.message(DAY, List.of(new Collector.Result("SPY", "saved", 13, 3000),
+                new Collector.Result("AMD", "failed: rate limit", 0, 0)));
+        assertThat(m).startsWith("WARNING: collector saved 1 of 2 symbols (1 failed). Tiger options");
+        assertThat(Collector.message(DAY, List.of(new Collector.Result("SPY", "saved", 13, 3000))))
+                .startsWith("Tiger options");
+    }
+
+    @Test
+    void sameDayFailureSendsAWarning() {
+        FakeSource s = new FakeSource() {
+            @Override public List<OptionQuote> chain(String symbol, List<LocalDate> expiries) {
+                throw new IllegalStateException("rate limit");
+            }
+        };
+        Collector c = new Collector(s, new SnapshotWriter(dir, NY), new ChainSelection(0, 0.10), NY, messages::add);
+        c.runSameDay(List.of("SPY"), at(DAY, 10, 30));
+        assertThat(messages).singleElement().asString().startsWith("WARNING: collector same-day snapshot 1030 saved 0 of 1");
     }
 }

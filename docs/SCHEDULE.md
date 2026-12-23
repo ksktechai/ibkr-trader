@@ -41,3 +41,8 @@ candidate log will show whether to move it.
 
 The times come from `schedule.cron.*` and `trader.smallcap.*` in `application.yaml`; if those change, update this
 page and re-render the image.
+
+**Missed work is reported.** If a job above stops getting done during its window (a scan, a spread check, the
+history capture, a collector snapshot), Telegram gets one WARNING and later "OK again"
+([TIGER-TRADER.md](TIGER-TRADER.md#expected-work-missing-alerts)).
+

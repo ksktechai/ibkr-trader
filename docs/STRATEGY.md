@@ -194,3 +194,42 @@ and cuts the worst drop by a third, but makes less overall. It's a risk choice, 
 Down days were still slightly profitable for normal stocks (about 54 trades, +47).
 Keeping SOXS/SQQQ in the universe hurts: with them, the combined result falls to +38, because the one-trade-a-day
 limit lets inverse trades push out normal ones. Both stay `live: false`.
+
+## Range-breakout study (research only, pre-registered 23 Dec 2026)
+
+**Where the idea comes from:** a r/Daytrading post (Dec 2026) about 100 days of trading IWM's 15-minute opening range
+with same-day options: 88 trades, 78% wins, profit factor 1.80, but the average loss twice the average win, one
+market period and a small sample. The question is whether the signal itself has an edge over several years. Nothing
+here trades; IWM, SPY and QQQ are study symbols only.
+
+**Rules, fixed before the first run** (`RangeBreakoutStudy`, measured on the share price, in R = entry-to-stop):
+- Range: high and low of the first N minutes from 9:30 New York.
+- Signal: the first 5-minute bar after the range that closes above the high (long) or below the low (short), starting
+  before 12:00. Entry at the next bar's open, so the signal bar's close is never used for the entry price.
+- Stop: the other side of the range. Target: 0.67R where used (his +20% / -30% on the option). A bar that touches both
+  stop and target counts as a stop. Anything still open is closed at 15:50.
+- Costs: 0.01 USD a share each way (`BACKTEST_STUDY_COST`).
+
+**Four variants, all reported, none added later:**
+
+| Variant | Range | Directions | Exit |
+|---|---|---|---|
+| His rules | 15 min | both | target 0.67R, stop, or 15:50 |
+| Shorter range | 5 min | both | target 0.67R, stop, or 15:50 |
+| Up only | 15 min | long | target 0.67R, stop, or 15:50 |
+| Chart exit | 15 min | both | out when a bar closes back inside the range (or stop, or 15:50), no target |
+
+**Pass mark:** train = before 2025, test = 2025 onwards (looked at once). PASS needs average R above zero in train AND
+test, at least 50 test trades, and the Monte Carlo cautious (5%) average of the test trades above zero. Each result is
+also compared with just holding SPY over the test years (every trade risking 1% of capital).
+
+**Run it** (about 30-40 minutes the first time; bars are cached):
+```bash
+docker compose run --rm -e BACKTEST=true -e BACKTEST_STUDY=range -e BACKTEST_DAYS=1250 \
+  -e TRADER_GATEWAY_CLIENT_ID=19 -e QUARKUS_SCHEDULER_ENABLED=false trader
+docker compose run --rm --entrypoint sh trader -c 'cat /app/data/backtest/range-study-*.txt'
+```
+If nothing passes, the idea is dropped: a new variant has to be written down first and tested on data it hasn't seen,
+not tuned on these years. If something passes, the next step (only with the owner) is pricing it as options from the
+saved IWM same-day chains and paper trading it with its own scorecard.
+

@@ -90,78 +90,14 @@ public class BacktestRunner {
         BarCache cache = new BarCache(data.resolve("backtest-cache"));
         int lookback = cfg.strategy().volumeLookbackDays();
 
-        Map<Instrument, List<LocalDate>> dates = new LinkedHashMap<>();
         List<String> problems = new ArrayList<>();
-        int toFetch = 0;
-        for (Instrument i : cfg.instruments().stream().map(Instrument::from).toList()) {
-            List<LocalDate> ds;
-            try {
-                ds = broker.dailyBars(i, days + lookback).stream()
-                        .map(b -> b.start().atZone(zone).toLocalDate()).filter(d -> d.isBefore(today)).toList();
-            } catch (RuntimeException ex) {
-                // e.g. IBKR does not know the symbol on that exchange: skip it, keep the others
-                problems.add(i.symbol() + " skipped: " + ex.getMessage());
-                out("SKIPPED " + i.symbol() + ": " + ex.getMessage());
-                continue;
-            }
-            dates.put(i, ds);
-            for (LocalDate d : ds) if (cache.read(i.symbol(), d).isEmpty()) toFetch++;
+        if ("range".equalsIgnoreCase(study.trim())) {
+            runStudy(broker, zone, today, cache, data, problems);
+            return null;
         }
-        long minutes = Math.round(Math.ceil(toFetch / (double) Math.max(1, chunkDays)) * (paceMillis + 2000) / 60000.0);
-        String startMsg = "Backtest started: %d days per symbol, %d sessions to download from IBKR (about %d min), rest cached."
-                .formatted(days, toFetch, minutes);
-        out(startMsg);
-        notifier.send(startMsg);
-
-        int fetched = 0;
-        Map<String, Integer> noData = new LinkedHashMap<>();
-        consecutiveFailures = 0;
-        boolean stopped = false;
-        for (Map.Entry<Instrument, List<LocalDate>> e : dates.entrySet()) {
-            Instrument inst = e.getKey();
-            List<LocalDate> all = e.getValue();
-            List<LocalDate> missing = all.stream().filter(d -> cache.read(inst.symbol(), d).isEmpty()).toList();
-            for (int k = 0; k < missing.size() && !stopped; k += Math.max(1, chunkDays)) {
-                List<LocalDate> chunk = missing.subList(k, Math.min(missing.size(), k + Math.max(1, chunkDays)));
-                Map<LocalDate, List<Candle>> got = fetchChunk(broker, inst, all, chunk);
-                for (LocalDate d : chunk) {
-                    List<Candle> bars = got.getOrDefault(d, List.of());
-                    if (bars.isEmpty()) {   // not in the chunk answer: ask for this day alone
-                        bars = fetchWithRetry(broker, inst, d, problems);
-                        if (bars == null) {   // no data at IBKR: remember it so later runs skip the day
-                            cache.write(inst.symbol(), d, List.of());
-                            noData.merge(inst.symbol(), 1, Integer::sum);
-                            if (++fetched % 20 == 0) out("downloaded %d of %d sessions".formatted(fetched, toFetch));
-                            continue;
-                        }
-                        if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-                            stopped = true;
-                            String msg = "Download stopped: " + MAX_CONSECUTIVE_FAILURES + " days in a row failed (IBKR "
-                                    + "unreachable, e.g. its nightly reset). Results below use cached days only. Re-run "
-                                    + "the backtest later: finished days stay cached and only the missing ones are fetched.";
-                            problems.addFirst(msg);
-                            out(msg);
-                            notifier.send("Backtest: " + msg);
-                            break;
-                        }
-                    }
-                    if (!bars.isEmpty()) cache.write(inst.symbol(), d, bars);
-                    if (++fetched % 20 == 0) out("downloaded %d of %d sessions".formatted(fetched, toFetch));
-                }
-            }
-        }
-
-        noData.forEach((sym, n) -> problems.add(sym + ": " + n
-                + " day(s) with no IBKR intraday data (e.g. not listed or not trading yet), left out"));
-
-        Map<Instrument, List<Session>> sessions = new LinkedHashMap<>();
-        for (Map.Entry<Instrument, List<LocalDate>> e : dates.entrySet()) {
-            List<Session> list = new ArrayList<>();
-            for (LocalDate d : e.getValue()) {
-                cache.read(e.getKey().symbol(), d).filter(b -> !b.isEmpty()).ifPresent(b -> list.add(new Session(d, b)));
-            }
-            sessions.put(e.getKey(), list);
-        }
+        Map<Instrument, List<Session>> sessions = download(broker,
+                cfg.instruments().stream().map(Instrument::from).toList(), days, lookback, zone, today, cache, problems,
+                "Backtest");
 
         BacktestSuite suite = new BacktestSuite(cfg, Backtester.Costs.standard());
         BacktestSuite.Outcome outcome = suite.run(sessions, startCash);
@@ -177,6 +113,7 @@ public class BacktestRunner {
                     suite.byMarketTrend(sessions, startCash, trend, inverseKeys), trend);
         }
         String report = BacktestSuite.report(outcome, live) + trendSection
+                + honestyChecks(broker, outcome.combined().get(Backtester.ExitStyle.FIXED), zone, today)
                 + (problems.isEmpty() ? "" : "\nProblems during download:\n  " + String.join("\n  ", problems) + "\n");
 
         String stamp = clock.instant().atZone(zone).format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"));
@@ -196,6 +133,88 @@ public class BacktestRunner {
                 + (problems.isEmpty() ? "" : problems.size() + " download problem(s), see the report")
                 + "\nFull per-symbol table: data/backtest/report-" + stamp + ".txt");
         return outcome.combined().get(Backtester.ExitStyle.FIXED);
+    }
+
+
+    /**
+     * Daily dates from IBKR, then every missing session's 5-minute bars into the cache (chunked, paced, retried),
+     * then all sessions from the cache. Shared by the backtest and the range study.
+     */
+    private Map<Instrument, List<Session>> download(BrokerGateway broker, List<Instrument> instruments, int days,
+                                                    int lookback, ZoneId zone, LocalDate today, BarCache cache,
+                                                    List<String> problems, String label) throws InterruptedException {
+            Map<Instrument, List<LocalDate>> dates = new LinkedHashMap<>();
+                    int toFetch = 0;
+            for (Instrument i : instruments) {
+                List<LocalDate> ds;
+                try {
+                    ds = broker.dailyBars(i, days + lookback).stream()
+                            .map(b -> b.start().atZone(zone).toLocalDate()).filter(d -> d.isBefore(today)).toList();
+                } catch (RuntimeException ex) {
+                    // e.g. IBKR does not know the symbol on that exchange: skip it, keep the others
+                    problems.add(i.symbol() + " skipped: " + ex.getMessage());
+                    out("SKIPPED " + i.symbol() + ": " + ex.getMessage());
+                    continue;
+                }
+                dates.put(i, ds);
+                for (LocalDate d : ds) if (cache.read(i.symbol(), d).isEmpty()) toFetch++;
+            }
+            long minutes = Math.round(Math.ceil(toFetch / (double) Math.max(1, chunkDays)) * (paceMillis + 2000) / 60000.0);
+            String startMsg = label + " started: %d days per symbol, %d sessions to download from IBKR (about %d min), rest cached."
+                    .formatted(days, toFetch, minutes);
+            out(startMsg);
+            notifier.send(startMsg);
+
+            int fetched = 0;
+            Map<String, Integer> noData = new LinkedHashMap<>();
+            consecutiveFailures = 0;
+            boolean stopped = false;
+            for (Map.Entry<Instrument, List<LocalDate>> e : dates.entrySet()) {
+                Instrument inst = e.getKey();
+                List<LocalDate> all = e.getValue();
+                List<LocalDate> missing = all.stream().filter(d -> cache.read(inst.symbol(), d).isEmpty()).toList();
+                for (int k = 0; k < missing.size() && !stopped; k += Math.max(1, chunkDays)) {
+                    List<LocalDate> chunk = missing.subList(k, Math.min(missing.size(), k + Math.max(1, chunkDays)));
+                    Map<LocalDate, List<Candle>> got = fetchChunk(broker, inst, all, chunk);
+                    for (LocalDate d : chunk) {
+                        List<Candle> bars = got.getOrDefault(d, List.of());
+                        if (bars.isEmpty()) {   // not in the chunk answer: ask for this day alone
+                            bars = fetchWithRetry(broker, inst, d, problems);
+                            if (bars == null) {   // no data at IBKR: remember it so later runs skip the day
+                                cache.write(inst.symbol(), d, List.of());
+                                noData.merge(inst.symbol(), 1, Integer::sum);
+                                if (++fetched % 20 == 0) out("downloaded %d of %d sessions".formatted(fetched, toFetch));
+                                continue;
+                            }
+                            if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
+                                stopped = true;
+                                String msg = "Download stopped: " + MAX_CONSECUTIVE_FAILURES + " days in a row failed (IBKR "
+                                        + "unreachable, e.g. its nightly reset). Results below use cached days only. Re-run "
+                                        + "the backtest later: finished days stay cached and only the missing ones are fetched.";
+                                problems.addFirst(msg);
+                                out(msg);
+                                notifier.send("Backtest: " + msg);
+                                break;
+                            }
+                        }
+                        if (!bars.isEmpty()) cache.write(inst.symbol(), d, bars);
+                        if (++fetched % 20 == 0) out("downloaded %d of %d sessions".formatted(fetched, toFetch));
+                    }
+                }
+            }
+
+            noData.forEach((sym, n) -> problems.add(sym + ": " + n
+                    + " day(s) with no IBKR intraday data (e.g. not listed or not trading yet), left out"));
+
+            Map<Instrument, List<Session>> sessions = new LinkedHashMap<>();
+            for (Map.Entry<Instrument, List<LocalDate>> e : dates.entrySet()) {
+                List<Session> list = new ArrayList<>();
+                for (LocalDate d : e.getValue()) {
+                    cache.read(e.getKey().symbol(), d).filter(b -> !b.isEmpty()).ifPresent(b -> list.add(new Session(d, b)));
+                }
+                sessions.put(e.getKey(), list);
+            }
+        return sessions;
     }
 
     /**
@@ -261,6 +280,101 @@ public class BacktestRunner {
             out("multi-day request for " + i.symbol() + " failed, fetching day by day: " + ex.getMessage());
             return Map.of();
         }
+    }
+
+    /**
+     * The two honesty checks for the fixed-exit results: Monte Carlo (weeks of trades resampled) and "would just
+     * holding SPY have done better?". Read-only; left out with a note if SPY's bars can't be fetched.
+     */
+    private String honestyChecks(BrokerGateway broker, BacktestResult fixed, ZoneId zone, LocalDate today) {
+        if (fixed == null || fixed.trades().isEmpty()) return "";
+        List<nz.co.ksktech.trader.research.MonteCarlo.Trade> mc = fixed.trades().stream()
+                .map(t -> new nz.co.ksktech.trader.research.MonteCarlo.Trade(t.date(), t.pnl().doubleValue())).toList();
+        StringBuilder sb = new StringBuilder("\n=== Honesty checks (exits fixed) ===\n");
+        sb.append(nz.co.ksktech.trader.research.MonteCarlo.run(mc, 2000, 20261223L).describe("USD ")).append('\n');
+        LocalDate from = fixed.trades().stream().map(SimTrade::date).min(LocalDate::compareTo).orElseThrow();
+        LocalDate to = fixed.trades().stream().map(SimTrade::date).max(LocalDate::compareTo).orElseThrow();
+        double profit = fixed.trades().stream().mapToDouble(t -> t.pnl().doubleValue()).sum();
+        try {
+            int span = (int) java.time.temporal.ChronoUnit.DAYS.between(from, today) + 10;
+            List<Candle> spy = broker.dailyBars(etf("SPY"), (int) Math.ceil(span * 252 / 365.0) + 10);
+            nz.co.ksktech.trader.research.Benchmark.compare(spy, zone, from, to, profit, startCash.doubleValue())
+                    .ifPresentOrElse(b -> sb.append(b.describe()).append('\n'),
+                            () -> sb.append("Hold-SPY comparison: no SPY bars for the period\n"));
+        } catch (RuntimeException ex) {
+            sb.append("Hold-SPY comparison unavailable: ").append(ex.getMessage()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** BACKTEST_STUDY=range runs the range-breakout study instead of the backtest (docs/STRATEGY.md). */
+    @jakarta.inject.Inject
+    @ConfigProperty(name = "backtest.study", defaultValue = "none")
+    String study = "none";
+
+    /** Symbols for the range study (backtest-only: never traded). */
+    @jakarta.inject.Inject
+    @ConfigProperty(name = "backtest.study-symbols", defaultValue = "IWM,SPY,QQQ")
+    String studySymbols = "IWM,SPY,QQQ";
+
+    /** Cost per share each way (commission + slippage) for the range study. */
+    @jakarta.inject.Inject
+    @ConfigProperty(name = "backtest.study-cost-per-share", defaultValue = "0.01")
+    double studyCostPerShare = 0.01;
+
+    /**
+     * The range-breakout study: downloads 5-minute bars for the study symbols (same cache as the backtest), runs the
+     * pre-registered variants, writes data/backtest/range-study-*.txt and range-trades-*.csv. Read-only.
+     */
+    private void runStudy(BrokerGateway broker, ZoneId zone, LocalDate today, BarCache cache, Path data,
+                          List<String> problems) throws IOException, InterruptedException {
+        List<Instrument> instruments = java.util.Arrays.stream(studySymbols.split(",")).map(String::trim)
+                .filter(x -> !x.isEmpty()).map(BacktestRunner::etf).toList();
+        Map<Instrument, List<Session>> sessions = download(broker, instruments, days, 0, zone, today, cache, problems,
+                "Range study");
+        List<RangeStudyReport.Row> rows = new ArrayList<>();
+        StringBuilder csv = new StringBuilder(RangeBreakoutStudy.Trade.csvHeader()).append('\n');
+        LocalDate first = null, last = null;
+        for (Map.Entry<Instrument, List<Session>> e : sessions.entrySet()) {
+            for (Session s : e.getValue()) {
+                if (first == null || s.date().isBefore(first)) first = s.date();
+                if (last == null || s.date().isAfter(last)) last = s.date();
+            }
+            for (RangeBreakoutStudy.Variant v : RangeBreakoutStudy.Variant.preRegistered()) {
+                List<RangeBreakoutStudy.Trade> trades = RangeBreakoutStudy.run(v, e.getKey().symbol(), e.getValue(), zone,
+                        studyCostPerShare);
+                trades.forEach(t -> csv.append(t.csv()).append('\n'));
+                rows.add(RangeStudyReport.row(e.getKey().symbol(), v, trades));
+            }
+        }
+        if (first == null) throw new IllegalStateException("no sessions downloaded for " + studySymbols);
+        List<Candle> spy = List.of();
+        try {
+            int span = (int) java.time.temporal.ChronoUnit.DAYS.between(first, today) + 10;
+            spy = broker.dailyBars(etf("SPY"), (int) Math.ceil(span * 252 / 365.0) + 10);
+        } catch (RuntimeException ex) {
+            problems.add("SPY daily bars unavailable, hold-SPY comparison left out: " + ex.getMessage());
+        }
+        String report = RangeStudyReport.report(rows, spy, zone, first, last, studyCostPerShare, problems);
+        String stamp = clock.instant().atZone(zone).format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"));
+        Path outDir = data.resolve("backtest");
+        Files.createDirectories(outDir);
+        Files.writeString(outDir.resolve("range-study-" + stamp + ".txt"), report, StandardCharsets.UTF_8);
+        Files.writeString(outDir.resolve("range-trades-" + stamp + ".csv"), csv.toString(), StandardCharsets.UTF_8);
+        report.lines().forEach(BacktestRunner::out);
+        long passes = rows.stream().filter(r -> r.verdict().equals("PASS")).count();
+        notifier.send("Range study finished (" + String.join(", ", sessions.keySet().stream().map(Instrument::symbol)
+                .toList()) + ", " + first + " to " + last + "): " + passes + " of " + rows.size()
+                + " variant/symbol pairs passed. Report: data/backtest/range-study-" + stamp + ".txt");
+    }
+
+    /** A US ETF by symbol, with its primary listing (ARCA unless known otherwise). */
+    static Instrument etf(String symbol) {
+        String primary = switch (symbol) {
+            case "QQQ", "TQQQ", "SQQQ" -> "NASDAQ";
+            default -> "ARCA";
+        };
+        return new Instrument(symbol, "SMART", primary, "USD");
     }
 
     /** Sessions per history request. Larger is faster; if IBKR refuses, the days are fetched one by one. */

@@ -50,6 +50,7 @@ public final class Main {
         copyConfig(configFile, dir);
         String account = account(configFile);
         TigerApi api = new TigerApi(dir, account, NY);
+        spyPrices = api;
         List<Rules> symbols = Rules.perSymbol(System.getenv());
         Rules rules = symbols.getFirst();
         Path data = Path.of(env("TIGER_TRADER_DATA_DIR", "/app/data/tiger-trader"));
@@ -100,6 +101,23 @@ public final class Main {
         double capital = Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "10000"));
         double stress = Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03"));
         LocalDate scorecardSentOn = null;
+        // "Expected work missing" alerts: a separate thread, so a hung cycle can't silence it
+        List<Watchdog.Job> jobs = new java.util.ArrayList<>(List.of(new Watchdog.Job("Tiger monthly-spread check",
+                LocalTime.of(9, 46), LocalTime.of(15, 50), Duration.ofMinutes(15))));
+        if (sameDay != null) jobs.add(new Watchdog.Job("Tiger same-day check", LocalTime.of(9, 46), LocalTime.of(15, 50),
+                Duration.ofMinutes(6)));
+        Watchdog watchdog = new Watchdog(NY, Instant.now(), jobs);
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "watchdog");
+            t.setDaemon(true);
+            return t;
+        }).scheduleAtFixedRate(() -> {
+            try {
+                watchdog.check(Instant.now()).forEach(notify);
+            } catch (RuntimeException e) {
+                log("watchdog: " + e.getMessage());
+            }
+        }, 1, 1, java.util.concurrent.TimeUnit.MINUTES);
         while (true) {
             ZonedDateTime now = ZonedDateTime.now(NY);
             List<RuntimeException> errors = new java.util.ArrayList<>();
@@ -113,10 +131,15 @@ public final class Main {
                     errors.add(new IllegalStateException("scorecard: " + e.getMessage(), e));
                 }
             }
-            if (now.getMinute() % cycleMinutes == 0) errors.addAll(trader.cycle(now));
+            if (now.getMinute() % cycleMinutes == 0) {
+                List<RuntimeException> monthly = trader.cycle(now);
+                errors.addAll(monthly);
+                if (monthly.isEmpty()) watchdog.ok("Tiger monthly-spread check", Instant.now());
+            }
             if (sameDay != null) {
                 try {
                     sameDay.cycle(now);
+                    watchdog.ok("Tiger same-day check", Instant.now());
                 } catch (RuntimeException e) {
                     errors.add(new IllegalStateException("same-day: " + e.getMessage(), e));
                 }
@@ -140,14 +163,31 @@ public final class Main {
                             String sameDayVersion, boolean sameDayOn) {
         StringBuilder sb = new StringBuilder("Tiger paper scorecard " + today + " (stressed fills, vs USD "
                 + Math.round(capital) + " real capital):\n");
-        sb.append(Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), today, capital, stress,
-                monthlyVersion).text());
+        Scorecard.Result monthly = Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), today,
+                capital, stress, monthlyVersion);
+        sb.append(monthly.text()).append(holdSpy(monthly, capital, today));
         Path sd = data.resolve("sameday");
         if (sameDayOn || Files.exists(sd.resolve("trades.csv"))) {
-            sb.append("\n").append(Scorecard.compute(Scorecard.Gates.sameDay(), new StateStore(sd, "SPY").trades(), today,
-                    capital, stress, sameDayVersion).text());
+            Scorecard.Result same = Scorecard.compute(Scorecard.Gates.sameDay(), new StateStore(sd, "SPY").trades(), today,
+                    capital, stress, sameDayVersion);
+            sb.append("\n").append(same.text()).append(holdSpy(same, capital, today));
         }
         return sb.toString();
+    }
+
+    /** Set by main: the API, for SPY's closes in the scorecard's hold-SPY line. */
+    static Broker spyPrices;
+
+    private static String holdSpy(Scorecard.Result r, double capital, LocalDate today) {
+        if (spyPrices == null || r.firstClose() == null) return "";
+        try {
+            long weekdays = r.firstClose().datesUntil(today).filter(d -> d.getDayOfWeek().getValue() <= 5).count();
+            List<Double> closes = spyPrices.dailyCloses("SPY", (int) Math.max(2, weekdays + 1), today);
+            String line = Scorecard.holdSpyLine(r, capital, closes);
+            return line.isEmpty() ? "" : "\n" + line;
+        } catch (RuntimeException e) {
+            return "\n  Hold-SPY comparison unavailable: " + e.getMessage();
+        }
     }
 
     /** Read-only: everything the trader would look at, without placing any order. */

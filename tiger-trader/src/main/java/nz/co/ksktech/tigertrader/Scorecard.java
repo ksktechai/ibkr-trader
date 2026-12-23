@@ -37,7 +37,8 @@ public final class Scorecard {
 
     public record Result(Verdict verdict, int trades, int sessions, long weeks, double netPnl, double stressedPnl,
                          double profitFactor, double expectancy, double maxDrawdownUsd, double maxDrawdownPct,
-                         List<String> failed, int olderRules, String text) {
+                         List<String> failed, int olderRules, LocalDate firstClose, MonteCarlo.Result mc,
+                         String text) {
     }
 
     private Scorecard() {
@@ -52,6 +53,7 @@ public final class Scorecard {
     public static Result compute(Gates g, List<String> rows, LocalDate today, double capitalUsd,
                                  double stressPerLegShare, String rulesVersion) {
         List<Double> pnls = new ArrayList<>();
+        List<MonteCarlo.Trade> dated = new ArrayList<>();
         Set<LocalDate> days = new HashSet<>();
         LocalDate first = null;
         double net = 0;
@@ -68,6 +70,7 @@ public final class Scorecard {
             double pnl = Double.parseDouble(f[12]);
             net += pnl;
             pnls.add(pnl - 4 * stressPerLegShare * 100 * qty);
+            dated.add(new MonteCarlo.Trade(d, pnl - 4 * stressPerLegShare * 100 * qty));
             days.add(d);
             if (first == null || d.isBefore(first)) first = d;
         }
@@ -95,6 +98,11 @@ public final class Scorecard {
         if (n > 0 && pf < g.minProfitFactor()) failed.add(String.format("profit factor below %.2f", g.minProfitFactor()));
         if (ddPct > g.maxDrawdownPct()) failed.add(String.format("drawdown above %.0f%%", g.maxDrawdownPct()));
 
+        // Monte Carlo on the stressed P&L (weeks resampled): the cautious end must be above zero too
+        MonteCarlo.Result mc = MonteCarlo.run(dated, 2000, 20261223L);
+        if (n >= 10 && missing.isEmpty() && !mc.cautiousEdgePositive()) {
+            failed.add("cautious (Monte Carlo 5%) average not above 0");
+        }
         Verdict v = !missing.isEmpty() ? Verdict.NOT_ENOUGH_DATA
                 : failed.isEmpty() ? Verdict.ALL_GATES_PASSED : Verdict.HOLD_OR_RETIRE;
         StringBuilder sb = new StringBuilder(g.name()).append(rulesVersion == null ? "" : " (rules " + rulesVersion + ")")
@@ -110,12 +118,25 @@ public final class Scorecard {
             sb.append(String.format("%n  profit factor %s (>= %.2f needed); worst drop USD %.0f = %.1f%% of USD %.0f (<= %.0f%%)",
                     Double.isInfinite(pf) ? "n/a (no losses yet)" : String.format("%.2f", pf), g.minProfitFactor(),
                     dd, ddPct, capitalUsd, g.maxDrawdownPct()));
+            if (n >= 10) sb.append("\n  ").append(mc.describe("USD "));
             if (v == Verdict.NOT_ENOUGH_DATA && !failed.isEmpty()) {
                 sb.append("\n  failing so far: ").append(String.join(", ", failed));
             }
         }
         if (older > 0) sb.append(String.format("%n  %d earlier trade%s under other rules not counted", older, older == 1 ? "" : "s"));
         return new Result(v, n, days.size(), weeks, Prices.round(net), Prices.round(sum), pf, Prices.round(expectancy),
-                Prices.round(dd), Prices.round(ddPct), failed, older, sb.toString());
+                Prices.round(dd), Prices.round(ddPct), failed, older, first, mc, sb.toString());
+    }
+
+    /**
+     * "Would just holding SPY have done better?" over the same days: SPY's closes from the first counted trade to
+     * now, against the stressed P&L on the capital. Empty when there is nothing to compare yet.
+     */
+    public static String holdSpyLine(Result r, double capitalUsd, List<Double> spyCloses) {
+        if (r.trades() == 0 || r.firstClose() == null || spyCloses.size() < 2 || capitalUsd <= 0) return "";
+        double hold = (spyCloses.getLast() / spyCloses.getFirst() - 1) * 100;
+        double strat = r.stressedPnl() / capitalUsd * 100;
+        return String.format("  Just holding SPY since %s: about %+.1f%%; this strategy (stressed): %+.1f%% (%s)",
+                r.firstClose(), hold, strat, strat > hold ? "beat holding" : "did NOT beat holding");
     }
 }

@@ -86,11 +86,20 @@ public final class Collector {
                 out.add(new Result(symbol, "failed: " + e.getMessage(), 0, 0));
             }
         }
+        List<Result> failed = out.stream().filter(r -> r.outcome().startsWith("failed")).toList();
+        if (!failed.isEmpty()) {   // silent on success; a miss is worth a message
+            notifier.accept(String.format("WARNING: collector same-day snapshot %s saved %d of %d: %s", hhmm,
+                    out.size() - failed.size(), out.size(),
+                    String.join("; ", failed.stream().map(r -> r.symbol() + " " + r.outcome()).toList())));
+        }
         return out;
     }
 
     static String message(LocalDate day, List<Result> results) {
-        StringBuilder sb = new StringBuilder("Tiger options " + day + ":");
+        long failed = results.stream().filter(r -> r.outcome().startsWith("failed")).count();
+        StringBuilder sb = new StringBuilder(failed == 0 ? "" : String.format("WARNING: collector saved %d of %d symbols"
+                + " (%d failed). ", results.size() - failed, results.size(), failed));
+        sb.append("Tiger options ").append(day).append(':');
         for (Result r : results) {
             sb.append(' ').append(r.symbol()).append(' ');
             sb.append("saved".equals(r.outcome())

@@ -110,9 +110,31 @@ under the rules in force now and says how many earlier ones it skipped. Change a
 exits, loss limits) and the count starts again from zero; the travel pause doesn't count as a change. So resist
 tweaking after a few bad weeks: otherwise each week measures a different strategy and the gates never mean anything.
 
+Two more checks once there are 10 or more trades: a **Monte Carlo** line (whole weeks of trades resampled 2,000
+times; once the sample is complete, the cautious 5% average per spread must be above zero too), and **"just holding
+SPY"** since the first counted trade, against the strategy's stressed P&L on the same capital.
+
 The verdict is NOT ENOUGH DATA until the sample is complete, then HOLD IN PAPER / RETIRE if any gate fails, or
 ALL GATES PASSED. Passing switches nothing on: going live always needs the owner's decision and starts at the
 smallest size. Three or four weeks of paper prove the plumbing works, not that a strategy makes money.
+
+## "Expected work missing" alerts
+
+The bots can look healthy (container up, connected) while their work has quietly stopped. Each job reports when it
+last finished cleanly, and a separate watcher sends one WARNING on Telegram if a job is overdue during its window
+(weekdays, New York time), then "OK again" when it recovers:
+
+| Job | Window | Warns after |
+|---|---|---|
+| Tiger monthly-spread check | 9:46-15:50 | 15 min without a clean check |
+| Tiger same-day check (if on) | 9:46-15:50 | 6 min |
+| IBKR small-cap scan (small-cap mode) | 9:32-10:59 | 5 min |
+| IBKR opening-range check (ORB mode) | 9:36-11:59 | 12 min |
+| IBKR link check | 8:06-16:59 | 12 min |
+| IBKR history capture | from 16:30 | not done by 17:15 |
+
+The collector also warns when it saves fewer symbols than asked (daily: "WARNING: collector saved 7 of 13 symbols";
+same-day snapshots: a warning only when one fails).
 
 ## Setup (once)
 

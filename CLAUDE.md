@@ -105,6 +105,12 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    the collector spaces them 12 s and both retry after 61 s on "rate limit" (RateLimit); real-time stock quotes are
    asked once, then delayed only. scripts/report.sh reads the Tiger trader's /app/data/tiger-trader. Open: IBKR
    error 322 (account summary limit) at 16:20 NY made the reconcile skip its balance line.
+   2026-12-23 (owner OK, from Reddit posts): range-breakout study (BACKTEST_STUDY=range, RangeBreakoutStudy +
+   RangeStudyReport; IWM/SPY/QQQ 15-min range both ways, 4 pre-registered variants, train <2025, test 2025+, PASS needs
+   train+test avg R > 0, 50+ test trades, Monte Carlo 5% > 0; docs/STRATEGY.md). Honesty checks: MonteCarlo (weeks
+   resampled, fixed seed) + Benchmark (hold SPY) in the backtest report and the Tiger scorecard (MC 5% gate once the
+   sample is complete). Alerts: Tiger Watchdog thread, IBKR JobWatch in TradingScheduler, collector shortfall WARNINGs.
+   Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
 3. Before live: Cash account, separate IBKR bot user, IBKR order-size precautions, and the scorecard gates passed

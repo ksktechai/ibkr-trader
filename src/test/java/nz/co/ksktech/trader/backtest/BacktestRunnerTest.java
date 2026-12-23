@@ -47,6 +47,10 @@ class BacktestRunnerTest {
         assertThat(first.daysTested()).isPositive();
         assertThat(Files.list(dir.resolve("backtest-cache/SOXL"))).isNotEmpty();
         assertThat(Files.list(dir.resolve("backtest"))).anyMatch(p -> p.getFileName().toString().startsWith("report-"));
+        String text = Files.readString(Files.list(dir.resolve("backtest"))
+                .filter(p -> p.getFileName().toString().startsWith("report-")).findFirst().orElseThrow());
+        if (first.trades().isEmpty()) assertThat(text).doesNotContain("Honesty checks");
+        else assertThat(text).contains("Honesty checks", "Monte Carlo", "SPY");
         assertThat(sent).anyMatch(m -> m.startsWith("Backtest started"));
         assertThat(sent).anyMatch(m -> m.startsWith("Backtest finished"));
 
@@ -236,5 +240,44 @@ class BacktestRunnerTest {
         assertThat(Files.readString(report)).containsPattern("SOXL: \\d+ day\\(s\\) with no IBKR intraday data");
         assertThat(BacktestRunner.isNoData(new RuntimeException("x", new IllegalStateException(
                 "HMDS query returned no data")))).isTrue();
+    }
+
+    @Test
+    void rangeStudyDownloadsTheStudySymbolsAndWritesItsOwnReport(@TempDir Path dir) throws Exception {
+        TraderConfig cfg = TestSupport.config("trader.data-dir", dir.toString());
+        SimulatedBroker broker = new SimulatedBroker();
+        nz.co.ksktech.trader.core.Instrument iwm = BacktestRunner.etf("IWM");
+        List<Candle> daily = new ArrayList<>();
+        LocalDate d = DAY.minusDays(30);
+        while (!d.isAfter(DAY)) {
+            if (d.getDayOfWeek().getValue() <= 5) {
+                daily.add(bar(at(d, 9, 30), "200", "203", "199", "202", 1_000_000));
+                broker.setIntraday(iwm, d, List.of(
+                        bar(at(d, 9, 30), "200", "201", "199.5", "200.5", 50_000),
+                        bar(at(d, 9, 35), "200.5", "200.8", "199", "199.5", 50_000),
+                        bar(at(d, 9, 40), "199.5", "200.6", "199.2", "200", 50_000),
+                        bar(at(d, 9, 45), "200.9", "201.3", "200.9", "201.2", 50_000),
+                        bar(at(d, 9, 50), "201.2", "202.8", "201.1", "202.7", 50_000),
+                        bar(at(d, 15, 45), "202.7", "202.9", "202.5", "202.8", 50_000)));
+            }
+            d = d.plusDays(1);
+        }
+        broker.setDaily(iwm, daily);
+        List<String> sent = new ArrayList<>();
+        BacktestRunner runner = new BacktestRunner(true, 10, 0, new BigDecimal("1000"), cfg, null, sent::add,
+                Clock.fixed(at(DAY.plusDays(1), 20, 0), ZoneOffset.UTC));
+        runner.study = "range";
+        runner.studySymbols = "IWM";
+
+        assertThat(runner.run(broker)).isNull();
+
+        assertThat(Files.list(dir.resolve("backtest-cache/IWM"))).isNotEmpty();
+        Path report = Files.list(dir.resolve("backtest"))
+                .filter(p -> p.getFileName().toString().startsWith("range-study-")).findFirst().orElseThrow();
+        assertThat(Files.readString(report)).contains("=== IWM ===", "his rules", "chart exit");
+        assertThat(Files.list(dir.resolve("backtest")))
+                .anyMatch(p -> p.getFileName().toString().startsWith("range-trades-"));
+        assertThat(sent).anyMatch(m -> m.startsWith("Range study started"));
+        assertThat(sent).anyMatch(m -> m.startsWith("Range study finished"));
     }
 }

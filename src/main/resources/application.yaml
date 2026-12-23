@@ -138,6 +138,9 @@ backtest:
   start-cash: 1000
   chunk-days: ${BACKTEST_CHUNK_DAYS:10}          # sessions per IBKR history request (1 = one day at a time)
   pace-millis: ${BACKTEST_PACE_MILLIS:3000}   # pause between IBKR history requests; raise to 10500 if IBKR reports pacing errors
+  study: ${BACKTEST_STUDY:none}                # "range": the range-breakout study instead of the backtest (docs/STRATEGY.md)
+  study-symbols: ${BACKTEST_STUDY_SYMBOLS:IWM,SPY,QQQ}   # study only: never traded
+  study-cost-per-share: ${BACKTEST_STUDY_COST:0.01}      # study only: commission + slippage per share, each way
 
 # RESEARCH=true: daily-bar research with a locked test (docs/RESEARCH.md). Downloads adjusted daily bars
 # (cached), writes data/research/report-*.txt, exits. Places no orders.

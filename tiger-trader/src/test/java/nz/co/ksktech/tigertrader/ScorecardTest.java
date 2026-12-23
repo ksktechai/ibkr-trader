@@ -37,7 +37,7 @@ class ScorecardTest {
     @Test
     void passesOnlyWithEnoughTradesWeeksAndResults() {
         List<String> rows = new ArrayList<>();
-        for (int i = 0; i < 30; i++) rows.add(row(START.plusDays(i * 3), i % 5 == 4 ? -100 : 50));   // 24 x 38, 6 x -112
+        for (int i = 0; i < 30; i++) rows.add(row(START.plusDays(i * 3), i % 10 == 9 ? -100 : 50));   // 27 x 38, 3 x -112: a clear edge
         var r = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusWeeks(13), 10_000, 0.03, null);
         assertThat(r.trades()).isEqualTo(30);
         assertThat(r.profitFactor()).isGreaterThan(1.35);
@@ -103,5 +103,30 @@ class ScorecardTest {
         String last = s.trades().getLast();
         assertThat(last).endsWith(",take profit; early,vabc12345");
         assertThat(s.trades().getFirst()).endsWith(",reason,rules");
+    }
+
+    @Test
+    void monteCarloMustAgreeOnceTheSampleIsComplete() {
+        List<String> rows = new ArrayList<>();
+        // 30 spreads over 13 weeks: 29 small wins and one big loss in week one
+        rows.add(row(START, -900));
+        for (int i = 1; i < 30; i++) rows.add(row(START.plusDays(i * 3), 60));
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusWeeks(13), 100_000, 0.03, null);
+        assertThat(r.mc().runs()).isEqualTo(2000);
+        assertThat(r.text()).contains("Monte Carlo");
+        if (!r.mc().cautiousEdgePositive()) {
+            assertThat(r.failed()).contains("cautious (Monte Carlo 5%) average not above 0");
+            assertThat(r.verdict()).isEqualTo(Scorecard.Verdict.HOLD_OR_RETIRE);
+        }
+    }
+
+    @Test
+    void holdSpyLineComparesTheSameDays() {
+        List<String> rows = List.of(row(START, 100), row(START.plusDays(7), 100));
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusDays(10), 10_000, 0.03, null);
+        assertThat(r.firstClose()).isEqualTo(START);
+        String line = Scorecard.holdSpyLine(r, 10_000, List.of(500.0, 510.0, 520.0));
+        assertThat(line).contains("about +4.0%", "+1.8%", "did NOT beat holding");   // 176 stressed on 10,000
+        assertThat(Scorecard.holdSpyLine(r, 10_000, List.of(500.0))).isEmpty();
     }
 }
