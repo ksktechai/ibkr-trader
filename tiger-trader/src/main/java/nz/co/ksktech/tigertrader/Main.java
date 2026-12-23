@@ -161,6 +161,13 @@ public final class Main {
     /** The Friday pass/fail scorecard for each strategy, from its trades.csv. Read-only. */
     static String scorecard(Path data, LocalDate today, double capital, double stress, String monthlyVersion,
                             String sameDayVersion, boolean sameDayOn) {
+        return scorecard(data, today, capital, Double.parseDouble(env("TIGER_SAMEDAY_SCORECARD_CAPITAL_USD",
+                Double.toString(capital))), stress, monthlyVersion, sameDayVersion, sameDayOn);
+    }
+
+    /** As above, with the same-day strategy judged against its own capital (it is paper-only, outside the live plan). */
+    static String scorecard(Path data, LocalDate today, double capital, double sameDayCapital, double stress,
+                            String monthlyVersion, String sameDayVersion, boolean sameDayOn) {
         StringBuilder sb = new StringBuilder("Tiger paper scorecard " + today + " (stressed fills, vs USD "
                 + Math.round(capital) + " real capital):\n");
         Scorecard.Result monthly = Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), today,
@@ -169,8 +176,9 @@ public final class Main {
         Path sd = data.resolve("sameday");
         if (sameDayOn || Files.exists(sd.resolve("trades.csv"))) {
             Scorecard.Result same = Scorecard.compute(Scorecard.Gates.sameDay(), new StateStore(sd, "SPY").trades(), today,
-                    capital, stress, sameDayVersion);
-            sb.append("\n").append(same.text()).append(holdSpy(same, capital, today));
+                    sameDayCapital, stress, sameDayVersion);
+            sb.append("\n").append(same.text()).append(sameDayCapital == capital ? "" : " (vs USD "
+                    + Math.round(sameDayCapital) + ", paper only)").append(holdSpy(same, sameDayCapital, today));
         }
         return sb.toString();
     }

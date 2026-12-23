@@ -124,6 +124,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    C MERGED to main 2026-12-23 (owner OK): broker/MarketData (11 read-only methods) + broker/OrderGateway (12), BrokerGateway extends
    both (adapters unchanged; IBKR adapter compiled against TwsApi.jar 10.50). ResearchRunner, BacktestRunner and the
    forward record take MarketData only (GatewaySplitTest); exact ORB/small-cap brackets pinned by characterisation tests.
+   Tiger LIVE-SIZE paper (owner OK 2026-12-23): fees ~USD 12 a round trip (not 3-4) rule out 1-wide spreads; monthly
+   now 3-wide SPY/QQQ/IWM, max open 2, max loss + weekly limit USD 250, scorecard capital = planned live amount; same-day unchanged,
+   paper-only, own scorecard capital (TIGER_SAMEDAY_SCORECARD_CAPITAL_USD 10000). StateStore records the rules
+   version at ENTRY (opened_rules); the two 5-wide spreads of 22 Dec close as opened-before-2026-12-23.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

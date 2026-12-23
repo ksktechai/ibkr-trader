@@ -38,7 +38,14 @@ public final class StateStore {
         this.stateFile = symbol == null ? "state.properties" : "state-" + symbol + ".properties";
     }
 
-    /** The {@link RulesVersion} written on every trade this store closes. */
+    /** Written on trades whose spread was opened before rules versions were recorded at entry (2026-12-23). */
+    public static final String OPENED_BEFORE_RECORDING = "opened-before-2026-12-23";
+
+    /**
+     * The current {@link RulesVersion}. A spread records the version in force when it OPENS, and its trade row
+     * carries that version when it closes, so changing the rules while a spread is open can't count it under the new
+     * rules.
+     */
     public StateStore rulesVersion(String version) {
         this.rulesVersion = version == null ? "" : version;
         return this;
@@ -68,6 +75,9 @@ public final class StateStore {
 
     public void save(Position pos) {
         Properties p = load();
+        boolean newPosition = p.getProperty("status") == null || p.getProperty("status").isBlank();
+        if (newPosition) p.setProperty("opened_rules", rulesVersion);
+        else if (p.getProperty("opened_rules") == null) p.setProperty("opened_rules", OPENED_BEFORE_RECORDING);
         p.setProperty("underlying", pos.underlying());
         p.setProperty("expiry", pos.expiry().toString());
         p.setProperty("short_strike", pos.shortStrike().toPlainString());
@@ -88,14 +98,20 @@ public final class StateStore {
         String row = String.join(",", day.toString(), pos.underlying(), pos.expiry().toString(),
                 pos.shortStrike().toPlainString(), pos.longStrike().toPlainString(), Integer.toString(pos.qty()),
                 num(pos.longOpen()), num(pos.shortOpen()), num(pos.shortClose()), num(longClose), num(pos.credit()),
-                num(pos.fees() + lastFee), num(pnl), reason.replace(',', ';'), rulesVersion);
+                num(pos.fees() + lastFee), num(pnl), reason.replace(',', ';'), openedRules());
         appendTrade(row);
         Properties p = load();
         for (String k : List.of("underlying", "expiry", "short_strike", "long_strike", "qty", "status", "long_open",
-                "short_open", "short_close", "fees", "opened_on")) {
+                "short_open", "short_close", "fees", "opened_on", "opened_rules")) {
             p.remove(k);
         }
         store(p);
+    }
+
+    /** The rules version the open spread was opened under (see {@link #rulesVersion(String)}). */
+    String openedRules() {
+        String v = load().getProperty("opened_rules");
+        return v == null ? OPENED_BEFORE_RECORDING : v;
     }
 
     public Optional<LocalDate> lastEntryAttempt() {

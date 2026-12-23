@@ -101,14 +101,18 @@ services:
       CHECK_ONLY: ${CHECK_ONLY:-false}
       SMOKE_TEST: ${SMOKE_TEST:-false}
       TIGER_TRADER_UNDERLYINGS: ${TIGER_TRADER_UNDERLYINGS:-SPY,QQQ,IWM}   # index ETFs only (no earnings)
-      TIGER_TRADER_MAX_OPEN: ${TIGER_TRADER_MAX_OPEN:-3}
+      # Live-size paper (owner 2026-12-23): 3-wide spreads for a small account. Tiger fees ~USD 12 a
+      # round trip make narrower spreads lose money; see docs/TIGER-TRADER.md "Sizing for a small account".
+      TIGER_TRADER_WIDTHS: ${TIGER_TRADER_WIDTHS:-SPY:3,QQQ:3,IWM:3}   # min credit scales to 20% of width (0.60)
+      TIGER_TRADER_MAX_OPEN: ${TIGER_TRADER_MAX_OPEN:-2}
       # Same-day (0DTE) strategy: off until you switch it on (docs/TIGER-TRADER.md, "Same-day strategy")
       TIGER_SAMEDAY_ENABLED: ${TIGER_SAMEDAY_ENABLED:-false}
       TIGER_SAMEDAY_DAILY_LOSS_USD: ${TIGER_SAMEDAY_DAILY_LOSS_USD:-150}
-      TIGER_SCORECARD_CAPITAL_USD: ${TIGER_SCORECARD_CAPITAL_USD:-10000}   # Friday scorecard: drawdown vs this real capital
+      TIGER_SCORECARD_CAPITAL_USD: ${TIGER_SCORECARD_CAPITAL_USD:-2000}    # Friday scorecard: drawdown vs the planned live Tiger capital
+      TIGER_SAMEDAY_SCORECARD_CAPITAL_USD: ${TIGER_SAMEDAY_SCORECARD_CAPITAL_USD:-10000}   # same-day: paper only, not in the live plan
       TIGER_SCORECARD_STRESS: ${TIGER_SCORECARD_STRESS:-0.03}             # extra cost per option share per order
-      TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-500}
-      TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-500}
+      TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-250}
+      TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-250}
       # No NEW spreads on these days (exits keep running), e.g. while the computer is off for travel
       TIGER_TRADER_PAUSE_ENTRIES: ${TIGER_TRADER_PAUSE_ENTRIES:-}
       TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt

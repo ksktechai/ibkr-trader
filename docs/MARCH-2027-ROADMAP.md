@@ -2,7 +2,7 @@
 
 Decided by the owner on 2026-12-23: a small live amount per broker; **Tiger options are part of the go-live**. The owner expects early losses and
 starts small on purpose: the aim is to learn how far the system can go, not to earn from day one. Every strategy
-must still be sized so it works at USD 1,000 (or say plainly that it needs USD 2,000).
+must still be sized for a small account.
 
 Go-live is **conditional**: a strategy goes live only if it passes its pre-registered pass mark. "Nothing passed"
 is a valid March outcome; then live stays off and paper continues.
@@ -19,10 +19,12 @@ Mac mini resilience 15% · monitoring and reporting 10%.
   live test of the plumbing with a small expected cost, and scale only after live results match paper.
 - **IBKR cash account:** about one intraday round trip a day on settled cash, no shorting, no leverage. Hence one
   active IBKR paper strategy.
-- **Tiger:** the paper spreads are 5 wide (USD 500 max loss, up to 3 open). At USD 1,000 they must be about 1 wide
-  (~USD 100 at risk), 1-2 open, weekly loss limit ~USD 100. Fees (~USD 3-4 a round trip) are a far bigger share of a
-  ~USD 20 credit, so this is effectively a new strategy: switch paper to the live sizing early (owner OK needed,
-  rules version bump, scorecard restarts) so March judges what will actually trade.
+- **Tiger (corrected 2026-12-23):** Tiger fees are about **USD 12 a round trip** (USD 6.05 to open two legs on paper),
+  not the USD 3-4 first estimated. Measured on the 22 Dec SPY chain: 1-wide spreads collect ~USD 20 (fees 60%+: they
+  lose money even on winners), 2-wide ~USD 46 (26%), 3-wide ~USD 64 (19%), 5-wide ~USD 105 (11%). Owner's choice:
+  **3-wide monthly spreads for a small account** (worst case ~USD 240 each, 2 open, weekly limit USD 250),
+  switched on paper on 2026-12-23 so March judges the version that would trade. **Same-day spreads stay paper-only,
+  outside the live plan**: they only clear the fees at 5 wide (worst case ~USD 450 a trade).
 
 ## Timeline
 

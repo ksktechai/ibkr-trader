@@ -89,6 +89,29 @@ The "started" message then has a "Same-day:" line with the rules. Switch it off 
 undo several wins and fees eat small credits; one recent SPY 0DTE backtest won 70% of days and still lost money after
 costs. This paper run is how we find out for these rules.
 
+## Sizing for a small account (2026-12-23)
+
+Tiger's fees are about **USD 12 a round trip** for a spread (four leg orders; the paper account charged USD 6.05 to
+open two legs). That sets the smallest workable spread. Measured on the 22 Dec 2026 SPY chain (38 days, short put
+at about 30 delta):
+
+| Width | Credit (mid) | Credit at bid/ask | Worst case | Fees vs credit |
+|---|---|---|---|---|
+| 1 | USD 20 | USD 10 | USD 80 | 60%+: loses money even on winners |
+| 2 | USD 46 | USD 35 | USD 154 | 26% |
+| **3 (current)** | **USD 64** | **USD 54** | **USD 236** | **19%** |
+| 5 (before) | USD 105 | USD 95 | USD 395 | 11% |
+
+Current paper settings (`docker-compose.yml`): 3-wide on SPY, QQQ and IWM, minimum credit 0.60 (20% of the width),
+at most 2 open, max loss and weekly loss limit USD 250, scorecard capital = the planned live amount.
+
+Same-day spreads only clear the fees at 5 wide (credits at 10:30: USD 15 at 1 wide, 25 at 2, 32 at 3), so they keep
+their size, stay paper-only and are judged against their own capital (`TIGER_SAMEDAY_SCORECARD_CAPITAL_USD`).
+
+**Rules version at entry.** Each spread records the rules version in force when it opens and keeps it when it
+closes, so a settings change can't count an older spread under the new rules. Spreads opened before this was
+recorded (the 5-wide SPY and QQQ spreads of 22 Dec) close as `opened-before-2026-12-23` and count for no version.
+
 ## Scorecard: when is a strategy good enough?
 
 Every Friday at 16:10 New York (Saturday 2:40 am IST) the bot sends one pass/fail line per strategy, from its

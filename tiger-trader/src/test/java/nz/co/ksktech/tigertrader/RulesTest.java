@@ -142,4 +142,19 @@ class RulesTest {
                 new Broker.OptionPosition(LocalDate.of(2027, 1, 29), new BigDecimal("640"), "PUT", -1),
                 new Broker.OptionPosition(LocalDate.of(2027, 1, 29), new BigDecimal("635"), "PUT", 1));
     }
+
+    /** The live-size settings in docker-compose.yml (owner 2026-12-23): 3-wide spreads for a small account. */
+    @org.junit.jupiter.api.Test
+    void liveSizeSettingsGiveThreeWideSpreadsWithinTheLossCap() {
+        var rules = Rules.perSymbol(java.util.Map.of("TIGER_TRADER_UNDERLYINGS", "SPY,QQQ,IWM",
+                "TIGER_TRADER_WIDTHS", "SPY:3,QQQ:3,IWM:3", "TIGER_TRADER_MAX_LOSS_USD", "250",
+                "TIGER_TRADER_WEEKLY_LOSS_USD", "250"));
+        org.assertj.core.api.Assertions.assertThat(rules).hasSize(3);
+        for (Rules r : rules) {
+            org.assertj.core.api.Assertions.assertThat(r.width()).isEqualTo(3.0);
+            org.assertj.core.api.Assertions.assertThat(r.minCredit()).isEqualTo(0.60);
+            org.assertj.core.api.Assertions.assertThat((r.width() - r.minCredit()) * 100).isLessThanOrEqualTo(r.maxLossUsd());
+            org.assertj.core.api.Assertions.assertThat(r.weeklyLossUsd()).isEqualTo(250);
+        }
+    }
 }
