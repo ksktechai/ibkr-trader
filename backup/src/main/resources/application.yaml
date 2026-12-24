@@ -1,0 +1,26 @@
+# Every value can be set by an environment variable, e.g. BACKUP_KEEP (docs/BACKUP.md).
+backup:
+  source-dir: /source            # one folder per bot, mounted read-only
+  data-dir: /app/data            # this app's own volume: the Google sign-in and which day is done
+  sources: trader,tiger-collector,tiger-trader
+  required: trader               # these must never be empty; an empty other one is skipped (that bot isn't used)
+  keep: 14                       # newest copies kept per bot; older ones go to the Drive bin
+  folder: taihoro-backup-app
+  client-file: /run/keys/google_oauth_client.json
+  google:
+    auth-url: https://accounts.google.com/o/oauth2/v2/auth
+    token-url: https://oauth2.googleapis.com/token
+    api-url: https://www.googleapis.com
+    upload-url: https://www.googleapis.com
+  connect:
+    bind: 0.0.0.0                # inside the container; Docker publishes it on 127.0.0.1 only
+    port: 8765
+    timeout: 5M
+  telegram:
+    url: https://api.telegram.org
+    token-file: ${TELEGRAM_TOKEN_FILE:}
+    chat-id: ${TELEGRAM_CHAT_ID:}
+quarkus:
+  banner: {enabled: false}
+  log:
+    console: {format: "%d{yyyy-MM-dd HH:mm:ss} %-5p %s%e%n"}

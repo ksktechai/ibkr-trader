@@ -198,7 +198,7 @@ docker compose exec trader cat /app/data/journal.jsonl     # trade journal
 docker compose exec trader ls -la /app/data                # PAUSED appears here when paused
 ```
 `docker compose down -v` would delete it; plain `down`/`up` keeps it.
-Back it up with `scripts/backup.sh` ([docs/BACKUP.md](docs/BACKUP.md)).
+The backup app copies it to Google Drive every trading day ([docs/BACKUP.md](docs/BACKUP.md)).
 
 ### Emergency stop
 `/pause` on Telegram, or `docker compose stop trader`. Open positions keep their stop and target at IBKR.

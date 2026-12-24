@@ -42,7 +42,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Independent heartbeat (outside the Mac) | ❌ | E.g. a dead-man's-switch ping service; alerts if the Mac goes quiet |
 | Emergency alerts | ✅ | Telegram + JobWatch / Watchdog "expected work missing" |
 | Daily broker reconciliation | 🟡 | IBKR paper vs backtest daily (16:20 NY); broker-statement reconciliation not yet |
-| Backup and recovery of data volumes | 🟡 | `scripts/backup.sh`, daily once installed ([BACKUP.md](BACKUP.md)). Open: try a restore |
+| Backup and recovery of data volumes | 🟡 | Backup app: daily to Google Drive, checksums compared ([BACKUP.md](BACKUP.md)). Open: first real run, try a restore |
 | Disk-full protection | ✅ | Log caps, `scripts/free-disk.sh` |
 
 ## Evidence

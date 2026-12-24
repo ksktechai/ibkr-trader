@@ -127,10 +127,35 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Copies the bots' data to Google Drive once per trading day (docs/BACKUP.md). Off unless started with
+  # --profile backup. Has no broker keys, sees the bots' data read-only, and Google shows it only its own files.
+  backup:
+    logging: *logging
+    profiles: ["backup"]
+    build: ./backup
+    restart: unless-stopped
+    environment:
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}   # newest copies kept per bot; older ones go to the Drive bin
+      TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+    volumes:
+      - trader-data:/source/trader:ro
+      - tiger-data:/source/tiger-collector:ro
+      - tiger-trader-data:/source/tiger-trader:ro
+      - backup-data:/app/data                # the Google sign-in and which day is done
+      - ./secrets/google_oauth_client.json:/run/keys/google_oauth_client.json:ro
+      - ./secrets/telegram_token.txt:/run/keys/telegram_token.txt:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]               # may read files of the bots' users; may not change any
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
   trader-data:
   tiger-data:
   tiger-trader-data:
+  backup-data:
 
 secrets:
   ib_password:

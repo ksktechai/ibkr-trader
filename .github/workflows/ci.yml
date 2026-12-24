@@ -20,3 +20,6 @@ jobs:
       # strategy, risk, engine, journal, Telegram, backtester (all against the simulated broker).
       - name: Unit tests
         run: mvn -B -ntp test
+      - name: Backup app tests
+        working-directory: backup
+        run: mvn -B -ntp test

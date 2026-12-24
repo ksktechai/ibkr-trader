@@ -174,8 +174,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    a fake gateway: paper drill still open. Small-cap exit test registered 2026-12-24 (docs/SMALLCAP-EXIT-TEST.md; 2R/3R/none, never add variants).
    Random-entry test registered 2026-12-24 (docs/RANDOM-ENTRY-TEST.md; same day, any scanned stock, any minute; run with the exit test, never
    before the sample is complete, never add variants).
-   Backup (scripts/backup.sh, docs/BACKUP.md; BACKUP_DIR in .env): the three data volumes as checked tar.gz files; "install" = hourly
-   macOS launchd job, one backup per NY trading day + Telegram line. A real restore still open. No database for now: files are the source, a database could be filled from them later.
+   Backup app (backup/, profile "backup", docs/BACKUP.md; backup/app, merged to main 2026-12-24, owner OK): separate Quarkus project, volumes read-only, no broker code or
+   keys; daily after 18:00 NY to Google Drive with scope drive.file (never widen it), MD5 compared, old copies to the Drive bin (never a permanent delete).
+   Build/test: cd backup && mvn test. Tried only against a fake Google. scripts/backup.sh = the same by hand to a folder. A real restore still open.
+   No database for now: files are the source.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

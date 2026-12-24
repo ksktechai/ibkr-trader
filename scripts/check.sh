@@ -18,7 +18,7 @@ cd "$(dirname "$0")/.."
 
 # The running trader uses IBKR client ID 17; the check needs a different one or IBKR refuses the connection.
 CHECK_CLIENT_ID="${CHECK_CLIENT_ID:-18}"
-PROFILES=(--profile tiger --profile tiger-trader)
+PROFILES=(--profile tiger --profile tiger-trader --profile backup)
 
 bold() { printf '\n\033[1m== %s ==\033[0m\n' "$*"; }
 ok() { printf '\033[32mOK\033[0m   %s\n' "$*"; }
