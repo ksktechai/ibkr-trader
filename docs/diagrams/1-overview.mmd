@@ -52,6 +52,8 @@ flowchart TB
     disk -. "read-only" .-> bk
     tdisk -. "read-only" .-> bk
     bk == "HTTPS" ==> gdrive
+    bk -- "one line a day" --> tgcloud
+    tigerbox -- "alerts" --> tgcloud
 
     classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
     classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
