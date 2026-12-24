@@ -19,7 +19,7 @@ time below is 1 hour earlier). Weekdays only; US market holidays have no trading
 | 9:00 pm, 9:30 pm, 11:30 pm, 1:30 am | 10:30 am, 11:00 am, 1:00 pm, 3:00 pm | Optional Tiger collector: small same-day chain snapshots of SPY, QQQ, IWM ([TIGER.md](TIGER.md)) |
 | 2:00 am | 3:30 pm | Optional Tiger collector: option chains of the 13-symbol watchlist saved ([TIGER.md](TIGER.md)) |
 | 8:15 pm - 2:20 am | 9:45 am - 3:50 pm | Optional Tiger paper options bot, monthly spreads (SPY, QQQ, IWM): checks every 5 minutes; a new spread only 8:30 pm - 1:30 am ([TIGER-TRADER.md](TIGER-TRADER.md)) |
-| 9:00 pm - 9:30 pm | 10:30 am - 11:00 am | Optional same-day (0DTE) strategy, if switched on: one put spread expiring today per ETF on an up morning |
+| 9:00 pm - 9:30 pm | 10:30 am - 11:00 am | Optional same-day (0DTE) strategy, if switched on: one put spread expiring today per ETF on an up morning, never on a half day |
 | 2:15 am | 3:45 pm | Same-day strategy: everything still open is closed |
 | 2:40 am Saturday | 4:10 pm Friday | Tiger paper scorecard: pass/fail gates per strategy ([TIGER-TRADER.md](TIGER-TRADER.md#scorecard-when-is-a-strategy-good-enough)) |
 | 2:20 am | 3:50 pm | Sell everything still open |
@@ -34,7 +34,7 @@ time below is 1 hour earlier). Weekdays only; US market holidays have no trading
 | ≈10:45 am | ≈12:15 am | IBKR nightly reset; the bot reconnects by itself |
 
 Half days (e.g. 24 December): the market closes 1:00 pm New York (11:30 pm IST) and the bot sells at 12:50 pm New
-York (11:20 pm IST).
+York (11:20 pm IST). The Tiger paper bot opens no same-day trade and stops its monthly checks at 1:00 pm New York.
 
 Why entries stop at 10:30 New York: small-cap breakouts happen in the first hour while news and volume are fresh;
 later, volume fades and breakouts fail more often. It's a setting (`trader.smallcap.entry-end`); the paper test's

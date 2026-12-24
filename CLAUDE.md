@@ -133,6 +133,11 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    limit counts open spreads (OpenMarks, open spreads checked first, new spread marked with its fees, unpriced open
    spread blocks entries); RulesVersion.REVISION "2026-12-23 weekly limit counts open spreads". Open owner decision:
    scorecard DD gate 8% (USD 160) < one spread's worst case (~USD 250). Break-even win rate ~87.5% with fees.
+   2026-12-24 (owner OK): Tiger's greeks/IV are FROZEN all day (never use them intraday): LiveDelta (put-call parity +
+   Black-76 from bid/ask, applied in TigerApi.chain) feeds both strategies; EarlyClose = NYSE half days: no same-day trade,
+   monthly checks stop 13:00. REVISION "2026-12-24 delta from live prices, no same-day trade on half days". Same-day: owner
+   advised to set TIGER_SAMEDAY_ENABLED=false; right-strike credits ~0.26-0.31 at 5 wide (22 Dec) < 0.55 minimum.
+   Re-judge after a few weeks of saved chains. Both 22 Dec spreads were picked with the frozen delta; they run on.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

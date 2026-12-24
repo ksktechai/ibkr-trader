@@ -7,7 +7,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Item | Status | Notes |
 |---|---|---|
 | Live capital | ✅ decided | a small amount per broker (Tiger fees make 3-wide spreads the smallest workable size); early losses expected (2026-12-23) |
-| Tiger in the go-live | ✅ decided | Monthly spreads only, 3-wide for a small account (paper switched 2026-12-23); same-day stays paper-only |
+| Tiger in the go-live | ✅ decided | Monthly spreads only, 3-wide for a small account (paper switched 2026-12-23); same-day stays paper-only and is best left off since 2026-12-24 (credits too small at the right strike) |
 | Strategy passed its pre-registered pass mark | ❌ | None yet |
 | IBKR cash account, separate bot user, order-size precautions at IBKR | ❌ | From the earlier review |
 

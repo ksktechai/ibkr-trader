@@ -168,4 +168,18 @@ class SameDayTraderTest {
                 "no new trades 2027-01-06 to 2027-01-08");
         assertThat(r.paused(LocalDate.of(2027, 1, 7))).isTrue();
     }
+
+    /** 24 Dec 2026 closes at 13:00: a trade opened at 10:30 could never reach the 15:45 close-out. */
+    @Test
+    void noTradeOnAHalfDay() {
+        LocalDate half = LocalDate.of(2026, 12, 24);
+        ZonedDateTime at = half.atTime(10, 30).atZone(NY);
+        broker.spot = FakeBroker.spotAt(700, at.toInstant(), 696);
+        broker.expirations = List.of(half);
+        broker.chains.put(half, List.of(FakeBroker.put(half, 690, 1.20, 1.24, -0.18), FakeBroker.put(half, 685, 0.55, 0.60, -0.09)));
+        fills();
+        sd.cycle(at);
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("closes early");
+    }
 }

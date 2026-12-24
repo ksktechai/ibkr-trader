@@ -129,6 +129,11 @@ snapshot_ny,underlying,underlying_price,price_source,expiry,days,strike,right,bi
 2026-12-22T15:45,SPY,600,delayed,2026-12-22,0,560,PUT,2,2.2,2.1,1,10,100,0.2,-0.5,0.01,-0.05,0.1,100
 ```
 
+**Don't use `iv`, `delta`, `gamma`, `theta` and `vega` from these files for anything during the day:** Tiger's greeks and
+volatility stay the same all day (found 24 Dec 2026). Work them out from bid/ask instead, as the trader does
+([TIGER-TRADER.md](TIGER-TRADER.md#delta-comes-from-live-prices-2026-12-24)). On half days the 13:00, 15:00 and 15:30
+snapshots show the last quotes before the early close.
+
 `price_source` says whether the underlying price was `realtime` or `delayed`.
 
 **Tiger's limits:** delayed stock prices are limited to 10 a minute for the whole Tiger account, shared by the

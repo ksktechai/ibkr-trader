@@ -1,6 +1,6 @@
 # Tiger paper options trader (paper only)
 
-Added 22 Dec 2026. A small bot that trades **put credit spreads on SPY, QQQ and IWM, one per symbol (at most three open)**, and optionally a **same-day (0DTE) strategy** on the same ETFs (see below), on Tiger Brokers' **paper
+Added 22 Dec 2026. A small bot that trades **put credit spreads on SPY, QQQ and IWM, one open at a time**, and optionally a **same-day (0DTE) strategy** on the same ETFs (see below), on Tiger Brokers' **paper
 (demo) account**, so we can learn how the strategy behaves with real prices and fake money. It is separate from the
 IBKR bot and from the read-only [option collector](TIGER.md).
 
@@ -17,19 +17,19 @@ limit is weekly; the code calls this strategy `Trader` and the weekly limit `wee
 
 | | Rule |
 |---|---|
-| What | Sell a put, buy the put 5 dollars lower (IWM: 3 dollars), same expiry: a "bull put spread". You receive a credit up front |
-| Symbols | SPY, QQQ and IWM since 22 Dec 2026 (SPY only before): index ETFs, so no earnings surprises. One spread per symbol, at most three open |
+| What | Sell a put, buy the put 3 dollars lower, same expiry: a "bull put spread". You receive a credit up front |
+| Symbols | SPY, QQQ and IWM since 22 Dec 2026 (SPY only before): index ETFs, so no earnings surprises. One spread open at a time (since 23 Dec 2026) |
 | When | Once a day per symbol, between 10:00 and 15:00 New York (8:30 pm and 1:30 am IST), only when that symbol has no spread open |
 | Filter | Only when that ETF is above its average close of the last 20 days |
-| Which | Expiry 30-45 days out (nearest to 38); the short put is the one nearest to 30 delta (about a 70% chance of expiring worthless) |
-| Size | 1 spread per symbol. The credit must be at least 20% of the width (1.00 on SPY/QQQ, 0.60 on IWM) and the most it can lose at most USD 500 per spread |
+| Which | Expiry 30-45 days out (nearest to 38); the short put is the one nearest to 30 delta (about a 70% chance of expiring worthless), worked out from live option prices ([why](#delta-comes-from-live-prices-2026-12-24)) |
+| Size | 1 spread at a time. The credit must be at least 20% of the width (0.60) and the most it can lose at most USD 250 per spread |
 | Prices | Judged on prices you can actually trade at (since 22 Dec 2026): the short put fill minus the long put fill must reach the minimum credit, and take profit and stop use the real cost to close (short put ask minus long put bid), not the mid price. When a quote is too wide to trust, that check uses the mid price and the log says so |
 | Take profit | When it can be bought back for half the credit or less |
 | Stop loss | When the loss reaches twice the credit (spread worth 3x the credit) |
 | Time exit | 21 days before expiry, whatever happens: no expiry-week or assignment risk |
-| Weekly limit | No new spread on any symbol once this week's closed trades (all symbols together) have lost USD 500 |
+| Weekly limit | No new spread once this week's closed trades plus the open spreads' current losses reach USD 250 |
 
-Example: SPY 700; sell the 690 put for 4.05 and buy the 685 put for 2.95: credit 1.10 (USD 110). Best case +110,
+Example (drawn 5 wide, as traded until 23 Dec): SPY 700; sell the 690 put for 4.05 and buy the 685 put for 2.95: credit 1.10 (USD 110). Best case +110,
 take profit at about +55, stop at about -220, worst case -390.
 
 **How it trades the legs.** Not as one combined order (Tiger's paper account may not support them yet), but one leg
@@ -48,7 +48,8 @@ places no more orders until you've looked. See [Resuming after a HALT](#resuming
 
 ## Same-day strategy (0DTE, optional)
 
-Added 22 Dec 2026, **off until you switch it on**. A second strategy in the same bot, to find out whether same-day
+Added 22 Dec 2026, **off until you switch it on**. Recommended off since 24 Dec 2026: with correct deltas its credits
+are far below the 0.55 minimum ([details](#delta-comes-from-live-prices-2026-12-24)). A second strategy in the same bot, to find out whether same-day
 option selling makes money after fees. It has its own records and limits, so its results never mix with the monthly
 strategy's.
 
@@ -57,8 +58,8 @@ strategy's.
 | | Rule |
 |---|---|
 | Symbols | SPY, QQQ, IWM (they have options expiring every trading day). One same-day trade per symbol per day |
-| Entry | 10:30-11:00 New York (9:00-9:30 pm IST), only on an **up morning**: the ETF above today's open |
-| Trade | Put credit spread **expiring today**: sell the put nearest 17.5 delta (12-25 allowed), buy the one 5 dollars lower (IWM 2) |
+| Entry | 10:30-11:00 New York (9:00-9:30 pm IST), only on an **up morning**: the ETF above today's open. Never on a half day (13:00 close), because the 15:45 close-out would come too late |
+| Trade | Put credit spread **expiring today**: sell the put nearest 17.5 delta (12-25 allowed, from live option prices), buy the one 5 dollars lower (IWM 2) |
 | Minimum credit | 0.55 (USD 55), so fees (about USD 13 a round trip) stay under 25%. IWM's narrow spread will rarely qualify |
 | Take profit | When it can be bought back for half the credit |
 | Stop | When the spread is worth 2x the credit: the loss then equals the credit |
@@ -121,12 +122,34 @@ USD 128 at the stop (buy-back at 3x the credit). Break-even win rate: 80% withou
 with the scorecard's extra USD 12 stress. Exits at 21 days left give in-between results, so these are approximate.
 Whether 30-delta spreads win that often has not been measured here (one day of chains).
 
-Same-day spreads only clear the fees at 5 wide (credits at 10:30: USD 15 at 1 wide, 25 at 2, 32 at 3), so they keep
-their size, stay paper-only and are judged against their own capital (`TIGER_SAMEDAY_SCORECARD_CAPITAL_USD`).
+Same-day spreads **do not clear the fees even at 5 wide** once the strike is right (corrected 2026-12-24, see below);
+they stay paper-only and are judged against their own capital (`TIGER_SAMEDAY_SCORECARD_CAPITAL_USD`).
 
 **Rules version at entry.** Each spread records the rules version in force when it opens and keeps it when it
 closes, so a settings change can't count an older spread under the new rules. Spreads opened before this was
 recorded (the 5-wide SPY and QQQ spreads of 22 Dec) close as `opened-before-2026-12-23` and count for no version.
+
+## Delta comes from live prices (2026-12-24)
+
+**Tiger's own delta does not move during the day.** On 22 Dec every SPY, QQQ and IWM option had exactly the same delta
+(and implied volatility) at 10:30, 11:00, 13:00 and 15:00, while prices moved. The bot picks strikes by delta, so it
+picked the wrong ones. At 10:30 its same-day rule pointed to a QQQ put with a real delta of 0.68, not 0.17 (no trade:
+a down morning); on 23 Dec it pointed to puts so far away that the credit was 0.07.
+
+Now `LiveDelta` works out each put's delta from the chain's own bid/ask prices: put-call parity gives the current share
+price, and each put's price gives its volatility and delta. Without enough two-sided quotes there is no delta and no
+trade. Checked on one day of saved chains: the old picks were up to 0.5 delta away from the target.
+
+- **Monthly:** still tradable, but credits sit just above the 0.60 minimum, so some days will be skipped.
+- **Same-day:** USD 26-31 at 5 wide against about USD 12 of fees, and below the 0.55 minimum: with the right strike it
+  would hardly ever trade. One day of data so far; judge again after a few weeks of saved same-day chains.
+- The two spreads opened on 22 Dec used Tiger's delta; they run on under their own rules.
+
+**Half days** (`EarlyClose`: the day after Thanksgiving, 24 December and 3 July when they fall on Monday to Thursday):
+no same-day trades, and the monthly checks stop at 13:00 New York.
+
+Both changes are rules revision "2026-12-24 delta from live prices, no same-day trade on half days", so the scorecard
+starts from zero (no trade had counted yet).
 
 ## Scorecard: when is a strategy good enough?
 
@@ -268,7 +291,7 @@ An open spread stays in the paper account; when the bot starts again it picks it
 
 ## Settings (optional, in `.env`)
 
-`TIGER_SCORECARD_CAPITAL_USD` (10000) and `TIGER_SCORECARD_STRESS` (0.03): the Friday scorecard. `TIGER_TRADER_UNDERLYINGS` (`SPY,QQQ,IWM`; only these three are allowed until single stocks get an earnings filter), `TIGER_TRADER_MAX_OPEN` (3), `TIGER_TRADER_MAX_LOSS_USD` (500), `TIGER_TRADER_WEEKLY_LOSS_USD` (500), `TIGER_TRADER_PAUSE_ENTRIES`
+`TIGER_SCORECARD_CAPITAL_USD` (2000) and `TIGER_SCORECARD_STRESS` (0.03): the Friday scorecard. `TIGER_TRADER_UNDERLYINGS` (`SPY,QQQ,IWM`; only these three are allowed until single stocks get an earnings filter), `TIGER_TRADER_MAX_OPEN` (1), `TIGER_TRADER_MAX_LOSS_USD` (250), `TIGER_TRADER_WEEKLY_LOSS_USD` (250), `TIGER_TRADER_PAUSE_ENTRIES`
 (for example `2027-01-02..2027-01-08`: no new spreads on those New York dates, exits keep running; set it before
 time away with the computer off, then `docker compose --profile tiger-trader up -d tiger-trader`; empty for none). The strategy itself (delta, width, days,
 take profit, stop) is fixed in code (`Rules.java`) so paper results stay comparable; change it only together with

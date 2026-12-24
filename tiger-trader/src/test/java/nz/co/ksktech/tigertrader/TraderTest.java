@@ -321,4 +321,20 @@ class TraderTest {
         m.clear("QQQ");
         assertThat(m.total("SPY")).isZero();
     }
+
+    /** On a half day the open spread is managed until 13:00 New York and left alone after that. */
+    @Test
+    void halfDayStopsAtTheEarlyClose() {
+        fills();
+        trader.cycle(AT_10);
+        assertThat(broker.orders).hasSize(2);
+        chain(9.00, 9.10, 5.00, 5.10);   // far past the stop loss
+        ZonedDateTime half = ZonedDateTime.of(2026, 12, 24, 13, 5, 0, 0, NY);
+        broker.spot = FakeBroker.spotAt(680, half.toInstant());
+        trader.cycle(half);
+        assertThat(broker.orders).hasSize(2);
+        broker.spot = FakeBroker.spotAt(680, half.minusHours(1).toInstant());
+        trader.cycle(half.minusHours(1));
+        assertThat(broker.orders.size()).isGreaterThan(2);
+    }
 }

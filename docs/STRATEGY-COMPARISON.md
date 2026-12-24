@@ -116,7 +116,7 @@ stop ≤ 6%, target 2R, entry 09:31-10:30, unfilled entries cancelled after 5 mi
 ## 5. Tiger options, paper (since 2026-12-22)
 
 ### 5a. Monthly put credit spreads (30-45 days)
-SPY/QQQ/IWM, short ≈ 30 delta, 5 wide (IWM 3), credit ≥ 20% of width, only above the 20-day average; exit at 50%
+SPY/QQQ/IWM, short ≈ 30 delta (from live prices since 2026-12-24), 3 wide since 2026-12-23 (before: 5, IWM 3), credit ≥ 20% of width, only above the 20-day average; exit at 50%
 profit, 2× credit loss, or 21 days left. Rules revision "2026-12-22 real prices".
 - **Open:** SPY 715/710 put spread, expiry 2027-01-29, opened 2026-12-22 (short 9.00, long 7.65 → credit 1.35,
   fees 6.05). QQQ 657/652, same expiry (short 13.63, long 12.16 → credit 1.47, fees 6.05). IWM: no entry (IWM 266.03 was below its 20-day average 268.56).

@@ -22,9 +22,9 @@ Mac mini resilience 15% · monitoring and reporting 10%.
 - **Tiger (corrected 2026-12-23):** Tiger fees are about **USD 12 a round trip** (USD 6.05 to open two legs on paper),
   not the USD 3-4 first estimated. Measured on the 22 Dec SPY chain: 1-wide spreads collect ~USD 20 (fees 60%+: they
   lose money even on winners), 2-wide ~USD 46 (26%), 3-wide ~USD 64 (19%), 5-wide ~USD 105 (11%). Owner's choice:
-  **3-wide monthly spreads for a small account** (worst case ~USD 240 each, 2 open, weekly limit USD 250),
+  **3-wide monthly spreads for a small account** (worst case ~USD 240 each, 1 open, weekly limit USD 250),
   switched on paper on 2026-12-23 so March judges the version that would trade. **Same-day spreads stay paper-only,
-  outside the live plan**: they only clear the fees at 5 wide (worst case ~USD 450 a trade).
+  outside the live plan**: at the right strike they collect only ~USD 26-31 even at 5 wide, against ~USD 12 of fees (corrected 2026-12-24).
 
 ## Timeline
 

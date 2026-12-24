@@ -171,7 +171,7 @@ public final class TigerApi implements Broker {
                 if (g.getCall() != null) out.add(map(exp, g.getCall(), "CALL"));
             }
         }
-        return out;
+        return LiveDelta.apply(out);   // Tiger's own delta stays frozen all day
     }
 
     @Override

@@ -110,6 +110,11 @@ public final class SameDayTrader {
             notify.accept(u + ": no trade today, paused " + rules.pauseFrom() + " to " + rules.pauseUntil() + ".");
             return;
         }
+        if (EarlyClose.on(today)) {
+            notify.accept(u + ": no trade today, the market closes early (" + EarlyClose.CLOSE + " NY), before the "
+                    + rules.hardClose() + " close-out.");
+            return;
+        }
         if (dayPnl(today) <= -rules.dailyLossUsd()) {
             notify.accept(u + ": no trade, today's same-day loss limit is reached (" + Trader.money(dayPnl(today)) + ").");
             return;
@@ -164,8 +169,8 @@ public final class SameDayTrader {
             notify.accept(String.format("%s: no trade, max loss USD %.0f above USD %.0f.", u, maxLoss, rules.maxLossUsd()));
             return;
         }
-        log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, credit about %.2f (%.2f at bid/ask)", u,
-                spot.price(), spot.open(), desc, credit, CloseCost.realCredit(s, l)));
+        log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, short delta %.2f, credit about %.2f "
+                + "(%.2f at bid/ask)", u, spot.price(), spot.open(), desc, s.delta(), credit, CloseCost.realCredit(s, l)));
 
         Broker.Put longPut = new Broker.Put(u, today, longStrike);
         Executor.Fill lf = executor.work(longPut, true, 1, l.ask());

@@ -56,7 +56,7 @@ public interface Broker {
 
     List<LocalDate> expirations(String underlying);
 
-    /** Puts (and calls) of one expiry, with bid, ask and delta. */
+    /** Puts (and calls) of one expiry, with bid and ask; the puts' delta comes from those prices ({@link LiveDelta}). */
     List<OptionQuote> chain(String underlying, LocalDate expiry);
 
     /** Daily closes, oldest first, completed sessions only (not today's). */

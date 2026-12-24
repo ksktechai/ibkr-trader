@@ -11,8 +11,8 @@ flowchart TB
     sl["<b>2. Sell the long put</b><br/>(no bid: let it expire)"]:::safety
     done["<b>sameday/trades.csv</b><br/>+ Telegram: CLOSED, P&L"]:::io
 
-    gate{"<b>New trade?</b><br/>10:30 – 11:00 · once per ETF<br/>not paused · daily loss &lt; USD 150<br/>price above today's open"}:::logic
-    pick["<b>Pick today's spread</b><br/>expires today<br/>sell ~17.5 delta, buy 5 lower<br/>(IWM 2) · credit ≥ 0.55"]:::logic
+    gate{"<b>New trade?</b><br/>10:30 – 11:00 · once per ETF<br/>not paused · daily loss &lt; USD 150<br/>price above today's open<br/>not a half day"}:::logic
+    pick["<b>Pick today's spread</b><br/>expires today<br/>sell ~17.5 delta (live prices)<br/>buy 5 lower<br/>(IWM 2) · credit ≥ 0.55"]:::logic
     bl["<b>1. Buy the long put</b>"]:::safety
     ss{"<b>2. Sell the short put</b><br/>credit actually received<br/>≥ 0.55"}:::safety
     opened["<b>Telegram: OPENED</b><br/>credit, max loss"]:::io

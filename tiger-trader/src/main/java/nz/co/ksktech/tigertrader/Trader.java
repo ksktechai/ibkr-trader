@@ -114,6 +114,7 @@ public final class Trader {
         LocalTime t = ny.toLocalTime();
         if (ny.getDayOfWeek() == DayOfWeek.SATURDAY || ny.getDayOfWeek() == DayOfWeek.SUNDAY) return;
         if (t.isBefore(rules.checkFrom()) || t.isAfter(rules.checkUntil())) return;
+        if (EarlyClose.on(today) && !t.isBefore(EarlyClose.CLOSE)) return;   // half day: no orders into a closed market
         Optional<String> halt = halted();
         if (halt.isPresent()) {
             log.accept("halted: " + halt.get());
@@ -211,8 +212,8 @@ public final class Trader {
             return;
         }
         SpreadPicker.Candidate c = r.candidate().get();
-        log.accept(String.format("entry: %s %.2f above its %d-day average %.2f; %s; at bid/ask the credit would be %.2f",
-                rules.underlying(), spot.price(), rules.smaDays(), sma, c.describe(),
+        log.accept(String.format("entry: %s %.2f above its %d-day average %.2f; %s; short delta %.2f; at bid/ask the credit would be %.2f",
+                rules.underlying(), spot.price(), rules.smaDays(), sma, c.describe(), c.shortPut().delta(),
                 CloseCost.realCredit(c.shortPut(), c.longPut())));
 
         // 1. buy the long put first: from here on the risk is defined
