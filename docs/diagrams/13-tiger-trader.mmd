@@ -13,7 +13,7 @@ flowchart TB
     done["<b>trades.csv + Telegram</b><br/>CLOSED, P&L after fees"]:::io
 
     gate{"<b>New spread today?</b><br/>10:00 – 15:00 · once a day<br/>not paused · weekly loss OK, counting<br/>open spreads · none open<br/>ETF above 20-day average"}:::logic
-    pick["<b>Pick the spread</b><br/>expiry 30 – 45 days<br/>sell ~30 delta (live prices)<br/>buy 3 lower · credit ≥ 20%<br/>of width · max loss ≤ USD 250"]:::logic
+    pick["<b>Pick the spread</b><br/>expiry 30 – 45 days<br/>quotes checked, still moving<br/>sell ~30 delta (live prices)<br/>buy 3 lower · credit ≥ 20%<br/>of width · max loss ≤ USD 250"]:::logic
     bl["<b>1. Buy the long put</b><br/>limit, mid → ask"]:::safety
     ss{"<b>2. Sell the short put</b><br/>credit actually received<br/>≥ minimum credit"}:::safety
     opened["<b>state + Telegram</b><br/>OPENED, credit, max loss"]:::io

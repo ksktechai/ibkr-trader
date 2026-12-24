@@ -135,12 +135,25 @@ public final class SameDayTrader {
             return;
         }
         double width = rules.widths().get(u);
-        List<OptionQuote> puts = broker.chain(u, today).stream()
+        List<OptionQuote> before = broker.chain(u, today);
+        executor.pause(ChainMoves.WAIT_MILLIS);
+        List<OptionQuote> chain = broker.chain(u, today);
+        if (!ChainMoves.moved(before, chain)) {
+            notify.accept(u + ": no trade, no option price moved in " + ChainMoves.WAIT_MILLIS / 1000 + " s (frozen quotes?).");
+            return;
+        }
+        LiveDelta.Check check = LiveDelta.assess(chain, today, rules.maxLegSpread());
+        if (!check.ok()) {
+            notify.accept(u + ": no trade, option prices can't be trusted: " + check.problem() + ".");
+            return;
+        }
+        List<OptionQuote> puts = check.chain().stream()
                 .filter(q -> "PUT".equals(q.right()) && today.equals(q.expiry()) && q.strike() != null).toList();
         Optional<OptionQuote> shortQ = puts.stream()
                 .filter(q -> q.delta() != null && q.hasMarket() && Math.abs(q.delta()) >= rules.minDelta()
                         && Math.abs(q.delta()) <= rules.maxDelta())
-                .min(Comparator.comparingDouble(q -> Math.abs(Math.abs(q.delta()) - rules.targetDelta())));
+                .min(Comparator.comparingDouble((OptionQuote q) -> Math.abs(Math.abs(q.delta()) - rules.targetDelta()))
+                        .thenComparing(OptionQuote::strike));
         if (shortQ.isEmpty()) {
             notify.accept(u + ": no trade, no put between " + Math.round(rules.minDelta() * 100) + " and "
                     + Math.round(rules.maxDelta() * 100) + " delta with a market.");
@@ -158,19 +171,20 @@ public final class SameDayTrader {
             notify.accept(String.format("%s: no trade, quotes too wide (%.2f and %.2f).", u, s.width(), l.width()));
             return;
         }
-        double credit = Prices.round(s.mid() - l.mid());
+        double credit = Prices.midCredit(s, l);
         double maxLoss = Prices.round((width - credit) * 100);
         String desc = String.format("%s %s %s/%s put spread", u, today, Position.plain(s.strike()), Position.plain(longStrike));
-        if (credit < rules.minCredit()) {
-            notify.accept(String.format("%s: no trade, credit %.2f below %.2f (%s).", u, credit, rules.minCredit(), desc));
+        if (credit < rules.minCredit() - 1e-9) {
+            notify.accept(String.format("%s: no trade, credit %s below %.2f (%s).", u, Prices.text(credit), rules.minCredit(), desc));
             return;
         }
         if (maxLoss > rules.maxLossUsd()) {
             notify.accept(String.format("%s: no trade, max loss USD %.0f above USD %.0f.", u, maxLoss, rules.maxLossUsd()));
             return;
         }
-        log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, short delta %.2f, credit about %.2f "
-                + "(%.2f at bid/ask)", u, spot.price(), spot.open(), desc, s.delta(), credit, CloseCost.realCredit(s, l)));
+        log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, short delta %.2f, credit about %s "
+                + "(%.2f at bid/ask); %s; stock price from %s", u, spot.price(), spot.open(), desc, s.delta(), Prices.text(credit),
+                CloseCost.realCredit(s, l), check.describe(s, rules.targetDelta()), spot.time().atZone(zone).toLocalTime()));
 
         Broker.Put longPut = new Broker.Put(u, today, longStrike);
         Executor.Fill lf = executor.work(longPut, true, 1, l.ask());

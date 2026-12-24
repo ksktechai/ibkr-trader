@@ -41,6 +41,11 @@ public final class Executor {
         this.pollMillis = pollMillis;
     }
 
+    /** Waits without touching any order (between two looks at the prices). */
+    public void pause(long millis) {
+        sleeper.sleep(millis);
+    }
+
     /**
      * @param limit worst acceptable price: highest when buying, lowest when selling (null: up to the far side)
      */

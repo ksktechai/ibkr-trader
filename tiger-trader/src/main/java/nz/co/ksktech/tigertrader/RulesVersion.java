@@ -17,7 +17,7 @@ import java.util.List;
 public final class RulesVersion {
 
     /** Bump when entry/exit logic changes (not settings). 2026-12-22: fills and exits on real bid/ask prices. */
-    public static final String REVISION = "2026-12-24 delta from live prices, no same-day trade on half days";
+    public static final String REVISION = "2026-12-24b option quotes checked (3 clean strikes that agree, prices moving), exact mid credit";
 
     private RulesVersion() {
     }

@@ -136,10 +136,14 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    2026-12-24 (owner OK): Tiger's greeks/IV are FROZEN all day (never use them intraday): LiveDelta (put-call parity +
    Black-76 from bid/ask, applied in TigerApi.chain) feeds both strategies; EarlyClose = NYSE half days: no same-day trade,
    monthly checks stop 13:00. REVISION "2026-12-24 delta from live prices, no same-day trade on half days". Same-day: owner
-   advised to set TIGER_SAMEDAY_ENABLED=false; right-strike credits ~0.26-0.31 at 5 wide (22 Dec) < 0.55 minimum.
+   advised to set TIGER_SAMEDAY_ENABLED=false; right-strike credits ~0.26-0.30 at 5 wide (22 Dec) < 0.55 minimum.
    Re-judge after a few weeks of saved chains. Both 22 Dec spreads were picked with the frozen delta; they run on.
    2026-12-24 (owner OK): check.sh data also asks for live quotes of SPY/AAPL/IBM (MarketData.quoteAccess, QuoteProbe,
    check run only); not yet seen against the real gateway. Bars still decide.
+   2026-12-24 review of delta + scorecard (merged to main 2026-12-24, owner OK):
+   LiveDelta.assess fails closed (3 clean agreeing strikes, no duplicates/mixed expiries), ChainMoves (frozen chain, 30 s),
+   exact mid credit, vendor delta dropped in TigerApi.quotes, quote times logged only. 8% gate unchanged. REVISION "2026-12-24b ...".
+   Open: what Tiger's mid/mark timestamps mean; abandoned entries count as scorecard spreads (owner to decide).
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

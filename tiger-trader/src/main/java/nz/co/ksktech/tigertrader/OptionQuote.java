@@ -19,6 +19,10 @@ public record OptionQuote(LocalDate expiry, BigDecimal strike, String right, Dou
         return Prices.round((bid + ask) / 2);
     }
 
+    public OptionQuote withDelta(Double d) {
+        return new OptionQuote(expiry, strike, right, bid, ask, d);
+    }
+
     public double width() {
         return ask - bid;
     }

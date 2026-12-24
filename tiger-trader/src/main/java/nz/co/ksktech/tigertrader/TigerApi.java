@@ -161,9 +161,45 @@ public final class TigerApi implements Broker {
         OptionChainResponse r = withQuotes(() -> wire.call("optionChain " + symbol + " " + expiry, () -> check(client.execute(req)),
                 x -> x.getOptionChainItems() == null ? "none" : x.getOptionChainItems().stream()
                         .mapToInt(i -> i.getItems() == null ? 0 : i.getItems().size() * 2).sum() + " options"));
+        if (r.getOptionChainItems() != null) {
+            System.out.println("[tiger] quote times " + symbol + " " + expiry + ": " + quoteTimes(r.getOptionChainItems(), Instant.now()));
+        }
+        return quotes(r.getOptionChainItems(), zone);
+    }
+
+    /**
+     * How old Tiger says the two-sided quotes are, for the log only: whether these times mean "last quote" and whether
+     * they are always there is not known yet, so nothing is decided on them (docs/TIGER-TRADER.md).
+     */
+    static String quoteTimes(List<OptionChainItem> items, Instant received) {
+        List<Long> mid = new ArrayList<>(), mark = new ArrayList<>(), last = new ArrayList<>();
+        int n = 0;
+        for (OptionChainItem item : items) {
+            if (item.getItems() == null) continue;
+            for (OptionRealTimeQuoteGroup g : item.getItems()) {
+                for (OptionRealTimeQuote q : java.util.Arrays.asList(g.getPut(), g.getCall())) {
+                    if (q == null || q.getBidPrice() == null || q.getAskPrice() == null) continue;
+                    n++;
+                    if (q.getMidTimestamp() != null) mid.add(q.getMidTimestamp());
+                    if (q.getMarkTimestamp() != null) mark.add(q.getMarkTimestamp());
+                    if (q.getLastTimestamp() != null) last.add(q.getLastTimestamp());
+                }
+            }
+        }
+        return n + " two-sided; mid " + ages(mid, received) + "; mark " + ages(mark, received) + "; last trade " + ages(last, received);
+    }
+
+    private static String ages(List<Long> times, Instant received) {
+        if (times.isEmpty()) return "none";
+        List<Long> s = times.stream().map(t -> (received.toEpochMilli() - t) / 1000).sorted().toList();
+        return times.size() + " (age " + s.getFirst() + "/" + s.get(s.size() / 2) + "/" + s.getLast() + " s newest/median/oldest)";
+    }
+
+    /** Tiger's chain as plain quotes. Its delta is left out on purpose: it stays frozen all day. */
+    static List<OptionQuote> quotes(List<OptionChainItem> items, ZoneId zone) {
         List<OptionQuote> out = new ArrayList<>();
-        if (r.getOptionChainItems() == null) return out;
-        for (OptionChainItem item : r.getOptionChainItems()) {
+        if (items == null) return out;
+        for (OptionChainItem item : items) {
             LocalDate exp = Instant.ofEpochMilli(item.getExpiry()).atZone(zone).toLocalDate();
             if (item.getItems() == null) continue;
             for (OptionRealTimeQuoteGroup g : item.getItems()) {
@@ -171,7 +207,7 @@ public final class TigerApi implements Broker {
                 if (g.getCall() != null) out.add(map(exp, g.getCall(), "CALL"));
             }
         }
-        return LiveDelta.apply(out);   // Tiger's own delta stays frozen all day
+        return out;
     }
 
     @Override
@@ -333,7 +369,7 @@ public final class TigerApi implements Broker {
     private static OptionQuote map(LocalDate expiry, OptionRealTimeQuote q, String fallbackRight) {
         String right = q.getRight() == null ? fallbackRight : q.getRight().toUpperCase().startsWith("P") ? "PUT" : "CALL";
         return new OptionQuote(expiry, q.getStrike() == null ? null : new BigDecimal(q.getStrike()), right,
-                q.getBidPrice(), q.getAskPrice(), q.getDelta());
+                q.getBidPrice(), q.getAskPrice(), null);
     }
 
     static LocalDate parseDate(String d) {

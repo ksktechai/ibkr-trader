@@ -58,6 +58,7 @@ public final class Scorecard {
         LocalDate first = null;
         double net = 0;
         int older = 0;
+        java.util.Map<String, double[]> byExit = new java.util.TreeMap<>();   // reason -> count, net
         for (String line : rows) {
             String[] f = line.split(",", -1);
             if (f.length < 13 || f[0].equals("closed_on")) continue;
@@ -69,6 +70,9 @@ public final class Scorecard {
             int qty = Integer.parseInt(f[5]);
             double pnl = Double.parseDouble(f[12]);
             net += pnl;
+            double[] e = byExit.computeIfAbsent(f.length > 13 && !f[13].isBlank() ? f[13] : "no reason", k -> new double[2]);
+            e[0]++;
+            e[1] += pnl;
             pnls.add(pnl - 4 * stressPerLegShare * 100 * qty);
             dated.add(new MonteCarlo.Trade(d, pnl - 4 * stressPerLegShare * 100 * qty));
             days.add(d);
@@ -118,6 +122,8 @@ public final class Scorecard {
             sb.append(String.format("%n  profit factor %s (>= %.2f needed); worst drop USD %.0f = %.1f%% of USD %.0f (<= %.0f%%)",
                     Double.isInfinite(pf) ? "n/a (no losses yet)" : String.format("%.2f", pf), g.minProfitFactor(),
                     dd, ddPct, capitalUsd, g.maxDrawdownPct()));
+            sb.append("\n  by exit (net): ").append(String.join(", ", byExit.entrySet().stream()
+                    .map(x -> x.getKey() + " " + (int) x.getValue()[0] + " (" + Trader.money(Prices.round(x.getValue()[1])) + ")").toList()));
             if (n >= 10) sb.append("\n  ").append(mc.describe("USD "));
             if (v == Verdict.NOT_ENOUGH_DATA && !failed.isEmpty()) {
                 sb.append("\n  failing so far: ").append(String.join(", ", failed));

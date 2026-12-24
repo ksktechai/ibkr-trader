@@ -20,7 +20,7 @@ class EarlyCloseTest {
     @Test
     void fullDaysAndHolidays() {
         // 2026-07-03 and 2027-12-24 are Fridays: holidays, not half days; 2026-12-31 is a full day
-        for (String d : List.of("2026-07-03", "2027-12-24", "2026-12-23", "2026-12-28", "2026-12-31", "2026-11-20")) {
+        for (String d : List.of("2026-11-25", "2026-11-26", "2026-12-25", "2027-07-02", "2027-07-05", "2026-07-03", "2027-12-24", "2026-12-23", "2026-12-28", "2026-12-31", "2026-11-20")) {
             assertThat(EarlyClose.on(LocalDate.parse(d))).as(d).isFalse();
         }
     }

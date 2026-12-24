@@ -206,15 +206,29 @@ public final class Trader {
             notify.accept("Tiger trader: no expiry " + rules.minDays() + "-" + rules.maxDays() + " days out");
             return;
         }
-        SpreadPicker.Result r = picker.pick(broker.chain(rules.underlying(), expiry.get()), expiry.get());
+        List<OptionQuote> before = broker.chain(rules.underlying(), expiry.get());
+        executor.pause(ChainMoves.WAIT_MILLIS);
+        List<OptionQuote> chain = broker.chain(rules.underlying(), expiry.get());
+        if (!ChainMoves.moved(before, chain)) {
+            notify.accept("Tiger trader: no new spread, no option price moved in " + ChainMoves.WAIT_MILLIS / 1000
+                    + " s (frozen quotes?).");
+            return;
+        }
+        LiveDelta.Check check = LiveDelta.assess(chain, expiry.get(), rules.maxLegSpread());
+        if (!check.ok()) {
+            notify.accept("Tiger trader: no new spread, option prices can't be trusted: " + check.problem() + ".");
+            return;
+        }
+        SpreadPicker.Result r = picker.pick(check.chain(), expiry.get());
         if (r.candidate().isEmpty()) {
             notify.accept("Tiger trader: no new spread, " + r.reason());
             return;
         }
         SpreadPicker.Candidate c = r.candidate().get();
-        log.accept(String.format("entry: %s %.2f above its %d-day average %.2f; %s; short delta %.2f; at bid/ask the credit would be %.2f",
+        log.accept(String.format("entry: %s %.2f above its %d-day average %.2f; %s; short delta %.2f; at bid/ask the credit would be %.2f; %s; stock price from %s",
                 rules.underlying(), spot.price(), rules.smaDays(), sma, c.describe(), c.shortPut().delta(),
-                CloseCost.realCredit(c.shortPut(), c.longPut())));
+                CloseCost.realCredit(c.shortPut(), c.longPut()), check.describe(c.shortPut(), rules.targetDelta()),
+                spot.time().atZone(zone).toLocalTime()));
 
         // 1. buy the long put first: from here on the risk is defined
         Broker.Put longPut = new Broker.Put(rules.underlying(), c.expiry(), c.longStrike());

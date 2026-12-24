@@ -61,7 +61,7 @@ public final class Main {
             boolean ok = true;
             for (Rules r : symbols) ok &= check(api, r, new StateStore(data, r.underlying()), data);
             log("[check] " + scorecard(data, ZonedDateTime.now(NY).toLocalDate(),
-                    Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "10000")),
+                    Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "2000")),
                     Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03")), RulesVersion.monthly(symbols),
                     RulesVersion.sameDay(SameDayRules.fromEnv(System.getenv(), rules)), true)
                     .replace("\n", "\n[check] "));
@@ -77,7 +77,7 @@ public final class Main {
         Executor executor = new Executor(api, Main::sleep, Main::log,
                 Integer.parseInt(env("TIGER_TRADER_PRICE_STEPS", "4")),
                 Long.parseLong(env("TIGER_TRADER_WAIT_SECONDS", "60")) * 1000, 5000);
-        MultiTrader trader = new MultiTrader(symbols, Integer.parseInt(env("TIGER_TRADER_MAX_OPEN", "3")), api,
+        MultiTrader trader = new MultiTrader(symbols, Integer.parseInt(env("TIGER_TRADER_MAX_OPEN", "1")), api,
                 executor, data, notify, Main::log, NY);
         Optional<String> paper = trader.paperProblem();
         if (paper.isPresent()) {
@@ -98,7 +98,7 @@ public final class Main {
                 + "\n" + sameDayLine + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
         long cycleMinutes = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5"));
         Map<String, Instant> lastError = new HashMap<>();
-        double capital = Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "10000"));
+        double capital = Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "2000"));
         double stress = Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03"));
         LocalDate scorecardSentOn = null;
         // "Expected work missing" alerts: a separate thread, so a hung cycle can't silence it
@@ -233,7 +233,10 @@ public final class Main {
             if (expiry.isEmpty()) {
                 log("[check] no expiry " + rules.minDays() + "-" + rules.maxDays() + " days out");
             } else {
-                SpreadPicker.Result r = picker.pick(api.chain(rules.underlying(), expiry.get()), expiry.get());
+                LiveDelta.Check prices = LiveDelta.assess(api.chain(rules.underlying(), expiry.get()), expiry.get(), rules.maxLegSpread());
+                SpreadPicker.Result r = prices.ok() ? picker.pick(prices.chain(), expiry.get())
+                        : SpreadPicker.Result.none("option prices can't be trusted: " + prices.problem());
+                r.candidate().ifPresent(c -> log("[check] " + prices.describe(c.shortPut(), rules.targetDelta())));
                 log("[check] today's spread: " + r.candidate().map(SpreadPicker.Candidate::describe).orElse("none: " + r.reason())
                         + " (prices outside market hours can be stale)");
             }

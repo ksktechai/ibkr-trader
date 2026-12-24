@@ -136,10 +136,11 @@ class SameDayTraderTest {
         fills();
         broker.closes = new ArrayList<>(Collections.nCopies(20, 650.0));
         LocalDate exp = TODAY.plusDays(38);
-        broker.chains.put(exp, List.of(FakeBroker.put(exp, 640, 4.00, 4.10, -0.30), FakeBroker.put(exp, 635, 2.90, 3.00, -0.25)));
-        broker.fillBuyAt.put(new BigDecimal("635.0"), 2.95);
-        broker.fillSellAt.put(new BigDecimal("640.0"), 4.05);
-        weekly.cycle(AT_1030);                       // weekly opens 38-day 640/635
+        broker.chains.put(exp, List.of(FakeBroker.put(exp, 700, 6.00, 6.10, -0.50),
+                FakeBroker.put(exp, 689, 4.00, 4.10, -0.30), FakeBroker.put(exp, 684, 2.90, 3.00, -0.25)));
+        broker.fillBuyAt.put(new BigDecimal("684.0"), 2.95);
+        broker.fillSellAt.put(new BigDecimal("689.0"), 4.05);
+        weekly.cycle(AT_1030);                       // weekly opens 38-day 689/684
         sd.cycle(AT_1030);                           // same-day opens today's 690/685
         assertThat(weekly.position()).isPresent();
         assertThat(sd.store("SPY").position()).isPresent();
@@ -181,5 +182,33 @@ class SameDayTraderTest {
         sd.cycle(at);
         assertThat(broker.orders).isEmpty();
         assertThat(notes.getLast()).contains("closes early");
+    }
+
+    @Test
+    void frozenPricesOpenNothing() {
+        fills();
+        broker.frozen = true;
+        sd.cycle(AT_1030);
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("no option price moved in 30 s");
+    }
+
+    /** The smallest credit is judged on the exact mid price: half a cent short is short. */
+    @Test
+    void halfACentBelowTheMinimumIsNotEnough() {
+        chain(1.20, 1.21, 0.65, 0.67);   // 1.205 - 0.66 = 0.545
+        sd.cycle(AT_1030);
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("credit 0.545 below 0.55");
+    }
+
+    @Test
+    void exactlyTheMinimumIsEnough() {
+        fills();
+        chain(1.20, 1.22, 0.65, 0.67);   // 1.21 - 0.66 = 0.55
+        broker.fillBuyAt.put(new BigDecimal("685.0"), 0.66);
+        broker.fillSellAt.put(new BigDecimal("690.0"), 1.21);
+        sd.cycle(AT_1030);
+        assertThat(sd.store("SPY").position().orElseThrow().credit()).isEqualTo(0.55);
     }
 }

@@ -44,7 +44,30 @@ class FakeBroker implements Broker {
     @Override public void grabQuotes() { }
     @Override public Spot spot(String underlying) { return spots.getOrDefault(underlying, spot); }
     @Override public List<LocalDate> expirations(String underlying) { return expirations; }
-    @Override public List<OptionQuote> chain(String underlying, LocalDate expiry) { return chainsBy.getOrDefault(underlying, chains).getOrDefault(expiry, List.of()); }
+
+    /** False: like a real market, some option's price changes between two looks. */
+    boolean frozen;
+    private int looks;
+
+    /**
+     * The test's puts. Calls are added when a test gives none, priced so the options imply the stock price, and a far
+     * away put ticks on every look unless {@link #frozen}. The deltas tests write are ignored by the bot, like Tiger's.
+     */
+    @Override
+    public List<OptionQuote> chain(String underlying, LocalDate expiry) {
+        List<OptionQuote> given = chainsBy.getOrDefault(underlying, chains).getOrDefault(expiry, List.of());
+        List<OptionQuote> out = new ArrayList<>(given);
+        if (!given.isEmpty() && given.stream().noneMatch(q -> "CALL".equals(q.right()))) {
+            double price = spot(underlying).price();
+            for (OptionQuote p : given) {
+                if (!p.hasMarket()) continue;
+                double call = (p.bid() + p.ask()) / 2 + price - p.strike().doubleValue();
+                if (call > 0.02) out.add(new OptionQuote(expiry, p.strike(), "CALL", call - 0.01, call + 0.01, null));
+            }
+        }
+        if (!given.isEmpty()) out.add(put(expiry, 1, 0.01, !frozen && looks++ % 2 == 0 ? 0.03 : 0.02, 0));
+        return out;
+    }
 
     @Override
     public List<Double> dailyCloses(String underlying, int days, LocalDate today) {

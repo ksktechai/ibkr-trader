@@ -157,4 +157,31 @@ class RulesTest {
             org.assertj.core.api.Assertions.assertThat(r.weeklyLossUsd()).isEqualTo(250);
         }
     }
+
+    private static SpreadPicker.Result pick(double sBid, double sAsk, double lBid, double lAsk) {
+        Rules threeWide = Rules.perSymbol(java.util.Map.of("TIGER_TRADER_WIDTHS", "SPY:3", "TIGER_TRADER_MAX_LOSS_USD", "250")).getFirst();
+        java.time.LocalDate exp = java.time.LocalDate.of(2027, 1, 29);
+        return new SpreadPicker(threeWide).pick(List.of(FakeBroker.put(exp, 712, sBid, sAsk, -0.30),
+                FakeBroker.put(exp, 709, lBid, lAsk, -0.27)), exp);
+    }
+
+    /** Review D8: rounding each leg first turned .300 into .31. */
+    @Test
+    void spreadCreditIsExactToTheHalfCent() {
+        java.time.LocalDate exp = java.time.LocalDate.of(2026, 12, 22);
+        OptionQuote s = FakeBroker.put(exp, 664, 0.38, 0.39, 0), l = FakeBroker.put(exp, 659, 0.08, 0.09, 0);
+        assertThat(Prices.midCredit(s, l)).isEqualTo(0.30);
+        assertThat(Prices.round(s.mid() - l.mid())).isEqualTo(0.31);   // the old way, still used only to value open spreads
+        assertThat(Prices.text(0.605)).isEqualTo("0.605");
+        assertThat(Prices.text(0.61)).isEqualTo("0.61");
+    }
+
+    @Test
+    void monthlyMinimumCreditAtTheHalfCent() {
+        assertThat(pick(4.00, 4.01, 3.40, 3.42).reason()).startsWith("credit 0.595 below the minimum 0.60");
+        var exact = pick(4.00, 4.02, 3.40, 3.42);
+        assertThat(exact.candidate().orElseThrow().midCredit()).isEqualTo(0.60);
+        assertThat(exact.candidate().orElseThrow().maxLossUsd()).isEqualTo(240.0);   // USD 252 with about USD 12 of fees
+        assertThat(pick(4.00, 4.03, 3.40, 3.42).candidate().orElseThrow().describe()).contains("credit about 0.605");
+    }
 }

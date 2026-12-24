@@ -17,9 +17,9 @@ public final class SpreadPicker {
         public BigDecimal longStrike() { return longPut.strike(); }
 
         public String describe() {
-            return String.format("%s %s/%s put spread, credit about %.2f (max loss USD %.0f)", expiry,
+            return String.format("%s %s/%s put spread, credit about %s (max loss USD %.0f)", expiry,
                     shortStrike().stripTrailingZeros().toPlainString(), longStrike().stripTrailingZeros().toPlainString(),
-                    midCredit, maxLossUsd);
+                    Prices.text(midCredit), maxLossUsd);
         }
     }
 
@@ -52,7 +52,8 @@ public final class SpreadPicker {
         if (puts.isEmpty()) return Result.none("no puts for " + expiry);
         Optional<OptionQuote> shortPut = puts.stream()
                 .filter(q -> q.delta() != null && q.delta() < 0 && q.hasMarket())
-                .min(Comparator.comparingDouble(q -> Math.abs(Math.abs(q.delta()) - rules.targetDelta())));
+                .min(Comparator.comparingDouble((OptionQuote q) -> Math.abs(Math.abs(q.delta()) - rules.targetDelta()))
+                        .thenComparing(OptionQuote::strike));
         if (shortPut.isEmpty()) return Result.none("no put with a delta and a market for " + expiry);
         OptionQuote s = shortPut.get();
         if (Math.abs(Math.abs(s.delta()) - rules.targetDelta()) > 0.07) {
@@ -66,11 +67,11 @@ public final class SpreadPicker {
         if (s.width() > rules.maxLegSpread() || l.width() > rules.maxLegSpread()) {
             return Result.none(String.format("quotes too wide (%.2f and %.2f)", s.width(), l.width()));
         }
-        double credit = Prices.round(s.mid() - l.mid());
+        double credit = Prices.midCredit(s, l);
         double maxLoss = Prices.round((rules.width() - credit) * 100 * rules.contracts());
         Candidate c = new Candidate(expiry, s, l, credit, maxLoss);
-        if (credit < rules.minCredit()) {
-            return Result.none(String.format("credit %.2f below the minimum %.2f (%s)", credit, rules.minCredit(), c.describe()));
+        if (credit < rules.minCredit() - 1e-9) {
+            return Result.none(String.format("credit %s below the minimum %.2f (%s)", Prices.text(credit), rules.minCredit(), c.describe()));
         }
         if (maxLoss > rules.maxLossUsd()) {
             return Result.none(String.format("max loss USD %.0f above the cap USD %.0f", maxLoss, rules.maxLossUsd()));

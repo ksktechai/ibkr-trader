@@ -21,7 +21,7 @@ limit is weekly; the code calls this strategy `Trader` and the weekly limit `wee
 | Symbols | SPY, QQQ and IWM since 22 Dec 2026 (SPY only before): index ETFs, so no earnings surprises. One spread open at a time (since 23 Dec 2026) |
 | When | Once a day per symbol, between 10:00 and 15:00 New York (8:30 pm and 1:30 am IST), only when that symbol has no spread open |
 | Filter | Only when that ETF is above its average close of the last 20 days |
-| Which | Expiry 30-45 days out (nearest to 38); the short put is the one nearest to 30 delta (about a 70% chance of expiring worthless), worked out from live option prices ([why](#delta-comes-from-live-prices-2026-12-24)) |
+| Which | Expiry 30-45 days out (nearest to 38); the short put is the one nearest to 30 delta (a measure of how strongly its price follows the ETF, not a chance of winning), worked out from live option prices ([why](#delta-comes-from-live-prices-2026-12-24)) |
 | Size | 1 spread at a time. The credit must be at least 20% of the width (0.60) and the most it can lose at most USD 250 per spread |
 | Prices | Judged on prices you can actually trade at (since 22 Dec 2026): the short put fill minus the long put fill must reach the minimum credit, and take profit and stop use the real cost to close (short put ask minus long put bid), not the mid price. When a quote is too wide to trust, that check uses the mid price and the log says so |
 | Take profit | When it can be bought back for half the credit or less |
@@ -117,6 +117,9 @@ its first check. Closed trades come from trades.csv and open spreads from the li
 changed after the fact); the choice is between accepting a larger drawdown budget explicitly or a smaller spread,
 which Tiger's fees make uneconomic (2-wide: worst case ~USD 166, fees ~26% of the credit).
 
+**What the USD 250 cap covers:** the spread itself, (width - credit) x 100, without fees. At the 0.60 minimum that is USD
+240, or about USD 252 with fees. The weekly limit does count fees.
+
 **Break-even, simplified (target or stop, no time exits):** a USD 64 credit wins USD 32 at the 50% target and loses
 USD 128 at the stop (buy-back at 3x the credit). Break-even win rate: 80% without fees, 87.5% with ~USD 12 fees, 95%
 with the scorecard's extra USD 12 stress. Exits at 21 days left give in-between results, so these are approximate.
@@ -136,12 +139,12 @@ recorded (the 5-wide SPY and QQQ spreads of 22 Dec) close as `opened-before-2026
 picked the wrong ones. At 10:30 its same-day rule pointed to a QQQ put with a real delta of 0.68, not 0.17 (no trade:
 a down morning); on 23 Dec it pointed to puts so far away that the credit was 0.07.
 
-Now `LiveDelta` works out each put's delta from the chain's own bid/ask prices: put-call parity gives the current share
-price, and each put's price gives its volatility and delta. Without enough two-sided quotes there is no delta and no
-trade. Checked on one day of saved chains: the old picks were up to 0.5 delta away from the target.
+Now `LiveDelta` works out each put's delta from the chain's own bid/ask prices: put-call parity gives an
+**estimated forward** (not a share price quote: interest, dividends and early exercise are ignored), and each put's
+price gives its volatility and delta against it. Without enough two-sided quotes there is no delta and no trade. Checked on one day of saved chains: the old picks were up to 0.5 delta away from the target.
 
 - **Monthly:** still tradable, but credits sit just above the 0.60 minimum, so some days will be skipped.
-- **Same-day:** USD 26-31 at 5 wide against about USD 12 of fees, and below the 0.55 minimum: with the right strike it
+- **Same-day:** USD 26-30 at 5 wide against about USD 12 of fees, and below the 0.55 minimum: with the right strike it
   would hardly ever trade. One day of data so far; judge again after a few weeks of saved same-day chains.
 - The two spreads opened on 22 Dec used Tiger's delta; they run on under their own rules.
 
@@ -149,14 +152,42 @@ trade. Checked on one day of saved chains: the old picks were up to 0.5 delta aw
 no same-day trades, and the monthly checks stop at 13:00 New York.
 
 Both changes are rules revision "2026-12-24 delta from live prices, no same-day trade on half days", so the scorecard
-starts from zero (no trade had counted yet).
+starts from zero (no trade had counted yet). The quote checks below are the next revision, "2026-12-24b ...", again with
+no counted trade lost.
+
+### Checks before a new spread (2026-12-24, external review)
+
+A wrong price can give a delta that looks fine, so before a new spread, both strategies now check the option quotes.
+If a check fails there is no new spread that day and Telegram says why. **Open spreads are looked after as before**:
+none of this touches exits or the daily comparison with the account.
+
+| Check | Stops |
+|---|---|
+| At least three strikes with a clean call and put of the right expiry; none listed twice | Too few or mixed-up quotes |
+| Quotes wider than the leg limit (0.30 monthly, 0.15 same-day) don't count towards the estimated forward | One bad quote moving every delta |
+| Those three strikes agree to within that same limit | Some strikes with old prices |
+| At least one option price changes between two looks 30 seconds apart | A frozen chain, which agrees with itself perfectly |
+
+The leg limit is an existing rule, used here as a coarse limit. On the 22 Dec chains the largest disagreement was 0.04 and
+nothing the bot would have traded was refused. The entry log line also shows the forward's range, the short put's delta
+range and whether that would change the strike.
+
+**Not solved: prices that move but run late.** Tiger sends three times per option (mid, mark, last trade). What they mean
+is not known, so the log shows their ages at every look (`quote times`) and nothing is decided on them yet. The ETF's own
+price is Tiger's free delayed quote, about 15 minutes old: the 20-day-average and up-morning filters use that.
+
+**How exact is the delta?** Against an independent American option model with 4% interest and a dividend, about 0.002 off
+for the monthly spreads and almost nothing for same-day (`LiveDeltaReferenceTest`, made-up examples).
+
+**Credit:** worked out exactly to the half cent and compared with the minimum unrounded. Rounding each leg first had
+turned a 0.300 credit into 0.31.
 
 ## Scorecard: when is a strategy good enough?
 
 Every Friday at 16:10 New York (Saturday 2:40 am IST) the bot sends one pass/fail line per strategy, from its
 trades file. Paper fills are kinder than real ones, so every number takes an extra USD 3 per contract off each
 of the four orders of a spread (USD 12 per spread; `TIGER_SCORECARD_STRESS`, 0.03 per share). The worst drop is
-measured against the money you would really trade (`TIGER_SCORECARD_CAPITAL_USD`, default 10,000), not the demo
+measured against the money you would really trade (`TIGER_SCORECARD_CAPITAL_USD`, 2,000), not the demo
 account's USD 1M. The check (`CHECK_ONLY=true`) prints it too.
 
 | Gate | Monthly spreads | Same-day spreads |

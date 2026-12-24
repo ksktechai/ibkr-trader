@@ -24,7 +24,7 @@ Mac mini resilience 15% · monitoring and reporting 10%.
   lose money even on winners), 2-wide ~USD 46 (26%), 3-wide ~USD 64 (19%), 5-wide ~USD 105 (11%). Owner's choice:
   **3-wide monthly spreads for a small account** (worst case ~USD 240 each, 1 open, weekly limit USD 250),
   switched on paper on 2026-12-23 so March judges the version that would trade. **Same-day spreads stay paper-only,
-  outside the live plan**: at the right strike they collect only ~USD 26-31 even at 5 wide, against ~USD 12 of fees (corrected 2026-12-24).
+  outside the live plan**: at the right strike they collect only ~USD 26-30 even at 5 wide, against ~USD 12 of fees (corrected 2026-12-24).
 
 ## Timeline
 

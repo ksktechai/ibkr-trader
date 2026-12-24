@@ -235,7 +235,8 @@ class TraderTest {
             double s = p - 10, l = s - r.width();
             b.spots.put(r.underlying(), FakeBroker.spotAt(p, AT_10.toInstant()));
             b.chainsBy.put(r.underlying(), java.util.Map.of(EXP, List.of(
-                    FakeBroker.put(EXP, s, 4.00, 4.10, -0.30), FakeBroker.put(EXP, l, 2.90, 3.00, -0.25))));
+                    FakeBroker.put(EXP, p, 6.00, 6.10, -0.50), FakeBroker.put(EXP, s, 4.00, 4.10, -0.30),
+                    FakeBroker.put(EXP, l, 2.90, 3.00, -0.25))));
             b.fillBuyAt.put(BigDecimal.valueOf(l), 2.95);
             b.fillSellAt.put(BigDecimal.valueOf(s), 4.05);
         }
@@ -336,5 +337,39 @@ class TraderTest {
         broker.spot = FakeBroker.spotAt(680, half.minusHours(1).toInstant());
         trader.cycle(half.minusHours(1));
         assertThat(broker.orders.size()).isGreaterThan(2);
+    }
+
+    /** Bad prices stop a new spread, never the care of an open one (review D6). */
+    @Test
+    void frozenOrBrokenPricesBlockEntriesButNotExits() {
+        fills();
+        trader.cycle(AT_10);
+        assertThat(store.position()).isPresent();
+        broker.frozen = true;
+        broker.chains.put(EXP, List.of(FakeBroker.put(EXP, 690, 9.00, 9.10, 0), FakeBroker.put(EXP, 685, 5.00, 5.10, 0)));
+        ZonedDateTime next = AT_10.plusDays(1);
+        broker.spot = FakeBroker.spotAt(680, next.toInstant());
+        Trader restarted = new Trader(Rules.defaults(), broker, store, new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000),
+                dir, notes::add, s -> { }, NY);
+        restarted.cycle(next);   // the account still matches the records, and the stop loss closes the spread
+        assertThat(restarted.halted()).isEmpty();
+        assertThat(store.position()).isEmpty();
+        assertThat(store.trades().getLast()).contains("stop loss");
+        int orders = broker.orders.size();
+        restarted.cycle(next.plusMinutes(5));   // now flat: the same prices may not open anything
+        assertThat(broker.orders).hasSize(orders);
+        assertThat(notes.getLast()).contains("no new spread");
+    }
+
+    /** Christmas is a holiday, not a half day: the newest price is from the day before, so nothing happens. */
+    @Test
+    void nothingOnAHoliday() {
+        fills();
+        ZonedDateTime christmas = ZonedDateTime.of(2026, 12, 25, 10, 5, 0, 0, NY);
+        broker.spot = FakeBroker.spotAt(700, christmas.minusDays(1).withHour(13).toInstant());
+        trader.cycle(christmas);
+        assertThat(EarlyClose.on(christmas.toLocalDate())).isFalse();
+        assertThat(broker.orders).isEmpty();
+        assertThat(notes.getLast()).contains("market closed?");
     }
 }
