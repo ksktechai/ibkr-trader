@@ -61,7 +61,7 @@ class ExecutorProofTest {
     }
 
     private static OrderState answer(long id, String status, long filled) {
-        return new OrderState(id, status, filled, 2.00, 9.99, "");
+        return new OrderState(id, status, filled, filled == 0 ? 0.0 : 2.00, 9.99, "");   // Tiger sends price 0 until something fills
     }
 
     private void before(OrderState... s) {
@@ -73,7 +73,11 @@ class ExecutorProofTest {
     }
 
     private Executor.Fill work() {
-        return new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000).work(PUT, true, 1, null);
+        return work(1);
+    }
+
+    private Executor.Fill work(int qty) {
+        return new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000).work(PUT, true, qty, null);
     }
 
     private void stuckAfterOneOrder(String why) {
@@ -176,15 +180,134 @@ class ExecutorProofTest {
         assertThat(broker.placed).isEqualTo(1);
     }
 
+    /** Review of 01ef4ec: only an answer Tiger documents as a clear no counts as one. */
     @Test
     void whichErrorsAreRefusals() {
-        assertThat(TigerApi.refused(1200, "BAD_REQUEST: Orders cannot be placed at this moment")).isTrue();
-        assertThat(TigerApi.refused(1000, "common param error")).isTrue();
+        for (String m : List.of("BAD_REQUEST:Orders cannot be place at this moment", "BAD_REQUEST: Orders cannot be placed at this moment",
+                "BAD_REQUEST:You cannot place market or stop order during pre-market and after-hours trading",
+                "The order quantity you entered exceeds your currently available position",
+                "bad_request:We don't support trading of this stock now",
+                "paper account response error\nBAD_REQUEST:Orders cannot be\nplace at this moment")) {
+            assertThat(TigerApi.refused(1200, m)).as(m).isTrue();
+            assertThat(TigerApi.refused(1300, m)).as(m).isTrue();
+        }
+        assertThat(TigerApi.refused(1100, "TRADE ORDER NOT ALLOWED")).isTrue();
+        assertThat(TigerApi.refused(1000, "common param error(field 'account' cannot be empty)")).isTrue();
+        assertThat(TigerApi.refused(1010, "biz param error(option symbol format error)")).isTrue();
         assertThat(TigerApi.refused(5, "rate limit error")).isTrue();
-        assertThat(TigerApi.refused(1, "server error")).isFalse();
-        assertThat(TigerApi.refused(2, "network read time out")).isFalse();
-        assertThat(TigerApi.refused(1200, "request timed out")).isFalse();
-        assertThat(TigerApi.refused(-1, null)).isFalse();
+        assertThat(TigerApi.refused(4, "5:rate limit error(current limiting interface:place_order, up to 60 times per minute)")).isTrue();
+        assertThat(TigerApi.refused(4, "4000:permission denied(current device does not have permission)")).isTrue();
+        assertThat(TigerApi.refused(4, "access forbidden")).isTrue();
+    }
+
+    @Test
+    void everyOtherErrorLeavesItOpen() {
+        // the three cases reproduced in the review
+        assertThat(TigerApi.refused(1100, "TRADE DUPLICATE ORDER ID")).isFalse();
+        assertThat(TigerApi.refused(1300, null)).isFalse();
+        assertThat(TigerApi.refused(1300, "paper account response error\nrequest timed out")).isFalse();
+
+        for (int code : new int[]{4, 5, 1000, 1010, 1100, 1200, 1300}) {
+            for (String m : new String[]{null, "", " \n ", "duplicate order id", "TIMED\nOUT", "time out", "read time-out", "Timeout",
+                    "Orders cannot be placed at this moment\r\nrequest timed out", "TRADE ORDER NOT ALLOWED: DUPLICATE",
+                    "internal_error:A system error occurred, please try again later"}) {
+                assertThat(TigerApi.refused(code, m)).as(code + " " + m).isFalse();
+            }
+        }
+        for (int code : new int[]{1100, 1200, 1300}) {
+            assertThat(TigerApi.refused(code, "paper account response error")).as("no reason given").isFalse();
+            assertThat(TigerApi.refused(code, "something new")).isFalse();
+        }
+        for (int code : new int[]{-1, 0, 1, 2, 3, 6, 999, 1001, 1050, 1201, 1399, 1400, 40013}) {
+            assertThat(TigerApi.refused(code, "Orders cannot be placed at this moment")).as("code " + code).isFalse();
+        }
+    }
+
+    // --- Review of 01ef4ec: what Tiger once said about an order is never forgotten ---
+
+    @Test
+    void tooMuchFilledIsNotForgottenWhenTheNextAnswerLooksRight() {   // the review's example: 2, then 1
+        before(answer(ID, "Filled", 2), answer(ID, "Filled", 1));
+        stuckAfterOneOrder("2 filled, but only 1 ordered");
+    }
+
+    @Test
+    void tooMuchFilledAfterTheCancelIsNotForgottenEither() {
+        before(answer(ID, "Submitted", 0));
+        after(answer(ID, "Cancelled", 3), answer(ID, "Filled", 1));
+        stuckAfterOneOrder("3 filled, but only 1 ordered");
+    }
+
+    @Test
+    void tooMuchFilledInAnAnswerWithoutAnOrderNumber() {
+        before(answer(-1, "Filled", 2), answer(ID, "Filled", 1));
+        stuckAfterOneOrder("2 filled, but only 1 ordered");
+    }
+
+    @Test
+    void aNegativeQuantityIsNotForgotten() {
+        before(answer(ID, "Submitted", -1), answer(ID, "Filled", 1));
+        stuckAfterOneOrder("-1 filled");
+    }
+
+    @Test
+    void aFilledQuantityNeverGoesDown() {
+        before(answer(ID, "Submitted", 2), answer(ID, "Submitted", 1), answer(ID, "Filled", 3));
+        Executor.Fill f = work(3);
+        assertThat(f.outcome()).isEqualTo(Executor.Outcome.STUCK);
+        assertThat(f.note()).contains("went down from 2 to 1");
+        assertThat(broker.placed).isEqualTo(1);
+        assertThat(broker.cancels).as("a rest may still be working").isEqualTo(1);
+    }
+
+    @Test
+    void aFillThatDisappearsAfterTheCancel() {
+        before(answer(ID, "Submitted", 1));
+        after(answer(ID, "Cancelled", 0));
+        Executor.Fill f = work(2);
+        assertThat(f.outcome()).isEqualTo(Executor.Outcome.STUCK);
+        assertThat(f.note()).contains("went down from 1 to 0");
+        assertThat(broker.placed).isEqualTo(1);
+    }
+
+    @Test
+    void aFilledQuantityMayGrow() {
+        before(answer(ID, "Submitted", 0), answer(ID, "Submitted", 1), answer(ID, "Filled", 3));
+        assertThat(work(3).isFilled()).isTrue();
+        assertThat(broker.cancels).isZero();
+    }
+
+    /** Another order's numbers say nothing about this one, too many or too few. */
+    @Test
+    void anotherOrdersQuantityIsNotHeldAgainstThisOne() {
+        before(answer(ID + 77, "Filled", 5), answer(ID, "Submitted", 0), answer(ID, "Filled", 1));
+        assertThat(work().isFilled()).isTrue();
+    }
+
+    @Test
+    void aPriceWithNothingFilledIsAHintOfAFill() {   // the review's example, which sent every price of the ladder
+        before(new OrderState(ID, "Cancelled", 0, 2.02, 3.02, null));
+        broker.answersTheIdAsked = true;
+        stuckAfterOneOrder("contradict");
+    }
+
+    @Test
+    void aPriceSeenBeforeTheCancelIsNotForgotten() {
+        before(new OrderState(ID, "Submitted", 0, 2.02, 0.0, null));
+        after(answer(ID, "Cancelled", 0));
+        broker.answersTheIdAsked = true;
+        stuckAfterOneOrder("contradict");
+    }
+
+    @Test
+    void thePriceMayArriveBeforeTheQuantity() {
+        before(new OrderState(ID, "Submitted", 0, 2.02, 0.0, null), answer(ID, "Filled", 1));
+        assertThat(work().isFilled()).isTrue();
+        setUp();
+        before(answer(ID, "Submitted", 0));
+        after(new OrderState(ID, "Cancelled", 0, 2.02, 3.02, null), answer(ID, "Filled", 1));
+        assertThat(work().isFilled()).isTrue();
+        assertThat(broker.placed).isEqualTo(1);
     }
 
     @Test
@@ -205,6 +328,12 @@ class ExecutorProofTest {
         assertThat(answer(ID, "Submitted", 1).proof(ID, 2)).isEqualTo(Proof.WORKING);
         assertThat(answer(ID, "Cancelled", 1).proof(ID, 2)).isEqualTo(Proof.UNCLEAR);
         assertThat(answer(ID, "Cancelled", 0).proof(ID, 1)).isEqualTo(Proof.NOTHING_DONE);
+        for (Double price : new Double[]{null, 0.0}) {
+            assertThat(new OrderState(ID, "Cancelled", 0, price, 0.0, null).proof(ID, 1)).isEqualTo(Proof.NOTHING_DONE);
+        }
+        for (double odd : new double[]{2.02, -1, Double.NaN}) {
+            assertThat(new OrderState(ID, "Cancelled", 0, odd, 0.0, null).proof(ID, 1)).as("price " + odd).isEqualTo(Proof.UNCLEAR);
+        }
         assertThat(answer(ID, "Filled", -1).proof(ID, 1)).isEqualTo(Proof.UNCLEAR);
         assertThat(answer(ID, null, 1).proof(ID, 1)).isEqualTo(Proof.UNCLEAR);
         List<Proof> all = new ArrayList<>(List.of(Proof.values()));

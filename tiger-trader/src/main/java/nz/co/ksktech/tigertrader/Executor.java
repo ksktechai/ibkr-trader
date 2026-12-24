@@ -10,7 +10,9 @@ import java.util.function.Consumer;
  * before the next price is tried; if Tiger won't confirm, it stops and reports the order as stuck.
  * <p>
  * A fill counts only when Tiger's answer is about this very order and shows exactly the quantity asked for
- * ({@link Broker.OrderState#proof}). Everything else that isn't clearly "nothing happened" is stuck, never sent again.
+ * ({@link Broker.OrderState#proof}), and no earlier answer contradicts it: more than ordered, or a filled quantity that went
+ * down, stays a contradiction whatever Tiger says next. Everything else that isn't clearly "nothing happened" is stuck, never
+ * sent again.
  */
 public final class Executor {
 
@@ -111,12 +113,19 @@ public final class Executor {
                 .findFirst();
     }
 
-    /** Follows one order until Tiger's answers prove what became of it. A failed question proves nothing. */
+    /**
+     * Follows one order until Tiger's answers prove what became of it. A failed question proves nothing. What was once seen is
+     * kept: the filled quantity can only grow, up to what was ordered, so any other sequence is never settled by a later answer.
+     */
     private final class Watch {
         private final long id;
         private final int qty;
         private Broker.OrderState last;
         private boolean executionSeen;
+        /** The most Tiger ever showed as filled. */
+        private long mostFilled;
+        /** The first impossible quantity, in words, or null. */
+        private String contradiction;
 
         Watch(long id, int qty) {
             this.id = id;
@@ -126,7 +135,8 @@ public final class Executor {
         void until(long maxMillis) {
             long waited = 0;
             ask();
-            while (proof() != Broker.OrderState.Proof.FILLED && proof() != Broker.OrderState.Proof.NOTHING_DONE && waited < maxMillis) {
+            while (contradiction == null && proof() != Broker.OrderState.Proof.FILLED && proof() != Broker.OrderState.Proof.NOTHING_DONE
+                    && waited < maxMillis) {
                 sleeper.sleep(pollMillis);
                 waited += pollMillis;
                 ask();
@@ -140,17 +150,25 @@ public final class Executor {
                 last = null;
                 log.accept("order " + id + ": no answer (" + e.getMessage() + ")");
             }
-            if (last != null && last.mayHaveExecuted(id)) executionSeen = true;
+            if (last == null || (last.id() != id && last.id() != -1)) return;   // nothing said about this order
+            if (last.mayHaveExecuted(id)) executionSeen = true;
+            long now = last.filled();
+            if (contradiction == null && (now < 0 || now > qty)) contradiction = now + " filled, but only " + qty + " ordered";
+            // an answer without an order number may be about another order: it can show a fill, but not take one back
+            if (contradiction == null && last.id() == id && now < mostFilled) {
+                contradiction = "the filled quantity went down from " + mostFilled + " to " + now;
+            }
+            mostFilled = Math.max(mostFilled, now);
         }
 
         Broker.OrderState.Proof proof() {
-            return last == null ? Broker.OrderState.Proof.UNCLEAR : last.proof(id, qty);
+            return last == null || contradiction != null ? Broker.OrderState.Proof.UNCLEAR : last.proof(id, qty);
         }
 
         String problem() {
+            if (contradiction != null) return "order " + id + ": " + contradiction + (last == null ? "" : " (now " + last.status() + ")");
             if (last == null) return "order " + id + ": Tiger gives no answer about it";
             if (last.id() != id) return "order " + id + ": Tiger's answer was about " + (last.id() == -1 ? "no order number" : "order " + last.id());
-            if (last.filled() > qty) return "order " + id + ": " + last.filled() + " filled, but only " + qty + " ordered";
             if (last.filled() > 0) return "order " + id + " partly filled: " + last.filled() + " of " + qty + " (" + last.status() + ")";
             if (last.done()) return "order " + id + ": Tiger's answers contradict each other (now " + last.status() + ", " + last.filled() + " filled)";
             return "order " + id + " not confirmed cancelled (" + last.status() + ")";

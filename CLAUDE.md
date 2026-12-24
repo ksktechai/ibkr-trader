@@ -157,6 +157,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    quantity; else STUCK, never resent), OrderRefused vs unclear send failures, exact quantity at settlement (Discrepancy = HALT),
    old rows matched only when neither side has an id, complete OCC/explicit contract parsing. After a HALT the account is
    compared again. If Tiger ever leaves the id out of a single-order answer, the first order HALTs: smoke test shows it.
+   Fifth round, review of 01ef4ec (tiger/contradictory-evidence, merged to main 2026-12-24, owner OK): Executor.Watch keeps the most ever filled (too much,
+   or a quantity going down, is never settled by a later answer), price with 0 filled = sign of a fill, TigerApi.refused is a list of
+   documented reasons (else STUCK). Own finding: OkHttp inside Tiger's SDK resent a request 3 times on a dropped connection:
+   SendOnce (network interceptor) lets a place_order out once. No strategy rule changed: REVISION stays.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

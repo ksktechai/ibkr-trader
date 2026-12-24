@@ -25,7 +25,7 @@ public interface Broker {
             /** This order, executed in exactly the quantity asked for. */ FILLED,
             /** This order, over, with nothing executed. */ NOTHING_DONE,
             /** This order, still working (a part may have executed). */ WORKING,
-            /** Another order, no order number, too much, a part of an order that is over, or a status that contradicts it. */ UNCLEAR
+            /** Another order, no order number, too much, a part of an order that is over, or a status or price that contradicts it. */ UNCLEAR
         }
 
         public Proof proof(long orderId, int qty) {
@@ -34,12 +34,17 @@ public interface Broker {
             if (filled == qty) return refused ? Proof.UNCLEAR : Proof.FILLED;
             if ("Filled".equalsIgnoreCase(status) || "Unknown".equalsIgnoreCase(status)) return Proof.UNCLEAR;
             if (!done()) return Proof.WORKING;
-            return filled == 0 ? Proof.NOTHING_DONE : Proof.UNCLEAR;
+            return filled == 0 && !priced() ? Proof.NOTHING_DONE : Proof.UNCLEAR;
+        }
+
+        /** An average execution price. Tiger sends 0 (or none) until something has been executed. */
+        private boolean priced() {
+            return avgPrice != null && avgPrice != 0;
         }
 
         /** Anything at all may have been bought or sold, however odd the answer. An answer about another order says nothing. */
         public boolean mayHaveExecuted(long orderId) {
-            return (id == orderId || id == -1) && (filled != 0 || "Filled".equalsIgnoreCase(status));
+            return (id == orderId || id == -1) && (filled != 0 || priced() || "Filled".equalsIgnoreCase(status));
         }
 
         /** No longer working at Tiger: filled, cancelled, rejected or expired. */

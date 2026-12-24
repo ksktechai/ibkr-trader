@@ -122,8 +122,12 @@ whenever the two differ. No gate changed. New record: `entries.csv` (tried, open
 
 **When an order counts as filled.** Only when Tiger's answer is about that very order and shows exactly the quantity asked for.
 Anything unclear stops the bot (HALT), and nothing is sent again: no or another order number, "Filled" with nothing filled, too
-much filled, a part filled, answers that contradict each other, no answer to a status question, or a timeout when sending. An order
-Tiger clearly turned down is not a stop. After you remove the HALT file, the account is compared with the bot's records before
+much filled, a part filled, answers that contradict each other, no answer to a status question, or a timeout when sending. What
+Tiger once said is kept: more filled than ordered, or a filled quantity that goes down, stays a contradiction even if the next
+answer looks right, and a price on an order with "0 filled" counts as a sign of a fill. An order Tiger clearly turned down is not a
+stop, but only for the reasons its documentation lists (no access, rate limit, bad parameters, not allowed at this moment, and so
+on). An error Tiger doesn't explain, or a "duplicate order ID", stops the bot. An order also goes over the network only once:
+the HTTP client inside Tiger's library repeats a request by itself when a connection drops, which `SendOnce` blocks for orders. After you remove the HALT file, the account is compared with the bot's records before
 anything else happens. The same proof is needed for the commission when a spread is booked; more filled than traded stops the bot.
 
 **When a spread is booked.** A row is written to trades.csv only when its result is certain. Until then it is *ended but not

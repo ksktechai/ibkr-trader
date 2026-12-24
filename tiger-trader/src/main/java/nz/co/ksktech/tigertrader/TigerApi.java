@@ -72,6 +72,7 @@ public final class TigerApi implements Broker {
         ClientConfig cfg = new ClientConfig();
         cfg.configFilePath = configDir.toString();
         this.client = TigerHttpClient.getInstance().clientConfig(cfg);
+        SendOnce.install();
         this.account = account;
         this.zone = zone;
     }
@@ -615,13 +616,31 @@ public final class TigerApi implements Broker {
         return check(r);
     }
 
+    /** Hints that an order may exist after all, or that Tiger itself doesn't know. They outweigh everything else. */
+    private static final List<String> NO_CLEAR_ANSWER = List.of("time out", "timed out", "time-out", "timeout", "duplicate", "internal_error",
+            "internal error", "system error", "server error", "try again later");
+
     /**
-     * Codes that mean Tiger turned the order down (docs-en.itigerup.com/docs/error-codes): access, rate limit, bad parameters and
-     * the trading errors. Not 1 (server error) or 2 (network timeout), nor anything that mentions a timeout: the order may exist.
+     * True only for an answer Tiger documents as a clear no (docs-en.itigerup.com/docs/error-codes), so there is no order: no
+     * access or over the rate limit (4, 5), bad parameters (1000, 1010), or a trading error (1100 global, 1200 prime, 1300 paper)
+     * with one of the reasons it lists. The code alone is not enough: 1100 also means "duplicate order ID", where an order exists.
+     * Everything else, new wordings too, leaves it open, and the bot stops instead of sending again.
      */
     static boolean refused(int code, String message) {
-        if (message != null && message.toLowerCase().matches(".*(time ?d? ?out|timeout).*")) return false;
-        return code == 4 || code == 5 || (code >= 1000 && code < 1400);
+        if (message == null) return false;
+        String m = message.toLowerCase(java.util.Locale.ROOT).replaceAll("\\s+", " ").trim();
+        if (m.isEmpty() || NO_CLEAR_ANSWER.stream().anyMatch(m::contains)) return false;
+        return switch (code) {
+            case 4 -> m.contains("access forbidden") || m.contains("permission denied") || m.contains("rate limit");
+            case 5 -> m.contains("rate limit");
+            case 1000, 1010 -> true;
+            case 1100, 1200, 1300 -> m.contains("trade order not allowed")
+                    || m.matches(".*orders cannot be placed? at this moment.*")
+                    || m.contains("cannot place market or stop order during pre-market and after-hours")
+                    || m.contains("exceeds your currently available position")
+                    || m.contains("don't support trading of this stock");
+            default -> false;
+        };
     }
 
     private static <T extends TigerResponse> T check(T r) {
