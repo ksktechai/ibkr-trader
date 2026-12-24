@@ -32,6 +32,13 @@ public final class Settlement {
         }
     }
 
+    /** The account doesn't match the bot's records: a person has to look before anything is booked. */
+    public static final class Discrepancy extends IllegalStateException {
+        Discrepancy(String message) {
+            super(message);
+        }
+    }
+
     private Settlement() {
     }
 
@@ -68,7 +75,11 @@ public final class Settlement {
         } catch (RuntimeException e) {
             return f;   // no answer: what was known stays known, and nothing is learned about a zero
         }
-        if (s == null || s.id() != f.id() || s.filled() < qty) return f;   // another order, or not (fully) filled
+        if (s == null) return f;
+        if (s.id() == f.id() && s.filled() > qty) {
+            throw new Discrepancy("order " + f.id() + " shows " + s.filled() + " filled, but the bot traded " + qty);
+        }
+        if (s.proof(f.id(), qty) != Broker.OrderState.Proof.FILLED) return f;   // another order, or not this fill
         OptionalDouble fee = s.knownFee();
         if (fee.isPresent()) return new OrderFee(f.id(), fee.getAsDouble(), true);
         if (f.known() || !s.zeroFee()) return f;

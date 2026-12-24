@@ -24,7 +24,7 @@ public final class StateStore {
 
     static final String TRADES_HEADER = "closed_on,underlying,expiry,short_strike,long_strike,qty,long_open,short_open,"
             + "short_close,long_close,credit,fees,pnl,reason,rules,settlement_id";
-    private static final int ID_COLUMN = 15;
+    private static final int RULES_COLUMN = 14, ID_COLUMN = 15;
 
     /** entries.csv: what happened when the bot looked for a new spread. Costs are in trades.csv, never here. */
     static final String ENTRIES_HEADER = "day,underlying,event,expiry,short_strike,long_strike,detail,rules";
@@ -143,17 +143,25 @@ public final class StateStore {
         for (String line : trades) {
             String[] f = line.split(",", -1);
             if (f.length < 13 || f[0].equals("closed_on")) continue;
-            if (f.length > ID_COLUMN && !f[ID_COLUMN].isBlank() ? f[ID_COLUMN].equals(id) : sameLegs(p, f)) return Optional.of(f);
+            boolean rowHasId = f.length > ID_COLUMN && !f[ID_COLUMN].isBlank();
+            // by id, or, only when both sides are from before ids existed, by what the row says about the spread itself
+            if (id != null ? rowHasId && f[ID_COLUMN].equals(id) : !rowHasId && sameSpread(p, f)) return Optional.of(f);
         }
         return Optional.empty();
     }
 
-    /** For a row written before rows had an id: the day, the contracts and all four leg prices. Never fees or the result. */
-    private static boolean sameLegs(Properties p, String[] f) {
+    /**
+     * For a state file and a row that both come from before ids: the day, contracts, quantity, rules version and all four leg
+     * prices. Never fees or the result. A spread that has an id is never matched this way: an old row that looks like it is
+     * another spread, and dropping one silently would be worse than asking.
+     */
+    private static boolean sameSpread(Properties p, String[] f) {
         Optional<Closing> c = closing(p);
         Optional<Position> pos = position(p);
         if (c.isEmpty() || pos.isEmpty()) return false;
         Position q = pos.get();
+        String rules = p.getProperty("opened_rules", OPENED_BEFORE_RECORDING);
+        if (!f[5].equals(Integer.toString(q.qty())) || (f.length > RULES_COLUMN && !f[RULES_COLUMN].equals(rules))) return false;
         return f[0].equals(c.get().day().toString()) && f[1].equals(q.underlying()) && f[2].equals(q.expiry().toString())
                 && new BigDecimal(f[3]).compareTo(q.shortStrike()) == 0 && new BigDecimal(f[4]).compareTo(q.longStrike()) == 0
                 && f[6].equals(num(q.longOpen())) && f[7].equals(num(q.shortOpen())) && f[8].equals(num(q.shortClose()))
@@ -352,13 +360,16 @@ public final class StateStore {
         return lines("entries.csv");
     }
 
-    /** All or nothing: a stop in the middle leaves the old file, never half a row. Existing lines are copied unchanged. */
+    /** All or nothing: a stop in the middle leaves the old file, never half a row. Existing trades are copied unchanged. */
     private void appendTrade(String row) {
         Path f = dir.resolve("trades.csv"), tmp = dir.resolve("trades.csv.tmp");
         try {
             Files.createDirectories(dir);
             String old = Files.exists(f) ? Files.readString(f) : TRADES_HEADER + "\n";
             if (!old.endsWith("\n")) old += "\n";
+            // a file from before the id column: only its header line gets the new name; no trade row is touched
+            String header = old.substring(0, old.indexOf('\n')).stripTrailing();
+            if (header.startsWith("closed_on") && TRADES_HEADER.startsWith(header + ",")) old = TRADES_HEADER + old.substring(old.indexOf('\n'));
             try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(tmp, StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
                 java.nio.ByteBuffer b = java.nio.charset.StandardCharsets.UTF_8.encode(old + row + "\n");

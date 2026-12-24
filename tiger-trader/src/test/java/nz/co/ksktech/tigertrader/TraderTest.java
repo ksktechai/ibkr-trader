@@ -663,4 +663,37 @@ class TraderTest {
         later(java.time.Duration.ofMinutes(25));
         assertThat(store.trades().getLast().split(",")[11]).isEqualTo("12.08");
     }
+
+    // ---- exact quantity and older files (review of ad1d878) ----------------------------------------------------
+
+    @Test
+    void tooMuchFilledAtSettlementStopsTheBot() {
+        broker.commission = null;
+        openAndStopOut();
+        long first = store.orderFees().getFirst().id();
+        broker.commissionsArrive(3.02);
+        broker.answers.put(first, new Broker.OrderState(first, "Filled", 2, 2.95, 6.04, null));
+        later(java.time.Duration.ofMinutes(20));
+        assertThat(trader.halted()).get().asString().contains("shows 2 filled, but the bot traded 1");
+        assertThat(store.trades()).isEmpty();
+        assertThat(store.orderFees().getFirst().known()).isFalse();   // its commission wasn't taken either
+    }
+
+    /** An unclear entry stops the bot; once the HALT file is gone, the account is compared before anything is traded. */
+    @Test
+    void afterAHaltTheAccountIsComparedAgain() throws Exception {
+        fills();
+        broker.cancelIgnored = true;
+        broker.fillBuyAt.clear();
+        trader.cycle(AT_10);
+        assertThat(trader.halted()).isPresent();
+        int orders = broker.orders.size();
+        broker.positions.put("SPY " + EXP + " 685", 1L);   // the order had gone through after all
+        broker.spot = FakeBroker.spotAt(700, AT_10.plusMinutes(5).toInstant());
+        trader.cycle(AT_10.plusMinutes(5));
+        Files.delete(dir.resolve("HALT"));
+        trader.cycle(AT_10.plusMinutes(10));
+        assertThat(trader.halted()).get().asString().contains("the account holds");
+        assertThat(broker.orders).hasSize(orders);
+    }
 }

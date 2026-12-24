@@ -74,7 +74,10 @@ public final class SameDayTrader {
         LocalTime t = ny.toLocalTime();
         if (ny.getDayOfWeek() == DayOfWeek.SATURDAY || ny.getDayOfWeek() == DayOfWeek.SUNDAY) return;
         if (t.isBefore(LocalTime.of(9, 45)) || t.isAfter(LocalTime.of(15, 58))) return;
-        if (halter.halted().isPresent()) return;
+        if (halter.halted().isPresent()) {
+            reconciledOn = null;
+            return;
+        }
         if (!today.equals(reconciledOn)) {
             for (String u : rules.underlyings()) {
                 Optional<String> m = reconcile(u, today);
@@ -353,7 +356,13 @@ public final class SameDayTrader {
         StateStore store = stores.get(u);
         Position pos = store.position().orElseThrow();
         StateStore.Closing c = store.closing().orElseThrow();
-        java.util.OptionalDouble pnl = Settlement.book(store, broker, today);
+        java.util.OptionalDouble pnl;
+        try {
+            pnl = Settlement.book(store, broker, today);
+        } catch (Settlement.Discrepancy e) {
+            halter.halt("same-day booking " + pos.describe() + ": " + e.getMessage());
+            return;
+        }
         if (pnl.isPresent()) {
             notify.accept(String.format("%s CLOSED %s (%s): %s after fees. That day %s.", u, pos.describe(), c.reason(),
                     Trader.money(pnl.getAsDouble()), Trader.money(dayPnl(c.day()))));

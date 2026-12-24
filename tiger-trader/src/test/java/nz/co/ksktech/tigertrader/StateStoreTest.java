@@ -88,6 +88,72 @@ class StateStoreTest {
         assertThat(s.trades().get(1)).isNotEqualTo(s.trades().get(2));
     }
 
+    // ---- rows and files from before settlement ids (review of ad1d878) -------------------------------------------
+
+    private static final String OLD_HEADER = StateStore.TRADES_HEADER.replace(",settlement_id", "");
+
+    /** Ended like {@code pos}: closed on DAY + 3 at 3.00, bought back at 4.10. */
+    private static String oldRow(int qty, String rules) {
+        return String.join(",", DAY.plusDays(3).toString(), "SPY", "2027-01-29", "715", "712", Integer.toString(qty),
+                "7.65", "8.30", "4.10", "3.00", "0.65", "12.08", "-57.08", "take profit", rules);
+    }
+
+    private StateStore ended(int qty, boolean withId) throws Exception {
+        StateStore s = new StateStore(dir, "SPY").rulesVersion("vNOW");
+        Position p = pos(Position.Status.SETTLING, 4.10);
+        s.save(new Position(p.underlying(), p.expiry(), p.shortStrike(), p.longStrike(), qty, p.status(), p.longOpen(), p.shortOpen(),
+                p.shortClose(), p.fees(), p.openedOn()));
+        s.ending(s.position().orElseThrow(), new StateStore.Closing(DAY.plusDays(3), 3.00, "take profit"), null);
+        if (!withId) {
+            java.nio.file.Path f = dir.resolve("state-SPY.properties");
+            Files.write(f, Files.readAllLines(f).stream().filter(l -> !l.startsWith("settlement_id")).toList());
+        }
+        return s;
+    }
+
+    private void journal(String... rows) throws Exception {
+        Files.writeString(dir.resolve("trades.csv"), OLD_HEADER + "\n" + String.join("\n", rows) + "\n");
+    }
+
+    @Test
+    void aSpreadWithAnIdIsNeverTakenForAnOldRow() throws Exception {
+        journal(oldRow(1, "vNOW"));   // same day, contracts, quantity, rules and prices
+        StateStore s = ended(1, true);
+        assertThat(s.alreadyBooked()).isEmpty();
+        assertThat(s.provisionalPnl(DAY, DAY.plusDays(7))).isNegative();
+        Position p = s.position().orElseThrow();
+        s.close(p, DAY.plusDays(3), 3.00, 0, "take profit");
+        assertThat(s.trades()).hasSize(3);
+    }
+
+    @Test
+    void anOldInterruptedSpreadIsRecognisedOnlyByAnEqualRow() throws Exception {
+        journal(oldRow(1, "vNOW"));
+        assertThat(ended(1, false).alreadyBooked()).hasValue(-57.08);
+        journal(oldRow(2, "vNOW"));
+        assertThat(ended(1, false).alreadyBooked()).as("another quantity").isEmpty();
+        journal(oldRow(1, "vOLDER"));
+        assertThat(ended(1, false).alreadyBooked()).as("other rules").isEmpty();
+        journal(oldRow(1, "vNOW") + ",SPY_someone_else");
+        assertThat(ended(1, false).alreadyBooked()).as("a row with an id of its own").isEmpty();
+    }
+
+    @Test
+    void anOldFileGetsTheNewHeaderAndKeepsItsRows() throws Exception {
+        String old = oldRow(1, "vOLDER");
+        journal(old);
+        StateStore s = ended(1, true);
+        s.close(s.position().orElseThrow(), DAY.plusDays(3), 3.00, 0, "take profit");
+        List<String> now = s.trades();
+        assertThat(now).hasSize(3);
+        assertThat(now.get(0)).isEqualTo(StateStore.TRADES_HEADER);
+        assertThat(now.get(1)).isEqualTo(old);   // to the letter
+        assertThat(now.get(2).split(",", -1)).hasSize(StateStore.TRADES_HEADER.split(",").length);
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), now, DAY.plusDays(4), 2000, 0.03, null);
+        assertThat(r.trades()).isEqualTo(2);
+        assertThat(Scorecard.compute(Scorecard.Gates.monthly(), now, DAY.plusDays(4), 2000, 0.03, "vOLDER").trades()).isEqualTo(1);
+    }
+
     @Test
     void theScorecardIgnoresSpreadsOpenedUnderOtherRules() throws Exception {
         StateStore s = new StateStore(dir, "SPY").rulesVersion("vOLD");

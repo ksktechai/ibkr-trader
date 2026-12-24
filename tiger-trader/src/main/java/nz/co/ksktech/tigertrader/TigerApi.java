@@ -265,7 +265,7 @@ public final class TigerApi implements Broker {
         req.setTimeInForce(TimeInForce.DAY);
         req.setUserMark("taihoro");
         TradeOrderResponse r = wire.call("placeOrder " + (buy ? "BUY " : "SELL ") + qty + " " + put.describe() + " LMT " + limit,
-                () -> check(client.execute(req)), x -> "order " + (x.getItem() == null ? "?" : x.getItem().getId()));
+                () -> checkOrder(client.execute(req)), x -> "order " + (x.getItem() == null ? "?" : x.getItem().getId()));
         if (r.getItem() == null || r.getItem().getId() <= 0) throw new IllegalStateException("Tiger returned no order id");
         return r.getItem().getId();
     }
@@ -348,20 +348,81 @@ public final class TigerApi implements Broker {
         }
     }
 
-    private static boolean hasQuantity(JSONObject p) {
-        return p.get("position") instanceof Number || p.get("positionQty") instanceof Number;
+    private static final java.util.regex.Pattern OCC = java.util.regex.Pattern.compile("([A-Z.]{1,6}) *(\\d{6})([CP])(\\d{8})");
+
+    /** The quantity, when it is there and its two fields don't contradict each other. */
+    private static Optional<BigDecimal> quantity(JSONObject p) {
+        BigDecimal byPosition = null, byQty = null;
+        if (p.get("position") != null) {
+            if (!(p.get("position") instanceof Number n) || !Double.isFinite(n.doubleValue())) return Optional.empty();
+            byPosition = new BigDecimal(n.toString());
+            if (p.get("positionScale") != null) {
+                if (!(p.get("positionScale") instanceof Integer scale) || scale < 0 || scale > 12) return Optional.empty();
+                byPosition = byPosition.movePointLeft(scale);
+            }
+        }
+        if (p.get("positionQty") != null) {
+            if (!(p.get("positionQty") instanceof Number n) || !Double.isFinite(n.doubleValue())) return Optional.empty();
+            byQty = new BigDecimal(n.toString());
+        }
+        if (byPosition != null && byQty != null && byPosition.compareTo(byQty) != 0) return Optional.empty();
+        return Optional.ofNullable(byPosition != null ? byPosition : byQty);
+    }
+
+    /**
+     * One option position, only if the answer describes the contract completely and without contradiction: a valid OCC
+     * identifier, or expiry, strike and right; where both are given, they must say the same.
+     */
+    private static Optional<OptionPosition> contract(JSONObject p) {
+        Optional<BigDecimal> qty = quantity(p);
+        if (qty.isEmpty() || qty.get().stripTrailingZeros().scale() > 0) return Optional.empty();   // no parts of a contract
+        LocalDate expiry = null;
+        BigDecimal strike = null;
+        String right = null;
+        if (p.get("identifier") != null) {
+            var m = OCC.matcher(p.getString("identifier").trim().toUpperCase());
+            if (!m.matches() || !m.group(1).equals(p.getString("symbol").trim().toUpperCase())) return Optional.empty();
+            expiry = LocalDate.parse("20" + m.group(2), BASIC);
+            strike = new BigDecimal(m.group(4)).movePointLeft(3);
+            right = m.group(3).equals("P") ? "PUT" : "CALL";
+        }
+        if (p.get("expiry") != null) {
+            LocalDate e = parseDate(p.getString("expiry"));
+            if (expiry != null && !expiry.equals(e)) return Optional.empty();
+            expiry = e;
+        }
+        if (p.get("strike") != null) {
+            BigDecimal k = new BigDecimal(p.getString("strike"));
+            if (strike != null && strike.compareTo(k) != 0) return Optional.empty();
+            strike = k;
+        }
+        if (p.get("right") != null) {
+            String r = switch (p.getString("right").trim().toUpperCase()) {
+                case "P", "PUT" -> "PUT";
+                case "C", "CALL" -> "CALL";
+                default -> null;
+            };
+            if (r == null || (right != null && !right.equals(r))) return Optional.empty();
+            right = r;
+        }
+        if (expiry == null || strike == null || strike.signum() <= 0 || right == null) return Optional.empty();
+        return Optional.of(new OptionPosition(expiry, Position.norm(strike), right, qty.get().longValueExact()));
     }
 
     static Optional<List<OptionPosition>> confirmedPositions(String data, String underlying) {
         Optional<List<JSONObject>> items = confirmedItems(data);
         if (items.isEmpty()) return Optional.empty();
-        for (JSONObject p : items.get()) {
-            boolean contract = p.getString("identifier") != null
-                    || (p.getString("expiry") != null && p.getString("strike") != null && p.getString("right") != null);
-            if (!hasQuantity(p) || !contract) return Optional.empty();
-        }
+        List<OptionPosition> out = new ArrayList<>();
         try {
-            return Optional.of(parsePositions(data, underlying));
+            for (JSONObject p : items.get()) {
+                String type = p.getString("secType");
+                if (type == null) return Optional.empty();
+                if (!"OPT".equalsIgnoreCase(type)) continue;
+                Optional<OptionPosition> c = contract(p);
+                if (c.isEmpty()) return Optional.empty();   // one unreadable position makes the whole list unreliable
+                if (underlying.equalsIgnoreCase(p.getString("symbol").trim())) out.add(c.get());
+            }
+            return Optional.of(out);
         } catch (RuntimeException e) {
             return Optional.empty();
         }
@@ -370,14 +431,15 @@ public final class TigerApi implements Broker {
     static java.util.OptionalLong confirmedShareCount(String data, String underlying) {
         Optional<List<JSONObject>> items = confirmedItems(data);
         if (items.isEmpty()) return java.util.OptionalLong.empty();
-        long sum = 0;
+        BigDecimal sum = BigDecimal.ZERO;
         for (JSONObject p : items.get()) {
-            if (!hasQuantity(p) || p.getString("secType") == null) return java.util.OptionalLong.empty();
-            if (!underlying.equalsIgnoreCase(p.getString("symbol").trim()) || !"STK".equalsIgnoreCase(p.getString("secType"))) continue;
-            double q = p.get("position") instanceof Number n ? n.doubleValue() : p.getDoubleValue("positionQty");
-            sum += q == 0 ? 0 : (long) (Math.signum(q) * Math.ceil(Math.abs(q)));   // a fraction of a share still counts
+            Optional<BigDecimal> q = quantity(p);
+            if (q.isEmpty() || p.getString("secType") == null) return java.util.OptionalLong.empty();
+            if (underlying.equalsIgnoreCase(p.getString("symbol").trim()) && "STK".equalsIgnoreCase(p.getString("secType"))) {
+                sum = sum.add(q.get().setScale(0, java.math.RoundingMode.UP));   // a fraction of a share still counts
+            }
         }
-        return java.util.OptionalLong.of(sum);
+        return java.util.OptionalLong.of(sum.longValue());
     }
 
     /** Filled orders that mean more than an ordinary option trade. Tiger marks these in attrList and liquidation. */
@@ -486,7 +548,8 @@ public final class TigerApi implements Broker {
             LocalDate expiry;
             BigDecimal strike;
             String right;
-            if (p.getString("expiry") != null && p.getString("strike") != null) {
+            if (p.getString("expiry") != null && p.getString("strike") != null
+                    && (p.getString("right") != null || p.getString("identifier") == null)) {
                 expiry = parseDate(p.getString("expiry"));
                 strike = new BigDecimal(p.getString("strike"));
                 right = p.getString("right") == null ? "" : p.getString("right").toUpperCase();
@@ -543,6 +606,22 @@ public final class TigerApi implements Broker {
     static LocalDate parseDate(String d) {
         String s = d.trim();
         return s.length() == 8 && s.chars().allMatch(Character::isDigit) ? LocalDate.parse(s, BASIC) : LocalDate.parse(s);
+    }
+
+    private static <T extends TigerResponse> T checkOrder(T r) {
+        if (r != null && !r.isSuccess() && refused(r.getCode(), r.getMessage())) {
+            throw new OrderRefused("Tiger " + r.getCode() + ": " + r.getMessage());
+        }
+        return check(r);
+    }
+
+    /**
+     * Codes that mean Tiger turned the order down (docs-en.itigerup.com/docs/error-codes): access, rate limit, bad parameters and
+     * the trading errors. Not 1 (server error) or 2 (network timeout), nor anything that mentions a timeout: the order may exist.
+     */
+    static boolean refused(int code, String message) {
+        if (message != null && message.toLowerCase().matches(".*(time ?d? ?out|timeout).*")) return false;
+        return code == 4 || code == 5 || (code >= 1000 && code < 1400);
     }
 
     private static <T extends TigerResponse> T check(T r) {

@@ -120,6 +120,12 @@ tried, opened, completed and abandoned, with their cost. Without a completed spr
 Carlo line averages over all rows of trades.csv, abandoned entries included, so its mean is not the average per spread. The old way of counting is kept in the code and shown beside it
 whenever the two differ. No gate changed. New record: `entries.csv` (tried, opened, or refused with the reason).
 
+**When an order counts as filled.** Only when Tiger's answer is about that very order and shows exactly the quantity asked for.
+Anything unclear stops the bot (HALT), and nothing is sent again: no or another order number, "Filled" with nothing filled, too
+much filled, a part filled, answers that contradict each other, no answer to a status question, or a timeout when sending. An order
+Tiger clearly turned down is not a stop. After you remove the HALT file, the account is compared with the bot's records before
+anything else happens. The same proof is needed for the commission when a spread is booked; more filled than traded stops the bot.
+
 **When a spread is booked.** A row is written to trades.csv only when its result is certain. Until then it is *ended but not
 booked*: the state file says what it waits for, the loss limits already count it, the Friday message lists it, and that symbol
 opens nothing new (for monthly spreads nothing new opens at all, as one spread may be open).

@@ -8,6 +8,9 @@ import java.util.function.Consumer;
  * Works one leg into the market patiently: a limit at the mid, then a few steps towards the far side, waiting a
  * little at each price. Never more than one order working at a time: an order is confirmed cancelled (or filled)
  * before the next price is tried; if Tiger won't confirm, it stops and reports the order as stuck.
+ * <p>
+ * A fill counts only when Tiger's answer is about this very order and shows exactly the quantity asked for
+ * ({@link Broker.OrderState#proof}). Everything else that isn't clearly "nothing happened" is stuck, never sent again.
  */
 public final class Executor {
 
@@ -65,21 +68,34 @@ public final class Executor {
                     q.get().bid(), q.get().ask(), limit));
         }
         for (double price : prices) {
-            long id = broker.placeLimit(put, buy, qty, price);
-            log.accept(String.format("order %d: %s %d %s at %.2f", id, buy ? "BUY" : "SELL", qty, put.describe(), price));
-            Broker.OrderState s = waitFor(id, waitPerStepMillis, qty);
-            if (s.filled(qty)) return filled(s, price, qty, id);
-            if (s.done()) {
-                if (!"cancelled".equalsIgnoreCase(s.status()) && !"canceled".equalsIgnoreCase(s.status())) {
-                    return Fill.notFilled("order " + id + " " + s.status() + (s.reason() == null ? "" : ": " + s.reason()));
-                }
-                continue;
+            long id;
+            try {
+                id = broker.placeLimit(put, buy, qty, price);
+            } catch (Broker.OrderRefused e) {
+                throw e;   // Tiger said no: there is no order
+            } catch (RuntimeException e) {
+                // a timeout, say: the order may be at Tiger all the same, so it must not be sent again
+                return Fill.stuck(0, "no clear answer to " + (buy ? "BUY " : "SELL ") + qty + " " + put.describe() + " at " + price
+                        + " (" + e.getMessage() + "): the order may exist");
             }
-            broker.cancel(id);
-            Broker.OrderState after = waitDone(id, qty);
-            if (after.filled(qty)) return filled(after, price, qty, id);
-            if (!after.done()) return Fill.stuck(id, "order " + id + " not confirmed cancelled (" + after.status() + ")");
-            if (after.filled() > 0) return Fill.stuck(id, "order " + id + " partly filled: " + after.filled() + " of " + qty);
+            log.accept(String.format("order %d: %s %d %s at %.2f", id, buy ? "BUY" : "SELL", qty, put.describe(), price));
+            Watch w = new Watch(id, qty);
+            w.until(waitPerStepMillis);
+            if (w.proof() == Broker.OrderState.Proof.FILLED) return filled(w.last, price, qty, id);
+            if (w.proof() != Broker.OrderState.Proof.NOTHING_DONE) {
+                try {
+                    broker.cancel(id);
+                } catch (RuntimeException e) {
+                    log.accept("order " + id + ": cancel failed (" + e.getMessage() + "), asking what became of it");
+                }
+                w.until(30_000);
+                if (w.proof() == Broker.OrderState.Proof.FILLED) return filled(w.last, price, qty, id);
+            }
+            // only one thing allows another order: Tiger says this one is over, and nothing ever hinted at an execution
+            if (w.proof() != Broker.OrderState.Proof.NOTHING_DONE || w.executionSeen) return Fill.stuck(id, w.problem());
+            if (!w.last.cancelled()) {
+                return Fill.notFilled("order " + id + " " + w.last.status() + (w.last.reason() == null ? "" : ": " + w.last.reason()));
+            }
         }
         return Fill.notFilled("not filled between " + prices.getFirst() + " and " + prices.getLast());
     }
@@ -95,25 +111,49 @@ public final class Executor {
                 .findFirst();
     }
 
-    private Broker.OrderState waitFor(long id, long maxMillis, int qty) {
-        long waited = 0;
-        Broker.OrderState s = broker.order(id);
-        while (!s.filled(qty) && !s.done() && waited < maxMillis) {
-            sleeper.sleep(pollMillis);
-            waited += pollMillis;
-            s = broker.order(id);
-        }
-        return s;
-    }
+    /** Follows one order until Tiger's answers prove what became of it. A failed question proves nothing. */
+    private final class Watch {
+        private final long id;
+        private final int qty;
+        private Broker.OrderState last;
+        private boolean executionSeen;
 
-    private Broker.OrderState waitDone(long id, int qty) {
-        long waited = 0;
-        Broker.OrderState s = broker.order(id);
-        while (!s.done() && waited < 30_000) {
-            sleeper.sleep(pollMillis);
-            waited += pollMillis;
-            s = broker.order(id);
+        Watch(long id, int qty) {
+            this.id = id;
+            this.qty = qty;
         }
-        return s;
+
+        void until(long maxMillis) {
+            long waited = 0;
+            ask();
+            while (proof() != Broker.OrderState.Proof.FILLED && proof() != Broker.OrderState.Proof.NOTHING_DONE && waited < maxMillis) {
+                sleeper.sleep(pollMillis);
+                waited += pollMillis;
+                ask();
+            }
+        }
+
+        private void ask() {
+            try {
+                last = broker.order(id);
+            } catch (RuntimeException e) {
+                last = null;
+                log.accept("order " + id + ": no answer (" + e.getMessage() + ")");
+            }
+            if (last != null && last.mayHaveExecuted(id)) executionSeen = true;
+        }
+
+        Broker.OrderState.Proof proof() {
+            return last == null ? Broker.OrderState.Proof.UNCLEAR : last.proof(id, qty);
+        }
+
+        String problem() {
+            if (last == null) return "order " + id + ": Tiger gives no answer about it";
+            if (last.id() != id) return "order " + id + ": Tiger's answer was about " + (last.id() == -1 ? "no order number" : "order " + last.id());
+            if (last.filled() > qty) return "order " + id + ": " + last.filled() + " filled, but only " + qty + " ordered";
+            if (last.filled() > 0) return "order " + id + " partly filled: " + last.filled() + " of " + qty + " (" + last.status() + ")";
+            if (last.done()) return "order " + id + ": Tiger's answers contradict each other (now " + last.status() + ", " + last.filled() + " filled)";
+            return "order " + id + " not confirmed cancelled (" + last.status() + ")";
+        }
     }
 }

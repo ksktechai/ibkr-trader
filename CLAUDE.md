@@ -153,6 +153,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    trades.csv; booked once, provisional P&L excluded once booked, atomic journal write), zero commission needs two explicit zeros
    on different NY days, answers checked for order id and fill, confirmed vs incomplete account answers (same-day only; monthly
    reconcile still treats an incomplete list as none, but logs it), FILLED_ORDERS evidence for expiry. Same-day stays off.
+   Fourth round, review of ad1d878 (tiger/execution-validation, merged to main 2026-12-24, owner OK): Broker.OrderState.proof (this order, exact
+   quantity; else STUCK, never resent), OrderRefused vs unclear send failures, exact quantity at settlement (Discrepancy = HALT),
+   old rows matched only when neither side has an id, complete OCC/explicit contract parsing. After a HALT the account is
+   compared again. If Tiger ever leaves the id out of a single-order answer, the first order HALTs: smoke test shows it.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

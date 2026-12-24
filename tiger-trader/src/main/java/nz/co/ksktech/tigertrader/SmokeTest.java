@@ -110,7 +110,7 @@ public final class SmokeTest {
         }
         Broker.OrderState s = api.order(id);
         say(what + ": placed, order " + id + ", status " + s.status());
-        if (s.filled(1)) {
+        if (s.mayHaveExecuted(id)) {
             say(what + ": FILLED unexpectedly: close it in the Tiger app");
             return false;
         }
@@ -129,7 +129,7 @@ public final class SmokeTest {
             if (s.done()) break;
             sleep(2000);
         }
-        boolean ok = !s.filled(1) && s.done();
+        boolean ok = s.proof(id, 1) == Broker.OrderState.Proof.NOTHING_DONE;
         say(what + ": after cancel " + s.status() + (ok ? ": OK" : ": check the Tiger app"));
         return ok;
     }

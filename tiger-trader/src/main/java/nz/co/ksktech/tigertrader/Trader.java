@@ -119,6 +119,7 @@ public final class Trader {
         Optional<String> halt = halted();
         if (halt.isPresent()) {
             log.accept("halted: " + halt.get());
+            reconciledOn = null;   // once you remove the HALT file, the account is compared again before anything else
             return;
         }
         broker.grabQuotes();
@@ -363,7 +364,13 @@ public final class Trader {
     /** Books the ended spread, or says once a day what it is waiting for. No order is possible from here. */
     private void settle(Position pos, LocalDate today, boolean justEnded) {
         StateStore.Closing c = store.closing().orElseThrow();
-        java.util.OptionalDouble pnl = Settlement.book(store, broker, today);
+        java.util.OptionalDouble pnl;
+        try {
+            pnl = Settlement.book(store, broker, today);
+        } catch (Settlement.Discrepancy e) {
+            halt("booking " + pos.describe() + ": " + e.getMessage());
+            return;
+        }
         if (pnl.isPresent()) {
             notify.accept(String.format("Tiger trader CLOSED %s (%s): %s after fees. Week %s.", pos.describe(), c.reason(),
                     money(pnl.getAsDouble()), money(store.weekPnl(today))));

@@ -127,7 +127,7 @@ class RulesTest {
     void parsesTigerOrderAndPositions() {
         Broker.OrderState s = TigerApi.parseOrder(7, "{\"id\":7,\"status\":\"Filled\",\"filledQuantity\":1,"
                 + "\"avgFillPrice\":1.23,\"commission\":0.65}");
-        assertThat(s.filled(1)).isTrue();
+        assertThat(s.proof(7, 1)).isEqualTo(Broker.OrderState.Proof.FILLED);
         assertThat(s.avgPrice()).isEqualTo(1.23);
         assertThat(s.knownFee()).hasValue(0.65);
         // no commission, or zero as Tiger shows on unfilled orders: unknown, not free
@@ -135,7 +135,8 @@ class RulesTest {
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"commission\":0}").knownFee()).isEmpty();
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"commission\":0}").zeroFee()).isTrue();
         // the order in the answer must be the one asked about
-        assertThat(TigerApi.parseOrder(7, "{\"id\":8,\"status\":\"Filled\",\"filledQuantity\":1,\"commission\":3.02}").filled(1)).isFalse();
+        assertThat(TigerApi.parseOrder(7, "{\"id\":8,\"status\":\"Filled\",\"filledQuantity\":1,\"commission\":3.02}").proof(7, 1))
+                .isEqualTo(Broker.OrderState.Proof.UNCLEAR);
         assertThat(TigerApi.parseOrder(7, "{\"id\":8,\"status\":\"Filled\"}").id()).isEqualTo(8);
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\"}").id()).isEqualTo(-1);
         assertThat(TigerApi.parseOrder(7, "{\"items\":[{\"status\":\"Cancelled\",\"filledQuantity\":0}]}").done()).isTrue();

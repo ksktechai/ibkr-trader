@@ -20,13 +20,35 @@ public interface Broker {
 
     /** {@code id} is the one in Tiger's answer, or -1 when the answer had none. */
     record OrderState(long id, String status, long filled, Double avgPrice, Double commission, String reason) {
-        public boolean filled(int qty) {
-            return filled >= qty || "Filled".equalsIgnoreCase(status);
+        /** What this answer proves about one order. */
+        public enum Proof {
+            /** This order, executed in exactly the quantity asked for. */ FILLED,
+            /** This order, over, with nothing executed. */ NOTHING_DONE,
+            /** This order, still working (a part may have executed). */ WORKING,
+            /** Another order, no order number, too much, a part of an order that is over, or a status that contradicts it. */ UNCLEAR
+        }
+
+        public Proof proof(long orderId, int qty) {
+            if (id != orderId || filled < 0 || filled > qty || status == null) return Proof.UNCLEAR;
+            boolean refused = status.toLowerCase().matches("invalid|inactive|rejected|unknown");
+            if (filled == qty) return refused ? Proof.UNCLEAR : Proof.FILLED;
+            if ("Filled".equalsIgnoreCase(status) || "Unknown".equalsIgnoreCase(status)) return Proof.UNCLEAR;
+            if (!done()) return Proof.WORKING;
+            return filled == 0 ? Proof.NOTHING_DONE : Proof.UNCLEAR;
+        }
+
+        /** Anything at all may have been bought or sold, however odd the answer. An answer about another order says nothing. */
+        public boolean mayHaveExecuted(long orderId) {
+            return (id == orderId || id == -1) && (filled != 0 || "Filled".equalsIgnoreCase(status));
         }
 
         /** No longer working at Tiger: filled, cancelled, rejected or expired. */
         public boolean done() {
             return status != null && status.toLowerCase().matches("filled|cancelled|canceled|invalid|inactive|expired|rejected");
+        }
+
+        public boolean cancelled() {
+            return "cancelled".equalsIgnoreCase(status) || "canceled".equalsIgnoreCase(status);
         }
 
         /**
@@ -72,7 +94,14 @@ public interface Broker {
     /** Daily closes, oldest first, completed sessions only (not today's). */
     List<Double> dailyCloses(String underlying, int days, LocalDate today);
 
-    /** A DAY limit order. Returns Tiger's order id. */
+    /** Tiger said no: the order certainly doesn't exist. Any other failure to place one leaves that open. */
+    final class OrderRefused extends IllegalStateException {
+        public OrderRefused(String message) {
+            super(message);
+        }
+    }
+
+    /** A DAY limit order. Returns Tiger's order id. Throws {@link OrderRefused} only when the order certainly doesn't exist. */
     long placeLimit(Put put, boolean buy, int qty, double limit);
 
     OrderState order(long id);

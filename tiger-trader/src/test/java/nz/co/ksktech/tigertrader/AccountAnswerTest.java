@@ -61,4 +61,57 @@ class AccountAnswerTest {
         assertThat(TigerApi.shape("{\"account\":\"secret\",\"items\":[]}")).isEqualTo("object with [account, items]");
         assertThat(TigerApi.shape("<html>")).isEqualTo("not JSON");
     }
+
+    private static String option(String fields) {
+        return "{\"items\":[{\"symbol\":\"SPY\",\"secType\":\"OPT\"," + fields + "}]}";
+    }
+
+    private static final String OCC = "\"identifier\":\"SPY   261222P00685000\"", ONE = ",\"position\":1";
+
+    private static void isThePut(String data) {
+        assertThat(TigerApi.confirmedPositions(data, "SPY")).as(data).hasValueSatisfying(l -> {
+            assertThat(l).hasSize(1);
+            Broker.OptionPosition p = l.getFirst();
+            assertThat(p.right()).isEqualTo("PUT");
+            assertThat(p.expiry()).isEqualTo("2026-12-22");
+            assertThat(p.strike()).isEqualByComparingTo("685");
+            assertThat(p.qty()).isEqualTo(1);
+        });
+    }
+
+    /** The review's payload: the right is only in the identifier. The put must never look absent. */
+    @Test
+    void theIdentifierFillsInWhatIsMissing() {
+        String payload = option(OCC + ",\"expiry\":\"20261222\",\"strike\":685" + ONE);
+        isThePut(payload);
+        assertThat(TigerApi.parsePositions(payload, "SPY").getFirst().right()).isEqualTo("PUT");   // the monthly check reads it right too
+        isThePut(option(OCC + ONE));
+        isThePut(option("\"expiry\":\"2026-12-22\",\"strike\":\"685.0\",\"right\":\"P\"" + ONE));
+        isThePut(option(OCC + ",\"right\":\"put\",\"position\":100,\"positionScale\":2,\"positionQty\":1.0"));
+    }
+
+    @Test
+    void contradictionsAndGapsAreUnknown() {
+        for (String fields : List.of(
+                OCC + ",\"right\":\"CALL\"" + ONE,                                          // identifier says put
+                OCC + ",\"strike\":690" + ONE, OCC + ",\"expiry\":\"20261223\"" + ONE,
+                OCC + ",\"right\":\"PUTTABLE\"" + ONE, OCC + ",\"right\":\"\"" + ONE,        // not a right
+                "\"expiry\":\"20261222\",\"strike\":685" + ONE,                             // no right anywhere
+                "\"identifier\":\"QQQ   261222P00685000\"" + ONE,                            // another underlying
+                "\"identifier\":\"SPY   261322P00685000\"" + ONE, "\"identifier\":\"SPY\"" + ONE,
+                OCC, OCC + ",\"position\":\"1\"", OCC + ",\"position\":1,\"positionQty\":2",   // quantity missing, text, two answers
+                OCC + ",\"position\":0.5", OCC + ",\"position\":1,\"positionScale\":-1")) {
+            assertThat(TigerApi.confirmedPositions(option(fields), "SPY")).as(fields).isEmpty();
+        }
+        // one bad entry makes the whole list unreliable, even for another option
+        String mixed = "{\"items\":[{\"symbol\":\"SPY\",\"secType\":\"OPT\"," + OCC + ONE + "},{\"symbol\":\"QQQ\",\"secType\":\"OPT\",\"position\":1}]}";
+        assertThat(TigerApi.confirmedPositions(mixed, "SPY")).isEmpty();
+    }
+
+    @Test
+    void shareQuantitiesMustAgreeToo() {
+        String s = "{\"items\":[{\"symbol\":\"SPY\",\"secType\":\"STK\",\"position\":-100,\"positionQty\":%s}]}";
+        assertThat(TigerApi.confirmedShareCount(s.formatted("-100.0"), "SPY")).hasValue(-100);
+        assertThat(TigerApi.confirmedShareCount(s.formatted("0"), "SPY")).isEmpty();
+    }
 }
