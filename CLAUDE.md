@@ -172,6 +172,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    FillRecovery (pure), TradingEngine.recover() after every (re)connect, before the close-out and with the heartbeat; each order booked once by its
    number in the journal detail ("order 41": keep that prefix); no new entry until recovered. Torn last journal line set aside. Adapter tried only against
    a fake gateway: paper drill still open. Small-cap exit test registered 2026-12-24 (docs/SMALLCAP-EXIT-TEST.md; 2R/3R/none, never add variants).
+   Random-entry test registered 2026-12-24 (docs/RANDOM-ENTRY-TEST.md; same day, any scanned stock, any minute; run with the exit test, never
+   before the sample is complete, never add variants).
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

@@ -136,6 +136,9 @@ weeks, instead of judging by the trades alone.
 **Exits:** whether a 3R target, or none, would do better than 2R is a separate test on the saved bars, with its pass marks written
 before the results: [SMALLCAP-EXIT-TEST.md](SMALLCAP-EXIT-TEST.md).
 
+**Signal:** whether the breakout beats buying a scanned stock at a random minute is tested the same way:
+[RANDOM-ENTRY-TEST.md](RANDOM-ENTRY-TEST.md).
+
 ## Known gaps
 
 - **Not yet run against the real IBKR scanner.** The first paper morning is the real test: check the wire log for
