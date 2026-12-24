@@ -174,6 +174,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    a fake gateway: paper drill still open. Small-cap exit test registered 2026-12-24 (docs/SMALLCAP-EXIT-TEST.md; 2R/3R/none, never add variants).
    Random-entry test registered 2026-12-24 (docs/RANDOM-ENTRY-TEST.md; same day, any scanned stock, any minute; run with the exit test, never
    before the sample is complete, never add variants).
+   Backup (scripts/backup.sh, docs/BACKUP.md; BACKUP_DIR in .env): the three data volumes as checked tar.gz files; "install" = hourly
+   macOS launchd job, one backup per NY trading day + Telegram line. A real restore still open. No database for now: files are the source, a database could be filled from them later.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
