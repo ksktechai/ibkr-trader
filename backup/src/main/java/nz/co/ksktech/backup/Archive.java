@@ -10,6 +10,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -21,10 +22,11 @@ final class Archive {
     }
 
     /** Returns the number of files packed. A file that can't be read is an error, not left out quietly. */
-    static int pack(Path source, Path target) throws IOException {
+    static int pack(Path source, Path target, Predicate<String> wanted) throws IOException {
         List<Path> files;
         try (Stream<Path> walk = Files.walk(source)) {
-            files = walk.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).sorted().toList();
+            files = walk.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                    .filter(p -> wanted.test(name(source, p))).sorted().toList();
         } catch (java.io.UncheckedIOException e) {
             throw e.getCause();
         }
@@ -41,7 +43,7 @@ final class Archive {
                 } catch (NoSuchFileException e) {
                     continue;                          // a temporary file the bot has just renamed
                 }
-                var entry = new TarArchiveEntry("data/" + source.relativize(f).toString().replace('\\', '/'));
+                var entry = new TarArchiveEntry("data/" + name(source, f));
                 entry.setSize(content.length);
                 entry.setModTime(modified);
                 out.putArchiveEntry(entry);
@@ -52,6 +54,10 @@ final class Archive {
             out.finish();
         }
         return n;
+    }
+
+    private static String name(Path source, Path file) {
+        return source.relativize(file).toString().replace('\\', '/');
     }
 
     /** Reads every byte back; throws if the file is cut off or damaged. */

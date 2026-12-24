@@ -142,6 +142,7 @@ services:
       - trader-data:/source/trader:ro
       - tiger-data:/source/tiger-collector:ro
       - tiger-trader-data:/source/tiger-trader:ro
+      - ./reports:/source/reports:ro         # only the daily DATE.txt files, which hold the logs
       - backup-data:/app/data                # the Google sign-in and which day is done
       - ./secrets/google_oauth_client.json:/run/keys/google_oauth_client.json:ro
       - ./secrets/telegram_token.txt:/run/keys/telegram_token.txt:ro

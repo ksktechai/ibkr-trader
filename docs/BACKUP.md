@@ -15,6 +15,7 @@ The **backup app** copies it to your own Google Drive after every trading day. I
 | Can it see my other Drive files? | No. Its permission (`drive.file`) covers only files it made itself |
 | Can it delete backups? | It keeps the newest 14 per bot and moves older ones to the Drive bin, where they stay 30 days |
 | Are passwords in the backup? | No. `secrets/` and `.env` are left out: keep those in a password manager |
+| Are the logs in it? | Through the daily reports: `scripts/report.sh` saves each day's logs of every bot to `reports/DATE.txt`, and those files are copied. A report made in the morning goes with the next backup. Without a report, Docker deletes the logs when a bot is rebuilt |
 | What does it cost? | Nothing. No billing card is needed. About 20 MB a day |
 
 ## Setup

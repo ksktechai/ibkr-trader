@@ -19,6 +19,9 @@ public interface Settings {
 
     int keep();
 
+    /** For a source listed here, only files whose path matches the pattern are copied; the others are copied whole. */
+    java.util.Map<String, String> only();
+
     String folder();
 
     Path clientFile();

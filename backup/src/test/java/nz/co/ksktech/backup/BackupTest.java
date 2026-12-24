@@ -38,10 +38,11 @@ class BackupTest {
     private final List<byte[]> received = new java.util.concurrent.CopyOnWriteArrayList<>();
     private volatile boolean damage;
     private Settings cfg;
+    private List<String> sources = List.of("trader", "tiger-collector", "tiger-trader");
     private GoogleSignIn google;
     private BackupJob job;
 
-    private record Cfg(Path sourceDir, Path dataDir, List<String> sources, List<String> required, int keep, String folder,
+    private record Cfg(Path sourceDir, Path dataDir, List<String> sources, List<String> required, int keep, java.util.Map<String, String> only, String folder,
                        Path clientFile, Google google, Connect connect, Telegram telegram) implements Settings {
     }
 
@@ -96,8 +97,8 @@ class BackupTest {
     }
 
     private void build(int keep) {
-        cfg = new Cfg(dir.resolve("source"), dir.resolve("data"), List.of("trader", "tiger-collector", "tiger-trader"),
-                List.of("trader"), keep, "taihoro-backup-app", dir.resolve("client.json"),
+        cfg = new Cfg(dir.resolve("source"), dir.resolve("data"), sources,
+                List.of("trader"), keep, java.util.Map.of("reports", "\\d{4}-\\d\\d-\\d\\d\\.txt"), "taihoro-backup-app", dir.resolve("client.json"),
                 new G("https://accounts.example/auth", web.baseUrl() + "/token", web.baseUrl(), uploadUrl()),
                 new C("127.0.0.1", 0, Duration.ofSeconds(5)),
                 new T(web.baseUrl(), Optional.of(dir.resolve("tg").toString()), Optional.of("42")));
@@ -271,7 +272,7 @@ class BackupTest {
     @Test
     void aCutOffArchiveIsNoticed() throws IOException {
         Path a = dir.resolve("a.tar.gz");
-        Archive.pack(dir.resolve("source/trader"), a);
+        Archive.pack(dir.resolve("source/trader"), a, f -> true);
         byte[] b = Files.readAllBytes(a);
         Files.write(a, java.util.Arrays.copyOf(b, b.length / 2));
         assertThatThrownBy(() -> Archive.check(a)).isInstanceOf(IOException.class);
@@ -291,5 +292,26 @@ class BackupTest {
                 .willReturn(ok().withHeader("Location", "https://somewhere.example/upload")));
         assertThat(job.now(ny("2026-12-24T18:01"))).isFalse();
         assertThat(telegrams().getFirst()).contains("unexpected address");
+    }
+
+    /** The reports folder also holds large exports and scripts: only the daily reports are copied. */
+    @Test
+    void fromTheReportsFolderOnlyTheDailyReportsAreCopied() throws IOException {
+        Path r = Files.createDirectories(dir.resolve("source/reports/quant-review"));
+        Files.writeString(r.resolveSibling("2026-12-23.txt"), "log");
+        Files.writeString(r.resolveSibling("export.zip"), "big");
+        Files.writeString(r.resolveSibling("2026-12-23.txt.bak"), "x");
+        Files.writeString(r.resolve("2026-12-22.txt"), "copy in a subfolder");
+        sources = List.of("reports");
+        build(14);
+        assertThat(job.now(ny("2026-12-24T18:01"))).isTrue();
+        assertThat(telegrams().getFirst()).contains("reports: 1 files");
+        Path got = dir.resolve("got.tar.gz");
+        Files.write(got, received.getFirst());
+        try (var in = new org.apache.commons.compress.archivers.tar.TarArchiveInputStream(
+                new java.util.zip.GZIPInputStream(Files.newInputStream(got)))) {
+            assertThat(in.getNextEntry().getName()).isEqualTo("data/2026-12-23.txt");
+            assertThat(in.getNextEntry()).isNull();
+        }
     }
 }

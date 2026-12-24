@@ -17,7 +17,9 @@ class SettingsTest {
     @Test
     void defaults() {
         assertThat(job).isNotNull();
-        assertThat(cfg.sources()).containsExactly("trader", "tiger-collector", "tiger-trader");
+        assertThat(cfg.sources()).containsExactly("trader", "tiger-collector", "tiger-trader", "reports");
+        assertThat("2026-12-24.txt").matches(cfg.only().get("reports"));
+        assertThat("quant-review.zip").doesNotMatch(cfg.only().get("reports"));
         assertThat(cfg.keep()).isEqualTo(14);
         assertThat(cfg.google().apiUrl()).isEqualTo("https://www.googleapis.com");
     }

@@ -177,6 +177,7 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Backup app (backup/, profile "backup", docs/BACKUP.md; backup/app, merged to main 2026-12-24, owner OK): separate Quarkus project, volumes read-only, no broker code or
    keys; daily after 18:00 NY to Google Drive with scope drive.file (never widen it), MD5 compared, old copies to the Drive bin (never a permanent delete).
    Build/test: cd backup && mvn test. First real backups 2026-12-24 (OAuth app External, in production). scripts/backup.sh = the same by hand to a folder. A real restore still open.
+   Also copies reports/DATE.txt (the daily reports with the logs, nothing else from that folder): backup/reports, merged to main 2026-12-24, owner OK.
    No database for now: files are the source.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.

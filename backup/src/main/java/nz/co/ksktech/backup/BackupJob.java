@@ -88,7 +88,8 @@ public class BackupJob {
         Files.createDirectories(cfg.dataDir());
         Path tmp = Files.createTempFile(cfg.dataDir(), "backup", ".tar.gz");
         try {
-            int n = Archive.pack(from, tmp);
+            String only = cfg.only().get(source);
+            int n = Archive.pack(from, tmp, f -> only == null || f.matches(only));
             if (n == 0 && !cfg.required().contains(source)) return source + ": empty, skipped";
             if (n == 0) throw new IOException("its data folder is empty");
             if (Archive.check(tmp) != n) throw new IOException("the packed copy is incomplete");

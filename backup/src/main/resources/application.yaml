@@ -2,7 +2,9 @@
 backup:
   source-dir: /source            # one folder per bot, mounted read-only
   data-dir: /app/data            # this app's own volume: the Google sign-in and which day is done
-  sources: trader,tiger-collector,tiger-trader
+  sources: trader,tiger-collector,tiger-trader,reports
+  only:                          # from these, just the files that match; the others are copied whole
+    reports: "\\d{4}-\\d\\d-\\d\\d\\.txt"   # the daily reports with the logs, not the large exports next to them
   required: trader               # these must never be empty; an empty other one is skipped (that bot isn't used)
   keep: 14                       # newest copies kept per bot; older ones go to the Drive bin
   folder: taihoro-backup-app
