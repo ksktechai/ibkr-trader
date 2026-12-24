@@ -18,6 +18,7 @@ public interface Broker {
         }
     }
 
+    /** {@code id} is the one in Tiger's answer, or -1 when the answer had none. */
     record OrderState(long id, String status, long filled, Double avgPrice, Double commission, String reason) {
         public boolean filled(int qty) {
             return filled >= qty || "Filled".equalsIgnoreCase(status);
@@ -33,7 +34,7 @@ public interface Broker {
          * filled, so a zero right after a fill may only mean "not worked out yet" ({@link Settlement}).
          */
         public java.util.OptionalDouble knownFee() {
-            return commission == null || commission == 0 ? java.util.OptionalDouble.empty()
+            return commission == null || commission == 0 || !Double.isFinite(commission) ? java.util.OptionalDouble.empty()
                     : java.util.OptionalDouble.of(Math.abs(commission));
         }
 
@@ -81,8 +82,21 @@ public interface Broker {
     /** Option positions of the underlying in the account. */
     List<OptionPosition> optionPositions(String underlying);
 
-    /** Shares of the underlying in the account (negative when short): not zero after a put was exercised. Read-only. */
-    long sharePosition(String underlying);
+    /** As above, but empty unless Tiger's answer is complete and readable: "no positions" is then a fact, not a guess. */
+    java.util.Optional<List<OptionPosition>> confirmedOptionPositions(String underlying);
+
+    /**
+     * Shares of the underlying in the account (negative when short): not zero after a put was exercised. Empty unless
+     * Tiger's answer is complete and readable. Read-only.
+     */
+    java.util.OptionalLong confirmedShares(String underlying);
+
+    /**
+     * What happened to the underlying in the account from {@code from} on, besides ordinary option trades: share trades,
+     * an exercise, an assignment or a forced sale, in words. An empty list means Tiger confirmed there was none; an empty
+     * Optional means it isn't known.
+     */
+    java.util.Optional<List<String>> settlementEvents(String underlying, LocalDate from, LocalDate today);
 
     /** The official close of that one day, or empty while Tiger doesn't have it. */
     java.util.OptionalDouble closeOn(String underlying, LocalDate day);

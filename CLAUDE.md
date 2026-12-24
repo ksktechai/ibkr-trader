@@ -149,6 +149,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Quote age UNVERIFIED = live-readiness blocker. Second round (same branch): Position.SETTLING (booked only when every
    commission is known, Settlement, order ids in the state file) and PENDING_EXPIRY (same-day long put left to expire: booked after
    account + shares + close agree); quote study compares within a session only, coverage apart from agreement, mark times too.
+   Third round, review of f1f5326 (tiger/settlement-identity, merged to main 2026-12-24, owner OK): settlement_id (StateStore, last column of
+   trades.csv; booked once, provisional P&L excluded once booked, atomic journal write), zero commission needs two explicit zeros
+   on different NY days, answers checked for order id and fill, confirmed vs incomplete account answers (same-day only; monthly
+   reconcile still treats an incomplete list as none, but logs it), FILLED_ORDERS evidence for expiry. Same-day stays off.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

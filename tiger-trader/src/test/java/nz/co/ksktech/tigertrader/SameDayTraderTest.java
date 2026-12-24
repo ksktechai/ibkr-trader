@@ -182,6 +182,12 @@ class SameDayTraderTest {
         nextDay(695);   // gone, but no closing price
         assertThat(sd.store("SPY").trades()).isEmpty();
         assertThat(notes).anyMatch(n -> n.contains("no closing price"));
+        for (double bad : new double[]{0, -1, Double.NaN, Double.POSITIVE_INFINITY}) {
+            broker.closeOn.put(TODAY, bad);
+            nextDay(695);
+            assertThat(sd.store("SPY").trades()).as("close " + bad).isEmpty();
+            assertThat(weekly.halted()).isEmpty();
+        }
     }
 
     @Test
@@ -312,5 +318,61 @@ class SameDayTraderTest {
         broker.fillSellAt.put(new BigDecimal("690.0"), 1.21);
         sd.cycle(AT_1030);
         assertThat(sd.store("SPY").position().orElseThrow().credit()).isEqualTo(0.55);
+    }
+
+    /** An answer Tiger didn't complete is not "nothing there" (review of f1f5326). */
+    @Test
+    void incompleteAccountAnswersKeepItPending() {
+        leaveTheLongPut();
+        broker.expire(TODAY);
+        broker.closeOn.put(TODAY, 699.5);
+        for (String missing : List.of("shares", "events")) {
+            broker.incomplete.clear();
+            broker.incomplete.add(missing);
+            nextDay(695);
+            assertThat(sd.store("SPY").trades()).as(missing).isEmpty();
+            assertThat(weekly.halted()).isEmpty();
+            assertThat(notes.getLast()).contains("was not complete");
+        }
+        broker.incomplete.clear();
+        broker.incomplete.add("options");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> nextDay(695)).hasMessageContaining("not complete");   // reported, retried
+        assertThat(sd.store("SPY").trades()).isEmpty();
+        broker.incomplete.clear();
+        nextDay(695);
+        assertThat(sd.store("SPY").trades()).hasSize(2);
+    }
+
+    /** Exercised and sold again before the bot looked: no option, no shares, but the account's orders show it. */
+    @Test
+    void anExerciseOrForcedSaleInBetweenStopsTheBot() {
+        leaveTheLongPut();
+        broker.expire(TODAY);
+        broker.closeOn.put(TODAY, 699.5);
+        broker.events.add("a forced sale");
+        nextDay(695);
+        assertThat(weekly.halted()).get().asString().contains("a forced sale");
+        assertThat(sd.store("SPY").trades()).isEmpty();
+    }
+
+    @Test
+    void theDaysResultCountsABookedSpreadOnce() throws Exception {
+        leaveTheLongPut();
+        Path state = dir.resolve("sameday/state-SPY.properties");
+        broker.expire(TODAY);
+        broker.closeOn.put(TODAY, 699.5);
+        broker.commissionsArrive(null);
+        nextDay(695);   // ended, waiting for commissions: the state a stop would leave behind
+        String waiting = java.nio.file.Files.readString(state);
+        broker.commissionsArrive(3.02);
+        nextDay(695);
+        double once = sd.dayPnl(TODAY);
+        assertThat(sd.store("SPY").trades()).hasSize(2);
+        java.nio.file.Files.writeString(state, waiting);
+        assertThat(sd.dayPnl(TODAY)).isEqualTo(once);
+        broker.commissionsArrive(3.03);
+        nextDay(695);
+        assertThat(sd.store("SPY").trades()).hasSize(2);
+        assertThat(sd.dayPnl(TODAY)).isEqualTo(once);
     }
 }

@@ -27,7 +27,7 @@ class StateStoreTest {
     private String lastRulesColumn() throws Exception {
         List<String> rows = Files.readAllLines(dir.resolve("trades.csv"));
         String[] f = rows.getLast().split(",", -1);
-        return f[f.length - 1];
+        return f[14];
     }
 
     @Test
@@ -71,6 +71,21 @@ class StateStoreTest {
         s.close(shortClosed, DAY.plusDays(5), 4.0, 3.0, "take profit");
         assertThat(lastRulesColumn()).isEqualTo(StateStore.OPENED_BEFORE_RECORDING);
         assertThat(Files.readString(dir.resolve("state-SPY.properties"))).doesNotContain("opened_rules");
+    }
+
+    /** Same contracts, same day, same prices, and no order numbers: still two spreads. */
+    @Test
+    void twoEqualSpreadsKeepTheirOwnIds() {
+        StateStore s = new StateStore(dir, "SPY").rulesVersion("v");
+        for (int i = 0; i < 2; i++) {
+            s.save(pos(Position.Status.SHORT_CLOSED, 4.10));
+            String id = s.settlementId().orElseThrow();
+            s.save(pos(Position.Status.SHORT_CLOSED, 4.10));
+            assertThat(s.settlementId()).contains(id);
+            s.close(pos(Position.Status.SHORT_CLOSED, 4.10), DAY, 3.0, 3.0, "take profit");
+        }
+        assertThat(s.trades()).hasSize(3);
+        assertThat(s.trades().get(1)).isNotEqualTo(s.trades().get(2));
     }
 
     @Test

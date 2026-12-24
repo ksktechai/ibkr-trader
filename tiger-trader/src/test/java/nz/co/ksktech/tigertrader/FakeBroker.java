@@ -35,6 +35,11 @@ class FakeBroker implements Broker {
     /** What Tiger reports on a filled order; null while it hasn't worked it out. */
     Double commission = 0.65;
     long shares;
+    /** Which account answers come back incomplete: "options", "shares", "events". */
+    final java.util.Set<String> incomplete = new java.util.HashSet<>();
+    final List<String> events = new ArrayList<>();
+    /** Order id -> what Tiger answers instead, for settlement tests. */
+    final Map<Long, OrderState> answers = new HashMap<>();
     final Map<LocalDate, Double> closeOn = new HashMap<>();
     RuntimeException closesError;
 
@@ -99,7 +104,7 @@ class FakeBroker implements Broker {
 
     @Override
     public OrderState order(long id) {
-        return states.get(id);
+        return answers.getOrDefault(id, states.get(id));
     }
 
     /** Tiger works out the commission of every filled order later. */
@@ -112,7 +117,20 @@ class FakeBroker implements Broker {
         positions.keySet().removeIf(k -> k.contains(" " + expiry + " "));
     }
 
-    @Override public long sharePosition(String underlying) { return shares; }
+    @Override
+    public java.util.Optional<List<OptionPosition>> confirmedOptionPositions(String underlying) {
+        return incomplete.contains("options") ? java.util.Optional.empty() : java.util.Optional.of(optionPositions(underlying));
+    }
+
+    @Override
+    public java.util.OptionalLong confirmedShares(String underlying) {
+        return incomplete.contains("shares") ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(shares);
+    }
+
+    @Override
+    public java.util.Optional<List<String>> settlementEvents(String underlying, LocalDate from, LocalDate today) {
+        return incomplete.contains("events") ? java.util.Optional.empty() : java.util.Optional.of(events);
+    }
 
     @Override
     public java.util.OptionalDouble closeOn(String underlying, LocalDate day) {

@@ -131,7 +131,7 @@ class QuoteStudyTest {
         assertThat(r).contains("3 looks on 1 dates (2026-12-28 to 2026-12-28); 1 sessions with usable comparisons",
                 "10 needed: don't conclude anything yet", "NOT verified", "2 pairs of looks, 204 comparable mid times, 204 comparable mark times",
                 "parity quotes, mid time: median 4.0, p95 304.0, max 304.0; coverage 100.0%, missing 0 of 18",
-                "the two legs, mark time: median 4.0", "frozen chains: 1 of 2 pairs", "Tiger's mid = middle of bid and ask for 100.0%",
+                "the two legs, mark time: median 4.0", "frozen chains: 1 of 2 pairs", "given for 306 of 306 two-sided quotes (coverage 100.0%), missing 0; equal to the middle of bid and ask for 306 of those 306 (100.0%)",
                 "age over 30 s 1 looks", "entry refusals: frozen prices 1");
         assertThat(new QuoteStudy(dir.resolve("none"), NY).report(List.of())).contains("0 looks on 0 dates; 0 sessions", "refusals: none");
     }
@@ -231,5 +231,50 @@ class QuoteStudyTest {
         assertThat(QuoteLook.percentile(v, 0.5)).isEqualTo(5);
         assertThat(QuoteLook.percentile(v, 0.95)).isEqualTo(10);
         assertThat(QuoteLook.percentile(v, 1)).isEqualTo(10);
+    }
+
+    /** A third of Tiger's mids missing and the rest right is 100% agreement at 66.7% coverage (review of f1f5326). */
+    @Test
+    void missingTigerMidsAreCoverageNotDisagreement() {
+        List<QuoteLook.Timed> out = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            Double mid = i % 3 == 0 ? (i == 0 ? null : i == 3 ? Double.NaN : 0.0) : (Double) 1.05;
+            out.add(new QuoteLook.Timed(new OptionQuote(EXP, BigDecimal.valueOf(600 + i), "PUT", 1.0, 1.1, null), 1L, 1L, null, mid));
+        }
+        assertThat(QuoteStudy.report(List.of(QuoteLook.row(new QuoteLook.Look("SPY", EXP, T0, out), null, NY)), List.of()))
+                .contains("given for 6 of 9 two-sided quotes (coverage 66.7%), missing 3; equal to the middle of bid and ask for 6 of those 6 (100.0%)");
+    }
+
+    /** Parity quotes within a second, legs within a second, but 20 seconds between the two groups. */
+    @Test
+    void skewIsMeasuredAcrossAllDecisionQuotes() {
+        QuoteLook.Look l = look(T0, 700, 0);
+        Map<String, String> r = parsed(QuoteLook.row(l, null, NY));
+        int s = Integer.parseInt(r.get("short_strike"));
+        long base = T0.toEpochMilli() - 60_000;
+        List<QuoteLook.Timed> shifted = l.options().stream().map(t -> {
+            int k = t.quote().strike().intValue();
+            boolean leg = t.quote().right().equals("PUT") && (k == s || k == s - 3);
+            long at = base + (leg ? 20_000 : 0) + (k % 2 == 0 ? 0 : 1_000);
+            return new QuoteLook.Timed(t.quote(), at, at, t.tradeTime(), t.tigerMid());
+        }).toList();
+        String row = QuoteLook.row(new QuoteLook.Look("SPY", EXP, T0, shifted), null, NY);
+        assertThat(parsed(row)).containsEntry("parity_mid_skew_s", "1.00").containsEntry("leg_mid_skew_s", "1.00")
+                .containsEntry("decision_mid_skew_s", "21.00").containsEntry("decision_mark_skew_s", "21.00");
+        assertThat(QuoteStudy.report(List.of(row), List.of())).contains("all of them together: mid median 21.0", "skew over 10 s 1,");
+    }
+
+    @Test
+    void rowsFromAnotherVersionAreLeftOutAndSaidSo() throws IOException {
+        Path f = dir.resolve("quotes/2026-12-28.csv");
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, "received_ms,day,older\n1,2026-12-28,x\n2,2026-12-28,y\n");
+        QuoteStudy study = new QuoteStudy(dir, NY);
+        study.accept(look(T0, 700, 2));
+        study.accept(look(T0.plusSeconds(60), 700.1, 2));
+        assertThat(Files.readAllLines(f)).hasSize(6);
+        assertThat(study.report(List.of())).contains("2 looks on 1 dates", "2 rows from another version of the study are left out");
+        new QuoteStudy(dir, NY).accept(look(T0.plusSeconds(120), 700.2, 2));   // a restart adds no second header
+        assertThat(Files.readAllLines(f)).hasSize(7);
     }
 }

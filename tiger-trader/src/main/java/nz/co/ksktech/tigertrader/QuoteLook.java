@@ -47,14 +47,14 @@ public final class QuoteLook {
     static final String HEADER = "received_ms,day,underlying,expiry,two_sided,"
             + "mid_times,mid_age_median_s,mid_age_p95_s,mid_age_max_s,mark_times,mark_age_median_s,mark_age_p95_s,mark_age_max_s,"
             + "parity_quotes,parity_mid_ages_s,parity_mark_ages_s,parity_mid_skew_s,parity_mark_skew_s,"
-            + "leg_quotes,leg_mid_ages_s,leg_mark_ages_s,leg_mid_skew_s,leg_mark_skew_s,"
+            + "leg_quotes,leg_mid_ages_s,leg_mark_ages_s,leg_mid_skew_s,leg_mark_skew_s,decision_mid_skew_s,decision_mark_skew_s,"
             + "trade_age_median_s,problem,gap,forward,short_strike,delta,delta_mild,delta_steep,strikes_possible,"
             + "seconds_since_last_look,compared,changed,"
             + "changed_mid_missing,changed_mid_forward,changed_mid_same,changed_mid_back,"
             + "unchanged_mid_missing,unchanged_mid_forward,unchanged_mid_same,unchanged_mid_back,"
             + "changed_mark_missing,changed_mark_forward,changed_mark_same,changed_mark_back,"
             + "unchanged_mark_missing,unchanged_mark_forward,unchanged_mark_same,unchanged_mark_back,"
-            + "key_unchanged,tiger_mid_matches";
+            + "key_unchanged,tiger_mid_available,tiger_mid_matches";
 
     /** What a time did between two looks, in the order of the columns above. */
     private static final int MISSING = 0, FORWARD = 1, SAME = 2, BACK = 3;
@@ -127,7 +127,7 @@ public final class QuoteLook {
                 if (same && key.contains(t)) keyUnchanged++;
             }
         }
-        long matches = live.stream().filter(t -> t.tigerMid() != null
+        long matches = live.stream().filter(t -> usableMid(t.tigerMid())
                 && Math.abs(t.tigerMid() - (t.quote().bid() + t.quote().ask()) / 2) < 0.0051).count();
 
         List<String> f = new ArrayList<>(List.of(Long.toString(received), day.toString(), now.underlying(), now.expiry().toString(),
@@ -138,6 +138,9 @@ public final class QuoteLook {
             f.addAll(List.of(Integer.toString(q == legs && shortPut.isPresent() ? 2 : q.size()), joined(ages(q, Timed::midTime, received)),
                     joined(ages(q, Timed::markTime, received)), skew(q, Timed::midTime), skew(q, Timed::markTime)));
         }
+        // all of them together: two groups can each agree within a second and still be 20 seconds apart
+        List<Timed> decision = List.copyOf(key);
+        f.addAll(List.of(skew(decision, Timed::midTime), skew(decision, Timed::markTime)));
         f.addAll(List.of(at(ages(live, Timed::tradeTime, received), 0.5), check.ok() ? "" : check.problem().replace(',', ';'),
                 Double.isNaN(check.gap()) ? "" : num(check.gap()), check.ok() ? num(check.forward()) : "",
                 shortPut.map(s -> Position.plain(s.strike())).orElse(""), shortPut.map(s -> delta(OptionalDouble.of(s.delta()))).orElse(""),
@@ -148,8 +151,13 @@ public final class QuoteLook {
         f.add(Integer.toString(changed));
         for (int[][] kind : List.of(mid, mark)) for (int[] group : kind) for (int n : group) f.add(Integer.toString(n));
         f.add(Integer.toString(keyUnchanged));
+        f.add(Long.toString(live.stream().filter(t -> usableMid(t.tigerMid())).count()));
         f.add(Long.toString(matches));
         return String.join(",", f);
+    }
+
+    private static boolean usableMid(Double mid) {
+        return mid != null && Double.isFinite(mid) && mid > 0;
     }
 
     private static List<Double> ages(List<Timed> of, Function<Timed, Long> time, long received) {

@@ -49,6 +49,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * {@link Broker} over Tiger's official Java SDK. Every call is logged by {@link Wire} (never the key or the full
@@ -289,41 +290,140 @@ public final class TigerApi implements Broker {
 
     @Override
     public List<OptionPosition> optionPositions(String underlying) {
+        return parsePositions(optionPositionData(underlying), underlying);
+    }
+
+    @Override
+    public Optional<List<OptionPosition>> confirmedOptionPositions(String underlying) {
+        return confirmedPositions(optionPositionData(underlying), underlying);
+    }
+
+    private String optionPositionData(String underlying) {
         JSONObject biz = new JSONObject();
         biz.put("account", account);
         biz.put("sec_type", "OPT");
         biz.put("market", "US");
         biz.put("symbol", underlying);
         TigerHttpResponse r = wire.call("positions OPT " + underlying, () -> check(client.execute(withBiz(MethodName.POSITIONS, biz))),
-                x -> parsePositions(x.getData(), underlying).size() + " option positions");
-        return parsePositions(r.getData(), underlying);
+                x -> parsePositions(x.getData(), underlying).size() + " option positions"
+                        + (confirmedPositions(x.getData(), underlying).isPresent() ? "" : " (answer not complete: " + shape(x.getData()) + ")"));
+        return r.getData();
+    }
+
+    // ---- answers that can be relied on (package-private for tests) ------------------------------------------------
+
+    /** The items of a complete answer; empty when it is missing, unreadable, of another shape, or has more pages. */
+    static Optional<List<JSONObject>> confirmedItems(String data) {
+        try {
+            if (data == null || data.isBlank()) return Optional.empty();
+            Object parsed = JSON.parse(data);
+            JSONArray items = null;
+            if (parsed instanceof JSONArray a) items = a;
+            if (parsed instanceof JSONObject o && o.get("items") instanceof JSONArray a) {
+                if (o.getString("nextPageToken") != null && !o.getString("nextPageToken").isBlank()) return Optional.empty();
+                items = a;
+            }
+            if (items == null) return Optional.empty();
+            List<JSONObject> out = new ArrayList<>();
+            for (Object i : items) {
+                if (!(i instanceof JSONObject o) || o.getString("symbol") == null || o.getString("symbol").isBlank()) return Optional.empty();
+                out.add(o);
+            }
+            return Optional.of(out);
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** What kind of answer came, without its content. */
+    static String shape(String data) {
+        if (data == null) return "null";
+        if (data.isBlank()) return "blank";
+        try {
+            Object p = JSON.parse(data);
+            return p instanceof JSONArray a ? "list of " + a.size() : p instanceof JSONObject o ? "object with " + new java.util.TreeSet<>(o.keySet())
+                    : "a single value";
+        } catch (RuntimeException e) {
+            return "not JSON";
+        }
+    }
+
+    private static boolean hasQuantity(JSONObject p) {
+        return p.get("position") instanceof Number || p.get("positionQty") instanceof Number;
+    }
+
+    static Optional<List<OptionPosition>> confirmedPositions(String data, String underlying) {
+        Optional<List<JSONObject>> items = confirmedItems(data);
+        if (items.isEmpty()) return Optional.empty();
+        for (JSONObject p : items.get()) {
+            boolean contract = p.getString("identifier") != null
+                    || (p.getString("expiry") != null && p.getString("strike") != null && p.getString("right") != null);
+            if (!hasQuantity(p) || !contract) return Optional.empty();
+        }
+        try {
+            return Optional.of(parsePositions(data, underlying));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    static java.util.OptionalLong confirmedShareCount(String data, String underlying) {
+        Optional<List<JSONObject>> items = confirmedItems(data);
+        if (items.isEmpty()) return java.util.OptionalLong.empty();
+        long sum = 0;
+        for (JSONObject p : items.get()) {
+            if (!hasQuantity(p) || p.getString("secType") == null) return java.util.OptionalLong.empty();
+            if (!underlying.equalsIgnoreCase(p.getString("symbol").trim()) || !"STK".equalsIgnoreCase(p.getString("secType"))) continue;
+            double q = p.get("position") instanceof Number n ? n.doubleValue() : p.getDoubleValue("positionQty");
+            sum += q == 0 ? 0 : (long) (Math.signum(q) * Math.ceil(Math.abs(q)));   // a fraction of a share still counts
+        }
+        return java.util.OptionalLong.of(sum);
+    }
+
+    /** Filled orders that mean more than an ordinary option trade. Tiger marks these in attrList and liquidation. */
+    static Optional<List<String>> parseEvents(String data, String underlying) {
+        Optional<List<JSONObject>> items = confirmedItems(data);
+        if (items.isEmpty()) return Optional.empty();
+        List<String> out = new ArrayList<>();
+        for (JSONObject o : items.get()) {
+            if (o.getString("secType") == null) return Optional.empty();
+            String symbol = o.getString("symbol").trim().toUpperCase();
+            if (!symbol.equals(underlying) && !symbol.startsWith(underlying + " ")) continue;
+            String marks = String.valueOf(o.get("attrList")).toUpperCase();
+            if (Boolean.TRUE.equals(o.getBoolean("liquidation"))) out.add("a forced sale");
+            else if (marks.contains("EXERCISE")) out.add("an exercise");
+            else if (marks.contains("ASSIGNMENT")) out.add("an assignment");
+            else if ("STK".equalsIgnoreCase(o.getString("secType"))) out.add("a trade in " + underlying + " shares");
+        }
+        return Optional.of(out);
     }
 
     @Override
-    public long sharePosition(String underlying) {
+    public Optional<List<String>> settlementEvents(String underlying, LocalDate from, LocalDate today) {
+        JSONObject biz = new JSONObject();
+        biz.put("account", account);
+        biz.put("market", "US");
+        biz.put("symbol", underlying);
+        biz.put("start_date", from.toString());              // Tiger reads these as GMT+8 by default: a wide enough window
+        biz.put("end_date", today.plusDays(2).toString());
+        biz.put("limit", 100);
+        TigerHttpResponse r = wire.call("filled orders " + underlying + " from " + from,
+                () -> check(client.execute(withBiz(MethodName.FILLED_ORDERS, biz))),
+                x -> parseEvents(x.getData(), underlying).map(e -> e.size() + " settlement events").orElse("answer not complete: " + shape(x.getData())));
+        return parseEvents(r.getData(), underlying);
+    }
+
+    @Override
+    public java.util.OptionalLong confirmedShares(String underlying) {
         JSONObject biz = new JSONObject();
         biz.put("account", account);
         biz.put("sec_type", "STK");
         biz.put("market", "US");
         biz.put("symbol", underlying);
         TigerHttpResponse r = wire.call("positions STK " + underlying, () -> check(client.execute(withBiz(MethodName.POSITIONS, biz))),
-                x -> parseShares(x.getData(), underlying) + " shares");
-        return parseShares(r.getData(), underlying);
-    }
-
-    static long parseShares(String data, String underlying) {
-        if (data == null || data.isBlank()) return 0;
-        Object parsed = JSON.parse(data);
-        JSONArray items = parsed instanceof JSONArray a ? a
-                : parsed instanceof JSONObject o && o.getJSONArray("items") != null ? o.getJSONArray("items") : new JSONArray();
-        long sum = 0;
-        for (int i = 0; i < items.size(); i++) {
-            JSONObject p = items.getJSONObject(i);
-            if (!underlying.equalsIgnoreCase(String.valueOf(p.getString("symbol")).trim())) continue;
-            if (p.getString("secType") != null && !"STK".equalsIgnoreCase(p.getString("secType"))) continue;
-            sum += p.containsKey("position") ? p.getLongValue("position") : Math.round(p.getDoubleValue("positionQty"));
-        }
-        return sum;
+                x -> confirmedShareCount(x.getData(), underlying).isPresent() ? confirmedShareCount(x.getData(), underlying).getAsLong() + " shares"
+                        : "answer not complete: " + shape(x.getData()));
+        return confirmedShareCount(r.getData(), underlying);
     }
 
     @Override
@@ -335,7 +435,7 @@ public final class TigerApi implements Broker {
         return r.getKlineItems().stream().filter(k -> k.getItems() != null).flatMap(k -> k.getItems().stream())
                 .filter(p -> p.getTime() != null && p.getClose() != null
                         && Instant.ofEpochMilli(p.getTime()).atZone(zone).toLocalDate().equals(day))
-                .mapToDouble(KlinePoint::getClose).findFirst();
+                .mapToDouble(KlinePoint::getClose).filter(c -> Double.isFinite(c) && c > 0).findFirst();
     }
 
     /**
@@ -361,12 +461,15 @@ public final class TigerApi implements Broker {
     static OrderState parseOrder(long id, String data) {
         JSONObject o = firstObject(data);
         if (o == null) return new OrderState(id, "Unknown", 0, null, null, "no order data");
+        // the answer must be about this order: a fill or a fee of another one would be booked on the wrong spread
+        Long answered = o.getLong("id");
+        if (answered != null && answered != id) return new OrderState(answered, "Unknown", 0, null, null, "Tiger answered about another order");
         String status = o.getString("status");
         long filled = o.getLongValue("filledQuantity");
         Double avg = o.getDouble("avgFillPrice");
         Double commission = o.getDouble("commission");
         String reason = o.getString("reason") != null ? o.getString("reason") : o.getString("remark");
-        return new OrderState(id, status == null ? "Unknown" : status, filled, avg, commission, reason);
+        return new OrderState(answered == null ? -1 : id, status == null ? "Unknown" : status, filled, avg, commission, reason);
     }
 
     static List<OptionPosition> parsePositions(String data, String underlying) {

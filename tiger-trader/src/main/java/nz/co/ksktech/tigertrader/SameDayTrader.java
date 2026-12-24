@@ -304,8 +304,8 @@ public final class SameDayTrader {
 
     /**
      * The long put nobody bid for. On its last day it is still sold if a bid turns up. After that it is booked as worthless
-     * only when three things agree: the put is gone from the account, no shares appeared (it wasn't exercised), and the
-     * ETF closed above the strike. Anything unclear waits; anything that contradicts stops the bot.
+     * only when four complete answers agree: the put is gone from the account, no shares are held, no exercise, forced sale or
+     * share trade happened since, and the ETF closed above the strike. Anything missing waits; any contradiction stops the bot.
      */
     private void pendingExpiry(String u, Position pos, LocalDate today) {
         StateStore store = stores.get(u);
@@ -315,12 +315,19 @@ public final class SameDayTrader {
             if (q.isPresent() && q.get().hasMarket()) sellLong(u, pos, today, c.reason());
             return;
         }
-        boolean listed = broker.optionPositions(u).stream().anyMatch(p -> p.qty() != 0 && p.expiry().equals(pos.expiry())
-                && p.strike().compareTo(pos.longStrike()) == 0 && p.right().startsWith("P"));
-        long shares = broker.sharePosition(u);
+        Optional<List<Broker.OptionPosition>> options = broker.confirmedOptionPositions(u);
+        java.util.OptionalLong shares = broker.confirmedShares(u);
+        Optional<List<String>> events = broker.settlementEvents(u, pos.expiry(), today);
         java.util.OptionalDouble close = broker.closeOn(u, pos.expiry());
-        if (shares != 0) {
-            halter.halt("same-day " + pos.describe() + ": the account holds " + shares + " " + u + " shares, so the long put may have been exercised");
+        if (close.isPresent() && !(Double.isFinite(close.getAsDouble()) && close.getAsDouble() > 0)) close = java.util.OptionalDouble.empty();
+        if (shares.isPresent() && shares.getAsLong() != 0) {
+            halter.halt("same-day " + pos.describe() + ": the account holds " + shares.getAsLong() + " " + u
+                    + " shares, so the long put may have been exercised");
+            return;
+        }
+        if (events.isPresent() && !events.get().isEmpty()) {
+            halter.halt("same-day " + pos.describe() + ": since its expiry the account had " + String.join(", ", events.get())
+                    + ". Check in the Tiger app how the long put was settled");
             return;
         }
         if (close.isPresent() && close.getAsDouble() <= pos.longStrike().doubleValue()) {
@@ -328,11 +335,13 @@ public final class SameDayTrader {
                     + "Check in the Tiger app how it was settled", pos.describe(), u, close.getAsDouble()));
             return;
         }
-        if (listed || close.isEmpty()) {
-            if (!today.equals(pendingNoticeOn.put(u, today))) {
-                notify.accept(u + ": still waiting to book " + pos.describe() + " (" + (listed ? "Tiger still lists the expired put"
-                        : "no closing price for " + pos.expiry() + " yet") + ").");
-            }
+        boolean listed = options.isPresent() && options.get().stream().anyMatch(p -> p.qty() != 0 && p.expiry().equals(pos.expiry())
+                && p.strike().compareTo(pos.longStrike()) == 0 && p.right().startsWith("P"));
+        String waiting = options.isEmpty() ? "Tiger's list of positions was not complete" : listed ? "Tiger still lists the expired put"
+                : shares.isEmpty() ? "Tiger's list of shares was not complete" : events.isEmpty() ? "Tiger's list of filled orders was not complete"
+                : close.isEmpty() ? "no closing price for " + pos.expiry() + " yet" : null;
+        if (waiting != null) {
+            if (!today.equals(pendingNoticeOn.put(u, today))) notify.accept(u + ": still waiting to book " + pos.describe() + " (" + waiting + ").");
             return;
         }
         store.ending(pos.withStatus(Position.Status.SETTLING),
@@ -361,7 +370,9 @@ public final class SameDayTrader {
     Optional<String> reconcile(String u, LocalDate today) {
         List<String> actual = new ArrayList<>();
         Optional<Position> pending = stores.get(u).position().filter(p -> p.status() == Position.Status.PENDING_EXPIRY);
-        for (Broker.OptionPosition p : broker.optionPositions(u)) {
+        List<Broker.OptionPosition> held = broker.confirmedOptionPositions(u).orElseThrow(() ->
+                new IllegalStateException("Tiger's list of " + u + " positions was not complete; asking again next minute"));
+        for (Broker.OptionPosition p : held) {
             // a put left to expire may or may not still be listed: pendingExpiry() decides about that one
             if (pending.isPresent() && p.qty() == pending.get().qty() && p.expiry().equals(pending.get().expiry())
                     && p.strike().compareTo(pending.get().longStrike()) == 0 && p.right().startsWith("P")) continue;

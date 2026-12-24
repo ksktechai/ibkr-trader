@@ -30,6 +30,7 @@ public final class QuoteStudy implements Consumer<QuoteLook.Look> {
     private final Path dir;
     private final ZoneId zone;
     private final Map<String, QuoteLook.Look> last = new HashMap<>();
+    private final java.util.Set<Path> headerWritten = new java.util.HashSet<>();
 
     public QuoteStudy(Path dataDir, ZoneId zone) {
         this.dir = dataDir.resolve("quotes");
@@ -45,7 +46,13 @@ public final class QuoteStudy implements Consumer<QuoteLook.Look> {
             last.put(key, look);
             Path f = dir.resolve(look.received().atZone(zone).toLocalDate() + ".csv");
             Files.createDirectories(dir);
-            if (!Files.exists(f)) Files.writeString(f, QuoteLook.HEADER + "\n");
+            // a new version of the bot may have other columns: its rows then follow their own header line
+            if (!headerWritten.contains(f)) {
+                boolean there = Files.exists(f) && Files.readAllLines(f).stream().filter(l -> l.startsWith("received_ms"))
+                        .reduce((first, second) -> second).map(QuoteLook.HEADER::equals).orElse(false);
+                if (!there) Files.writeString(f, QuoteLook.HEADER + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                headerWritten.add(f);
+            }
             Files.writeString(f, row + "\n", StandardOpenOption.APPEND);
         } catch (IOException | RuntimeException e) {
             System.out.println("quote study: " + e);
@@ -138,29 +145,41 @@ public final class QuoteStudy implements Consumer<QuoteLook.Look> {
         Map<String, Integer> col = new HashMap<>();
         String[] h = QuoteLook.HEADER.split(",");
         for (int i = 0; i < h.length; i++) col.put(h[i], i);
+        boolean current = true;
+        int otherColumns = 0;
         TreeSet<String> days = new TreeSet<>(), usable = new TreeSet<>();
         Steps midChanged = new Steps("bid/ask changed on"), midSame = new Steps("unchanged on"),
                 markChanged = new Steps("bid/ask changed on"), markSame = new Steps("unchanged on");
         Ages parityMid = new Ages(), legMid = new Ages(), parityMark = new Ages(), legMark = new Ages();
         List<Double> parityMidSkew = new ArrayList<>(), legMidSkew = new ArrayList<>(), parityMarkSkew = new ArrayList<>(),
-                legMarkSkew = new ArrayList<>(), gaps = new ArrayList<>(), deltas = new ArrayList<>();
+                legMarkSkew = new ArrayList<>(), allMidSkew = new ArrayList<>(), allMarkSkew = new ArrayList<>(), gaps = new ArrayList<>(), deltas = new ArrayList<>();
         Map<String, Integer> problems = new TreeMap<>(), refusals = new TreeMap<>();
         int looks = 0, pairs = 0, spaced = 0, frozen = 0, strikeChanges = 0, picked = 0, oldKey = 0, badSkew = 0, badDelta = 0, staleKey = 0;
-        long quotes = 0, matches = 0;
+        long quotes = 0, matches = 0, tigerMids = 0;
         for (String line : rows) {
             String[] f = line.split(",", -1);
-            if (f.length != h.length || f[0].equals("received_ms")) continue;
+            if (f[0].equals("received_ms")) {
+                current = line.equals(QuoteLook.HEADER);
+                continue;
+            }
+            if (!current || f.length != h.length) {
+                otherColumns++;
+                continue;
+            }
             Row r = new Row(f, col);
             looks++;
             days.add(r.text("day"));
             quotes += r.count("two_sided");
             matches += r.count("tiger_mid_matches");
+            tigerMids += r.count("tiger_mid_available");
             double oldest = Math.max(parityMid.add(r, "parity_quotes", "parity_mid_ages_s"), legMid.add(r, "leg_quotes", "leg_mid_ages_s"));
             parityMark.add(r, "parity_quotes", "parity_mark_ages_s");
             legMark.add(r, "leg_quotes", "leg_mark_ages_s");
             if (oldest > TRIAL_AGE_S) oldKey++;
-            double skew = Math.max(r.number("parity_mid_skew_s", parityMidSkew), r.number("leg_mid_skew_s", legMidSkew));
-            if (skew > TRIAL_SKEW_S) badSkew++;
+            r.number("parity_mid_skew_s", parityMidSkew);
+            r.number("leg_mid_skew_s", legMidSkew);
+            if (r.number("decision_mid_skew_s", allMidSkew) > TRIAL_SKEW_S) badSkew++;
+            r.number("decision_mark_skew_s", allMarkSkew);
             r.number("parity_mark_skew_s", parityMarkSkew);
             r.number("leg_mark_skew_s", legMarkSkew);
             r.number("gap", gaps);
@@ -200,18 +219,22 @@ public final class QuoteStudy implements Consumer<QuoteLook.Look> {
                 days.isEmpty() ? "" : " (" + days.first() + " to " + days.last() + ")", usable.size()));
         sb.append(usable.size() < SESSIONS_NEEDED ? String.format(". %d needed: don't conclude anything yet.", SESSIONS_NEEDED) : ".");
         sb.append("\nHow old the quotes behind a decision are is NOT verified. No limit below is applied to trading.");
+        if (otherColumns > 0) sb.append(String.format("%n%d rows from another version of the study are left out.", otherColumns));
         if (looks == 0) return sb.append("\n  entry refusals: ").append(counts(refusals)).toString();
         sb.append(String.format("%nDoes a time follow the quote? %d pairs of looks, %d comparable mid times, %d comparable mark times", pairs,
                 midChanged.comparable() + midSame.comparable(), markChanged.comparable() + markSame.comparable()));
         sb.append("\n  mid time: ").append(midChanged.text()).append("\n  mid time: ").append(midSame.text());
         sb.append("\n  mark time: ").append(markChanged.text()).append("\n  mark time: ").append(markSame.text());
-        sb.append("\n  Tiger's mid = middle of bid and ask for ").append(pct(matches, quotes)).append(" of quotes");
+        sb.append(String.format("%n  Tiger's own mid price: given for %d of %d two-sided quotes (coverage %s), missing %d; equal to the middle of "
+                + "bid and ask for %d of those %d (%s)", tigerMids, quotes, pct(tigerMids, quotes), quotes - tigerMids, matches, tigerMids,
+                pct(matches, tigerMids)));
         sb.append("\nAge on arrival, if the times mean that (s)");
         sb.append("\n  parity quotes, mid time: ").append(parityMid.text()).append("\n  parity quotes, mark time: ").append(parityMark.text());
         sb.append("\n  the two legs, mid time: ").append(legMid.text()).append("\n  the two legs, mark time: ").append(legMark.text());
         sb.append("\nOldest to newest within one look (s)");
         sb.append("\n  parity quotes: mid ").append(spread(parityMidSkew)).append("; mark ").append(spread(parityMarkSkew));
         sb.append("\n  the two legs: mid ").append(spread(legMidSkew)).append("; mark ").append(spread(legMarkSkew));
+        sb.append("\n  all of them together: mid ").append(spread(allMidSkew)).append("; mark ").append(spread(allMarkSkew));
         sb.append(String.format("%nPrices%n  frozen chains: %d of %d pairs at least %.0f s apart; chain moved but a quote behind the decision "
                 + "didn't: %d (can be honest)", frozen, spaced, FROZEN_AFTER_S, staleKey));
         sb.append("\n  strikes disagree by (USD, below 0 = they agree): ").append(spread(gaps, "%.2f")).append("\n  chains that would be refused: ").append(counts(problems));

@@ -23,7 +23,8 @@ import java.util.Properties;
 public final class StateStore {
 
     static final String TRADES_HEADER = "closed_on,underlying,expiry,short_strike,long_strike,qty,long_open,short_open,"
-            + "short_close,long_close,credit,fees,pnl,reason,rules";
+            + "short_close,long_close,credit,fees,pnl,reason,rules,settlement_id";
+    private static final int ID_COLUMN = 15;
 
     /** entries.csv: what happened when the bot looked for a new spread. Costs are in trades.csv, never here. */
     static final String ENTRIES_HEADER = "day,underlying,event,expiry,short_strike,long_strike,detail,rules";
@@ -94,7 +95,7 @@ public final class StateStore {
         Properties p = load();
         if (fees.isEmpty()) p.remove("order_fees");
         else p.setProperty("order_fees", String.join(";", fees.stream()
-                .map(f -> f.id() + ":" + f.counted() + ":" + (f.known() ? "known" : "unknown")).toList()));
+                .map(f -> f.id() + ":" + f.counted() + ":" + (f.known() ? "known" : "unknown") + (f.zeroSeen() == null ? "" : ":" + f.zeroSeen())).toList()));
         if (closing != null) {
             p.setProperty("ended_on", closing.day().toString());
             p.setProperty("ended_long_close", Double.toString(closing.longClose()));
@@ -114,6 +115,65 @@ public final class StateStore {
         set(p, "short_close", pos.shortClose());
         p.setProperty("fees", Double.toString(pos.fees()));
         p.setProperty("opened_on", pos.openedOn().toString());
+        if (p.getProperty("settlement_id") == null) p.setProperty("settlement_id", newId(pos, fees));
+        store(p);
+    }
+
+    // ---- which spread is this? -----------------------------------------------------------------------------------
+
+    /**
+     * Names one spread for good: given once, when it is first saved (or, for a spread saved before 24 Dec 2026, at its next
+     * change), kept in the state file and written on its trades.csv row. It has no price, fee, result or reason in it, so
+     * a later correction of any of those can't make the same spread look like another one. It ends in the first order's number,
+     * or in random characters when that isn't known, so two spreads can't share one either. It is never worked out again.
+     */
+    private static String newId(Position pos, List<Settlement.OrderFee> fees) {
+        return String.join("_", pos.underlying(), pos.openedOn().toString(), pos.expiry().toString(), Position.plain(pos.shortStrike()),
+                Position.plain(pos.longStrike()), fees.isEmpty() ? "x" + java.util.UUID.randomUUID().toString().substring(0, 8)
+                        : Long.toString(fees.getFirst().id()));
+    }
+
+    Optional<String> settlementId() {
+        return Optional.ofNullable(load().getProperty("settlement_id"));
+    }
+
+    /** The trades.csv row of the spread in this state file, if it was booked and the bot stopped before clearing it. */
+    private Optional<String[]> bookedRow(Properties p, List<String> trades) {
+        String id = p.getProperty("settlement_id");
+        for (String line : trades) {
+            String[] f = line.split(",", -1);
+            if (f.length < 13 || f[0].equals("closed_on")) continue;
+            if (f.length > ID_COLUMN && !f[ID_COLUMN].isBlank() ? f[ID_COLUMN].equals(id) : sameLegs(p, f)) return Optional.of(f);
+        }
+        return Optional.empty();
+    }
+
+    /** For a row written before rows had an id: the day, the contracts and all four leg prices. Never fees or the result. */
+    private static boolean sameLegs(Properties p, String[] f) {
+        Optional<Closing> c = closing(p);
+        Optional<Position> pos = position(p);
+        if (c.isEmpty() || pos.isEmpty()) return false;
+        Position q = pos.get();
+        return f[0].equals(c.get().day().toString()) && f[1].equals(q.underlying()) && f[2].equals(q.expiry().toString())
+                && new BigDecimal(f[3]).compareTo(q.shortStrike()) == 0 && new BigDecimal(f[4]).compareTo(q.longStrike()) == 0
+                && f[6].equals(num(q.longOpen())) && f[7].equals(num(q.shortOpen())) && f[8].equals(num(q.shortClose()))
+                && f[9].equals(num(c.get().longClose()));
+    }
+
+    /** The booked result, when this spread is already in trades.csv: only the state file still has to be cleared. */
+    java.util.OptionalDouble alreadyBooked() {
+        Optional<String[]> row = bookedRow(load(), trades());
+        return row.isPresent() ? java.util.OptionalDouble.of(Double.parseDouble(row.get()[12])) : java.util.OptionalDouble.empty();
+    }
+
+    /** Forgets the spread. Only once it is booked. */
+    void clear() {
+        Properties p = load();
+        for (String k : List.of("underlying", "expiry", "short_strike", "long_strike", "qty", "status", "long_open",
+                "short_open", "short_close", "fees", "opened_on", "opened_rules", "order_fees", "ended_on", "ended_long_close",
+                "ended_reason", "settlement_id")) {
+            p.remove(k);
+        }
         store(p);
     }
 
@@ -164,7 +224,8 @@ public final class StateStore {
         for (String o : v.split(";")) {
             if (o.isBlank()) continue;
             String[] f = o.split(":");
-            out.add(new Settlement.OrderFee(Long.parseLong(f[0]), Double.parseDouble(f[1]), f[2].equals("known")));
+            out.add(new Settlement.OrderFee(Long.parseLong(f[0]), Double.parseDouble(f[1]), f[2].equals("known"),
+                    f.length > 3 ? LocalDate.parse(f[3]) : null));
         }
         return out;
     }
@@ -177,19 +238,22 @@ public final class StateStore {
 
     /** The same for this symbol, if it ended on one of these days. */
     double provisionalPnl(LocalDate from, LocalDate to) {
-        return provisionalPnl(load(), from, to);
+        return provisionalPnl(load(), trades(), from, to);
     }
 
-    private static double provisionalPnl(Properties p, LocalDate from, LocalDate to) {
+    private double provisionalPnl(Properties p, List<String> trades, LocalDate from, LocalDate to) {
         Optional<Closing> c = closing(p);
         if (c.isEmpty() || c.get().day().isBefore(from) || c.get().day().isAfter(to)) return 0;
+        if (bookedRow(p, trades).isPresent()) return 0;   // its money is in trades.csv already
         return position(p).flatMap(pos -> provisionalPnl(pos, c.get())).orElse(0.0);
     }
 
     /** Spreads of any symbol in this folder that ended but are not in trades.csv yet, in words. */
     static List<String> unbooked(Path dir) {
         List<String> out = new ArrayList<>();
+        StateStore store = new StateStore(dir);
         for (Properties p : states(dir)) {
+            if (store.bookedRow(p, store.trades()).isPresent()) continue;
             closing(p).ifPresent(c -> position(p).ifPresent(pos -> out.add(pos.describe() + (pos.status() == Position.Status.PENDING_EXPIRY
                     ? ": long put left to expire, outcome not known yet" : ": waiting for Tiger's commission"))));
         }
@@ -209,20 +273,22 @@ public final class StateStore {
 
     /** The spread is gone: append it to trades.csv and clear it. */
     public void close(Position pos, LocalDate day, double longClose, double lastFee, String reason) {
+        Properties before = load();
+        if (before.getProperty("settlement_id") == null) {   // the name goes to disk before the row that carries it
+            before.setProperty("settlement_id", newId(pos, orderFees()));
+            store(before);
+        }
+        if (alreadyBooked().isPresent()) {
+            clear();
+            return;
+        }
         double pnl = pos.pnl(longClose, lastFee);
         String row = String.join(",", day.toString(), pos.underlying(), pos.expiry().toString(),
                 pos.shortStrike().toPlainString(), pos.longStrike().toPlainString(), Integer.toString(pos.qty()),
                 num(pos.longOpen()), num(pos.shortOpen()), num(pos.shortClose()), num(longClose), num(pos.credit()),
-                num(pos.fees() + lastFee), num(pnl), reason.replace(',', ';'), openedRules());
-        // a stop between these two writes repeats this step at the next start: the same spread is never booked twice
-        if (closing().isEmpty() || !trades().contains(row)) appendTrade(row);
-        Properties p = load();
-        for (String k : List.of("underlying", "expiry", "short_strike", "long_strike", "qty", "status", "long_open",
-                "short_open", "short_close", "fees", "opened_on", "opened_rules", "order_fees", "ended_on", "ended_long_close",
-                "ended_reason")) {
-            p.remove(k);
-        }
-        store(p);
+                num(pos.fees() + lastFee), num(pnl), reason.replace(',', ';'), openedRules(), settlementId().orElseThrow());
+        appendTrade(row);
+        clear();   // a stop before this line is found again by the id at the next start
     }
 
     /** The rules version the open spread was opened under (see {@link #rulesVersion(String)}). */
@@ -252,7 +318,8 @@ public final class StateStore {
             LocalDate d = LocalDate.parse(f[0]);
             if (!d.isBefore(monday) && !d.isAfter(day)) sum += Double.parseDouble(f[12]);
         }
-        for (Properties p : states(dir)) sum += provisionalPnl(p, monday, day);   // ended, not booked yet: the loss is real
+        List<String> booked = trades();
+        for (Properties p : states(dir)) sum += provisionalPnl(p, booked, monday, day);   // ended, not booked yet: the loss is real
         return Prices.round(sum);
     }
 
@@ -285,8 +352,23 @@ public final class StateStore {
         return lines("entries.csv");
     }
 
+    /** All or nothing: a stop in the middle leaves the old file, never half a row. Existing lines are copied unchanged. */
     private void appendTrade(String row) {
-        append("trades.csv", TRADES_HEADER, row);
+        Path f = dir.resolve("trades.csv"), tmp = dir.resolve("trades.csv.tmp");
+        try {
+            Files.createDirectories(dir);
+            String old = Files.exists(f) ? Files.readString(f) : TRADES_HEADER + "\n";
+            if (!old.endsWith("\n")) old += "\n";
+            try (java.nio.channels.FileChannel c = java.nio.channels.FileChannel.open(tmp, StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
+                java.nio.ByteBuffer b = java.nio.charset.StandardCharsets.UTF_8.encode(old + row + "\n");
+                while (b.hasRemaining()) c.write(b);
+                c.force(true);
+            }
+            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot write " + f, e);
+        }
     }
 
     private void append(String file, String header, String row) {

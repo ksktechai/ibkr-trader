@@ -126,10 +126,16 @@ opens nothing new (for monthly spreads nothing new opens at all, as one spread m
 
 - **Commission unknown.** A missing commission is not free. Nor is a zero right after a fill: Tiger also shows 0 on orders that
   haven't filled. USD 3.10 an order is assumed meanwhile, a little above the 3.02-3.03 charged on 22 Dec. Tiger is asked again
-  for every order at each check; a zero is believed only when it is still zero on a later day.
+  for every order at each check. An answer counts only if it is about that order and the order filled. A zero is believed only
+  when Tiger said zero on one New York day and says zero again on a later one; no answer is never a zero.
 - **Long put left to expire** (same-day only). No bid, or no quote at all, doesn't prove it is worthless. It is still sold if a bid
-  turns up that day. After that it is booked as worthless only when the put is gone from the account, no shares appeared, and
-  the ETF closed above the strike. If shares appeared or it closed at or below the strike, the bot stops (HALT) for you to look.
+  turns up that day. After that it is booked as worthless only when four complete answers from Tiger agree: the put is gone from
+  the account, no shares are held, no exercise, assignment, forced sale or share trade happened since, and the ETF closed above
+  the strike. An incomplete answer means it keeps waiting. Any contradiction stops the bot (HALT) for you to look.
+- **Booked once.** Every spread gets an id when it is first saved. The id is in the state file and in the last column of
+  trades.csv, and has no price, fee or result in it. If the bot stops halfway through booking, the next start finds the row by
+  its id, clears the state file and changes nothing else; until then its result counts once, not twice. A booked row is final: a
+  commission Tiger changes afterwards neither adds a row nor edits one. trades.csv is replaced in one step, so it never holds half a row.
 
 **Known inconsistency, owner to decide:** the monthly scorecard's drawdown gate is 8% of the planned capital = USD 160, but one
 3-wide spread can lose about USD 250 with fees. A single full loss fails the gate. The gate was left as it is (not
@@ -211,7 +217,7 @@ So every look at a chain is measured and written to `quotes/DATE.csv`, next to t
 
 - how old the mid and the mark times are, for the quotes that set the forward and for the two legs, and how many of those
   quotes had a time at all (coverage);
-- how far apart those times are;
+- how far apart those times are, within each group and across all the quotes of a decision together;
 - **whether the mid or mark time moves when the bid or ask moves**, and stays when they stay: only then does it show the age
   of the quote. Later, unchanged, earlier and missing are counted apart, so a missing time never looks like disagreement.
   The last-trade time never shows it, since an option can be quoted all day without trading;

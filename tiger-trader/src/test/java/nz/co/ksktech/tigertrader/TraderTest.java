@@ -392,7 +392,7 @@ class TraderTest {
         assertThat(restarted.halted()).isEmpty();
         assertThat(reopened.position()).isEmpty();
         assertThat(reopened.trades()).hasSize(2);   // header and one row
-        assertThat(reopened.trades().getLast()).contains("entry abandoned").endsWith(",v1");
+        assertThat(reopened.trades().getLast()).contains("entry abandoned,v1,");
         assertThat(reopened.weekPnl(TODAY)).isNegative();   // the weekly limit sees the cost
 
         var r = Scorecard.compute(Scorecard.Gates.monthly(), reopened.trades(), reopened.entries(), TODAY, 2_000, 0.03, "v1");
@@ -467,9 +467,10 @@ class TraderTest {
     }
 
     @Test
-    void aZeroIsBelievedOnlyTheNextDay() {
+    void aZeroIsBelievedOnlyWhenItIsZeroAgainOnALaterDay() {
         broker.commission = 0.0;
         openAndStopOut();
+        assertThat(store.orderFees()).allMatch(f -> TODAY.equals(f.zeroSeen()) && !f.known() && f.counted() == Settlement.ASSUMED_FEE);
         later(java.time.Duration.ofMinutes(20));
         assertThat(store.trades()).isEmpty();
         later(java.time.Duration.ofDays(1));
@@ -511,7 +512,7 @@ class TraderTest {
         trader.cycle(AT_10);
         assertThat(trader.halted()).isEmpty();
         assertThat(store.trades().getLast().split(",")[11]).isEqualTo("7.35");   // 6.05 and two orders at 0.65
-        assertThat(store.trades().getLast()).endsWith("opened-before-2026-12-23");
+        assertThat(store.trades().getLast()).contains(",opened-before-2026-12-23,SPY_2026-12-22_" + EXP + "_690_685_");
     }
 
     /** Stopped after writing the trade but before clearing the state: the next start doesn't book it again. */
@@ -527,5 +528,139 @@ class TraderTest {
         later(java.time.Duration.ofMinutes(20));
         assertThat(store.trades()).hasSize(2);
         assertThat(store.position()).isEmpty();
+    }
+
+    // ---- settlement identity (review of f1f5326) ---------------------------------------------------------------
+
+    /** Books at USD 3.02 an order, then puts back the state file as if the bot stopped before clearing it. */
+    private double interruptedAfterBooking() throws Exception {
+        broker.commission = null;
+        openAndStopOut();
+        String state = Files.readString(dir.resolve("state.properties"));
+        broker.commissionsArrive(3.02);
+        later(java.time.Duration.ofMinutes(15));
+        assertThat(store.trades()).hasSize(2);
+        double booked = store.weekPnl(TODAY);
+        Files.writeString(dir.resolve("state.properties"), state);
+        return booked;
+    }
+
+    @Test
+    void aLaterFeeNeverMakesASecondTrade() throws Exception {
+        double booked = interruptedAfterBooking();
+        List<String> journal = store.trades();
+        broker.commissionsArrive(3.03);
+        for (int restart = 20; restart <= 40; restart += 10) later(java.time.Duration.ofMinutes(restart));
+        assertThat(store.trades()).isEqualTo(journal);   // not a second row, and the booked one untouched
+        assertThat(store.weekPnl(TODAY)).isEqualTo(booked);
+        assertThat(store.position()).isEmpty();
+    }
+
+    @Test
+    void aBookedSpreadIsNotCountedAgainAsProvisional() throws Exception {
+        double booked = interruptedAfterBooking();
+        assertThat(store.position()).isPresent();   // still in the state file...
+        assertThat(store.weekPnl(TODAY)).isEqualTo(booked);   // ...but its money counts once
+        assertThat(StateStore.unbooked(dir)).isEmpty();
+    }
+
+    @Test
+    void aFirstZeroAfterMissingCommissionsIsNotBelieved() {
+        broker.commission = null;
+        openAndStopOut();
+        broker.commissionsArrive(0.0);
+        later(java.time.Duration.ofDays(1));   // the first zero ever seen
+        assertThat(store.trades()).isEmpty();
+        later(java.time.Duration.ofDays(1).plusMinutes(5));   // zero again, the same day
+        assertThat(store.trades()).isEmpty();
+        later(java.time.Duration.ofDays(2));
+        assertThat(store.trades().get(1).split(",")[11]).isEqualTo("0.00");
+    }
+
+    @Test
+    void anUnchangedFeeAfterAnInterruptionIsNotASecondTradeEither() throws Exception {
+        double booked = interruptedAfterBooking();
+        later(java.time.Duration.ofMinutes(20));
+        assertThat(store.trades()).hasSize(2);
+        assertThat(store.weekPnl(TODAY)).isEqualTo(booked);
+        assertThat(store.position()).isEmpty();
+    }
+
+    /** Restarted again and again while waiting: nothing is booked, nothing is lost, the id stays the same. */
+    @Test
+    void repeatedRestartsWhileWaiting() {
+        broker.commission = null;
+        openAndStopOut();
+        String id = store.settlementId().orElseThrow();
+        double loss = store.weekPnl(TODAY);
+        for (int m = 15; m <= 45; m += 5) {
+            later(java.time.Duration.ofMinutes(m));
+            assertThat(store.settlementId()).contains(id);
+            assertThat(store.weekPnl(TODAY)).isEqualTo(loss);
+            assertThat(store.trades()).isEmpty();
+        }
+        broker.commissionsArrive(3.02);
+        later(java.time.Duration.ofMinutes(50));
+        assertThat(store.trades()).hasSize(2);
+        assertThat(store.trades().getLast()).endsWith("," + id);
+    }
+
+    /** The bot that ran on 24 December wrote rows and state files without ids. Upgrading in the middle is safe too. */
+    @Test
+    void anInterruptedSettlementFromBeforeIdsIsRecognised() throws Exception {
+        interruptedAfterBooking();
+        Path journal = dir.resolve("trades.csv"), state = dir.resolve("state.properties");
+        List<String> old = Files.readAllLines(journal).stream().map(l -> l.substring(0, l.lastIndexOf(','))).toList();
+        Files.write(journal, old);
+        Files.write(state, Files.readAllLines(state).stream().filter(l -> !l.startsWith("settlement_id")).toList());
+        broker.commissionsArrive(3.03);
+        double once = Double.parseDouble(old.getLast().split(",")[12]);
+        assertThat(store.weekPnl(TODAY)).isEqualTo(once);
+        later(java.time.Duration.ofMinutes(20));
+        assertThat(Files.readAllLines(journal)).isEqualTo(old);   // unchanged, to the letter
+        assertThat(store.position()).isEmpty();
+        assertThat(store.weekPnl(TODAY)).isEqualTo(once);
+    }
+
+    @Test
+    void zeroThenARealCommissionUsesTheRealOne() {
+        broker.commission = 0.0;
+        openAndStopOut();
+        broker.commissionsArrive(3.02);
+        later(java.time.Duration.ofDays(1));
+        assertThat(store.trades().get(1).split(",")[11]).isEqualTo("12.08");
+    }
+
+    /** A failed or empty answer between two zeros neither counts as a zero nor wipes the first one out. */
+    @Test
+    void missingAnswersAreNeverZeros() {
+        broker.commission = 0.0;
+        openAndStopOut();
+        broker.commissionsArrive(null);
+        later(java.time.Duration.ofDays(1));
+        assertThat(store.trades()).isEmpty();
+        assertThat(store.orderFees()).allMatch(f -> TODAY.equals(f.zeroSeen()));
+        broker.commissionsArrive(0.0);
+        later(java.time.Duration.ofDays(2));
+        assertThat(store.trades().get(1).split(",")[11]).isEqualTo("0.00");
+    }
+
+    @Test
+    void aCommissionOfAnotherOrderOrOfAPartialFillIsNotUsed() {
+        broker.commission = null;
+        openAndStopOut();
+        long first = store.orderFees().getFirst().id();
+        broker.commissionsArrive(3.02);
+        for (Broker.OrderState wrong : List.of(new Broker.OrderState(first + 999, "Filled", 1, 2.95, 9.99, null),   // another order
+                new Broker.OrderState(-1, "Filled", 1, 2.95, 9.99, null),                                            // no id in the answer
+                new Broker.OrderState(first, "Filled", 0, null, 9.99, null))) {                                      // nothing filled
+            broker.answers.put(first, wrong);
+            later(java.time.Duration.ofMinutes(20));
+            assertThat(store.trades()).as(wrong.toString()).isEmpty();
+            assertThat(store.orderFees().getFirst().known()).isFalse();
+        }
+        broker.answers.clear();
+        later(java.time.Duration.ofMinutes(25));
+        assertThat(store.trades().getLast().split(",")[11]).isEqualTo("12.08");
     }
 }

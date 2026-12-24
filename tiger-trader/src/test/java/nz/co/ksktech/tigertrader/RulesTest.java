@@ -134,8 +134,10 @@ class RulesTest {
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"filledQuantity\":1}").knownFee()).isEmpty();
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"commission\":0}").knownFee()).isEmpty();
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"commission\":0}").zeroFee()).isTrue();
-        assertThat(TigerApi.parseShares("{\"items\":[{\"symbol\":\"SPY\",\"secType\":\"STK\",\"position\":-100},{\"symbol\":\"QQQ\",\"position\":5}]}", "SPY")).isEqualTo(-100);
-        assertThat(TigerApi.parseShares(null, "SPY")).isZero();
+        // the order in the answer must be the one asked about
+        assertThat(TigerApi.parseOrder(7, "{\"id\":8,\"status\":\"Filled\",\"filledQuantity\":1,\"commission\":3.02}").filled(1)).isFalse();
+        assertThat(TigerApi.parseOrder(7, "{\"id\":8,\"status\":\"Filled\"}").id()).isEqualTo(8);
+        assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\"}").id()).isEqualTo(-1);
         assertThat(TigerApi.parseOrder(7, "{\"items\":[{\"status\":\"Cancelled\",\"filledQuantity\":0}]}").done()).isTrue();
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Submitted\"}").done()).isFalse();
         assertThat(TigerApi.parseOrder(7, null).status()).isEqualTo("Unknown");

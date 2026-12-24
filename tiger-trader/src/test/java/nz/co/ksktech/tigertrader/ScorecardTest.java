@@ -101,8 +101,8 @@ class ScorecardTest {
                 Position.Status.SHORT_CLOSED, 2.95, 4.05, 0.5, 5.2, START));
         s.close(s.position().orElseThrow(), START.plusDays(5), 0.1, 1.3, "take profit, early");
         String last = s.trades().getLast();
-        assertThat(last).endsWith(",take profit; early,vabc12345");
-        assertThat(s.trades().getFirst()).endsWith(",reason,rules");
+        assertThat(last).contains(",take profit; early,vabc12345,SPY_");
+        assertThat(s.trades().getFirst()).endsWith(",reason,rules,settlement_id");
     }
 
     @Test
