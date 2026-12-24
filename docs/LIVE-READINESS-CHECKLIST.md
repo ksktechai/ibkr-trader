@@ -51,4 +51,5 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 |---|---|
 | Scorecard gates passed at live size (Tiger) | ❌ (collecting) |
 | Small-cap paper verdict | ❌ (blocked by delayed data until real-time is active) |
+| Tiger option quote age | ❌ BLOCKER: not verified. Needs the quote study (10+ sessions) to show the quotes are live, docs/TIGER-TRADER.md |
 | Paper fills and fees match the backtest | ❌ (no fills yet) |

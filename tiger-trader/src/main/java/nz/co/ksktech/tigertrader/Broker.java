@@ -28,8 +28,17 @@ public interface Broker {
             return status != null && status.toLowerCase().matches("filled|cancelled|canceled|invalid|inactive|expired|rejected");
         }
 
-        public double fee() {
-            return commission == null ? 0 : Math.abs(commission);
+        /**
+         * The commission Tiger reports, or empty when it reports none <b>or zero</b>. Tiger shows 0 on orders that have not
+         * filled, so a zero right after a fill may only mean "not worked out yet" ({@link Settlement}).
+         */
+        public java.util.OptionalDouble knownFee() {
+            return commission == null || commission == 0 ? java.util.OptionalDouble.empty()
+                    : java.util.OptionalDouble.of(Math.abs(commission));
+        }
+
+        public boolean zeroFee() {
+            return commission != null && commission == 0;
         }
     }
 
@@ -71,4 +80,10 @@ public interface Broker {
 
     /** Option positions of the underlying in the account. */
     List<OptionPosition> optionPositions(String underlying);
+
+    /** Shares of the underlying in the account (negative when short): not zero after a put was exercised. Read-only. */
+    long sharePosition(String underlying);
+
+    /** The official close of that one day, or empty while Tiger doesn't have it. */
+    java.util.OptionalDouble closeOn(String underlying, LocalDate day);
 }

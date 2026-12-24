@@ -32,7 +32,10 @@ class FakeBroker implements Broker {
     final Map<String, Long> positions = new HashMap<>();
     final List<String> orders = new ArrayList<>();
     boolean cancelIgnored;
-    double commission = 0.65;
+    /** What Tiger reports on a filled order; null while it hasn't worked it out. */
+    Double commission = 0.65;
+    long shares;
+    final Map<LocalDate, Double> closeOn = new HashMap<>();
     RuntimeException closesError;
 
     private final Map<Long, OrderState> states = new HashMap<>();
@@ -97,6 +100,23 @@ class FakeBroker implements Broker {
     @Override
     public OrderState order(long id) {
         return states.get(id);
+    }
+
+    /** Tiger works out the commission of every filled order later. */
+    void commissionsArrive(Double amount) {
+        commission = amount;
+        states.replaceAll((id, s) -> s.filled() > 0 ? new OrderState(id, s.status(), s.filled(), s.avgPrice(), amount, s.reason()) : s);
+    }
+
+    void expire(LocalDate expiry) {
+        positions.keySet().removeIf(k -> k.contains(" " + expiry + " "));
+    }
+
+    @Override public long sharePosition(String underlying) { return shares; }
+
+    @Override
+    public java.util.OptionalDouble closeOn(String underlying, LocalDate day) {
+        return closeOn.containsKey(day) ? java.util.OptionalDouble.of(closeOn.get(day)) : java.util.OptionalDouble.empty();
     }
 
     @Override

@@ -30,9 +30,10 @@ import java.util.function.Consumer;
  * TIGER_CONFIG_FILE      Tiger's tiger_openapi_config.properties (Demo account), mounted read-only
  * TIGER_TRADER_DATA_DIR  state.properties, trades.csv, HALT (default /app/data/tiger-trader)
  * CHECK_ONLY=true        read-only check (paper account, positions, prices, today's spread), then exit
+ * QUOTE_REPORT=true      print the quote study (docs/TIGER-TRADER.md) from the saved records, then exit
  * SMOKE_TEST=true        place and cancel two orders outside US market hours, then exit
  * TIGER_TRADER_*         strategy settings, see {@link Rules#fromEnv}
- * TIGER_SCORECARD_CAPITAL_USD (default 10000), TIGER_SCORECARD_STRESS (default 0.03 per share per order):
+ * TIGER_SCORECARD_CAPITAL_USD (default 2000), TIGER_SCORECARD_STRESS (default 0.03 per share per order):
  *                        Friday 16:10 NY pass/fail scorecard, see {@link Scorecard}
  * </pre>
  */
@@ -41,6 +42,11 @@ public final class Main {
     private static final ZoneId NY = ZoneId.of("America/New_York");
 
     public static void main(String[] args) throws Exception {
+        if (Boolean.parseBoolean(env("QUOTE_REPORT", "false"))) {   // reads files only: no Tiger connection
+            Path dataDir = Path.of(env("TIGER_TRADER_DATA_DIR", "/app/data/tiger-trader"));
+            log("[check] " + quoteReport(dataDir).replace("\n", "\n[check] ") + "\n[check] CHECK OK");
+            System.exit(0);
+        }
         Path configFile = Path.of(env("TIGER_CONFIG_FILE", "/run/keys/tiger_openapi_config.properties"));
         if (!Files.isRegularFile(configFile)) {
             log("Tiger config file not found at " + configFile + ": see docs/TIGER.md, step 3");
@@ -56,13 +62,21 @@ public final class Main {
         Path data = Path.of(env("TIGER_TRADER_DATA_DIR", "/app/data/tiger-trader"));
         StateStore.migrate(data);
         Consumer<String> notify = telegram();
+        boolean sameDayOn = Boolean.parseBoolean(env("TIGER_SAMEDAY_ENABLED", "false"));
+        int maxOpen = Integer.parseInt(env("TIGER_TRADER_MAX_OPEN", "1"));
+        double capital = Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "2000"));
+        double stress = Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03"));
+        java.util.function.Function<Boolean, Settings> settings = paperOk -> new Settings(paperOk, symbols, maxOpen, capital, stress,
+                sameDayOn, Double.parseDouble(env("TIGER_SAMEDAY_SCORECARD_CAPITAL_USD", Double.toString(capital))),
+                RulesVersion.monthly(symbols), RulesVersion.sameDay(SameDayRules.fromEnv(System.getenv(), rules)));
 
         if (Boolean.parseBoolean(env("CHECK_ONLY", "false"))) {
             boolean ok = true;
+            Settings s = settings.apply(PaperCheck.problem(api.account(), api.accountsJson()).isEmpty());
+            s.lines().forEach(l -> log("[check] settings: " + l));
+            s.surprises().forEach(l -> log("[check] settings: DIFFERENT from the registered test: " + l));
             for (Rules r : symbols) ok &= check(api, r, new StateStore(data, r.underlying()), data);
-            log("[check] " + scorecard(data, ZonedDateTime.now(NY).toLocalDate(),
-                    Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "2000")),
-                    Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03")), RulesVersion.monthly(symbols),
+            log("[check] " + scorecard(data, ZonedDateTime.now(NY).toLocalDate(), capital, stress, RulesVersion.monthly(symbols),
                     RulesVersion.sameDay(SameDayRules.fromEnv(System.getenv(), rules)), true)
                     .replace("\n", "\n[check] "));
             System.exit(ok ? 0 : 1);
@@ -77,7 +91,7 @@ public final class Main {
         Executor executor = new Executor(api, Main::sleep, Main::log,
                 Integer.parseInt(env("TIGER_TRADER_PRICE_STEPS", "4")),
                 Long.parseLong(env("TIGER_TRADER_WAIT_SECONDS", "60")) * 1000, 5000);
-        MultiTrader trader = new MultiTrader(symbols, Integer.parseInt(env("TIGER_TRADER_MAX_OPEN", "1")), api,
+        MultiTrader trader = new MultiTrader(symbols, maxOpen, api,
                 executor, data, notify, Main::log, NY);
         Optional<String> paper = trader.paperProblem();
         if (paper.isPresent()) {
@@ -86,21 +100,28 @@ public final class Main {
             System.exit(1);
         }
         SameDayTrader sameDay = null;
-        if (Boolean.parseBoolean(env("TIGER_SAMEDAY_ENABLED", "false"))) {
+        if (sameDayOn) {
             Executor fast = new Executor(api, Main::sleep, Main::log, 4, 15_000, 3_000);
             sameDay = new SameDayTrader(SameDayRules.fromEnv(System.getenv(), rules), api, fast, data, trader.first(),
                     notify, Main::log, NY);
         }
+        Settings inForce = settings.apply(true);   // paperProblem() was empty just above
+        api.onChain(new QuoteStudy(data, NY));
         String sameDayLine = sameDay == null ? "Same-day strategy: off (TIGER_SAMEDAY_ENABLED=true to start it)"
                 : sameDay.rules().describe() + " (rules " + RulesVersion.sameDay(sameDay.rules()) + ")";
+        if (!sameDayOn) for (String u : SameDayRules.defaults().underlyings()) {   // switched off with something unfinished
+            Optional<Position> left = new StateStore(data.resolve("sameday"), u).position();
+            if (left.isPresent()) sameDayLine += "\nWARNING: same-day is off but has an unfinished " + left.get().describe() + " (" + left.get().status()
+                    + "). Nobody is looking after it: switch same-day on, or close it in the Tiger app.";
+        }
         log("tiger-trader started on paper account " + PaperCheck.mask(account) + ": " + trader.describe() + ". " + sameDayLine);
         notify.accept("Tiger PAPER trader started.\nMonthly spreads (rules " + trader.version() + "): " + trader.describe() + "\nOpen: " + trader.openSummary()
-                + "\n" + sameDayLine + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
+                + "\n" + sameDayLine + (inForce.surprises().isEmpty() ? "" : "\nSETTINGS DIFFER from the registered test: "
+                + String.join("; ", inForce.surprises())) + trader.halted().map(h -> "\nHALTED: " + h).orElse(""));
         long cycleMinutes = Long.parseLong(env("TIGER_TRADER_CYCLE_MINUTES", "5"));
         Map<String, Instant> lastError = new HashMap<>();
-        double capital = Double.parseDouble(env("TIGER_SCORECARD_CAPITAL_USD", "2000"));
-        double stress = Double.parseDouble(env("TIGER_SCORECARD_STRESS", "0.03"));
         LocalDate scorecardSentOn = null;
+        LocalDate settingsLoggedOn = null;
         // "Expected work missing" alerts: a separate thread, so a hung cycle can't silence it
         List<Watchdog.Job> jobs = new java.util.ArrayList<>(List.of(new Watchdog.Job("Tiger monthly-spread check",
                 LocalTime.of(9, 46), LocalTime.of(15, 50), Duration.ofMinutes(15))));
@@ -121,12 +142,18 @@ public final class Main {
         while (true) {
             ZonedDateTime now = ZonedDateTime.now(NY);
             List<RuntimeException> errors = new java.util.ArrayList<>();
+            if (!now.toLocalDate().equals(settingsLoggedOn)) {   // at the start and once a day, so every daily report has it
+                settingsLoggedOn = now.toLocalDate();
+                inForce.lines().forEach(l -> log("[settings] " + l));
+                inForce.surprises().forEach(l -> log("[settings] DIFFERENT from the registered test: " + l));
+            }
             if (now.getDayOfWeek() == java.time.DayOfWeek.FRIDAY && !now.toLocalTime().isBefore(LocalTime.of(16, 10))
                     && !now.toLocalDate().equals(scorecardSentOn)) {
                 scorecardSentOn = now.toLocalDate();
                 try {
                     notify.accept(scorecard(data, now.toLocalDate(), capital, stress, trader.version(),
                             RulesVersion.sameDay(SameDayRules.fromEnv(System.getenv(), rules)), sameDay != null));
+                    notify.accept(quoteReport(data));   // its own message: together they could pass Telegram's size limit
                 } catch (RuntimeException e) {
                     errors.add(new IllegalStateException("scorecard: " + e.getMessage(), e));
                 }
@@ -170,17 +197,27 @@ public final class Main {
                             String monthlyVersion, String sameDayVersion, boolean sameDayOn) {
         StringBuilder sb = new StringBuilder("Tiger paper scorecard " + today + " (stressed fills, vs USD "
                 + Math.round(capital) + " real capital):\n");
-        Scorecard.Result monthly = Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), today,
+        List<String> unbooked = new java.util.ArrayList<>(StateStore.unbooked(data));
+        unbooked.addAll(StateStore.unbooked(data.resolve("sameday")));
+        if (!unbooked.isEmpty()) sb.append("Ended but not counted yet: ").append(String.join("; ", unbooked)).append("\n");
+        Scorecard.Result monthly = Scorecard.compute(Scorecard.Gates.monthly(), new StateStore(data, "SPY").trades(), new StateStore(data, "SPY").entries(), today,
                 capital, stress, monthlyVersion);
         sb.append(monthly.text()).append(holdSpy(monthly, capital, today));
         Path sd = data.resolve("sameday");
         if (sameDayOn || Files.exists(sd.resolve("trades.csv"))) {
-            Scorecard.Result same = Scorecard.compute(Scorecard.Gates.sameDay(), new StateStore(sd, "SPY").trades(), today,
+            Scorecard.Result same = Scorecard.compute(Scorecard.Gates.sameDay(), new StateStore(sd, "SPY").trades(), new StateStore(sd, "SPY").entries(), today,
                     sameDayCapital, stress, sameDayVersion);
             sb.append("\n").append(same.text()).append(sameDayCapital == capital ? "" : " (vs USD "
                     + Math.round(sameDayCapital) + ", paper only)").append(holdSpy(same, sameDayCapital, today));
         }
         return sb.toString();
+    }
+
+    /** The quote study so far, with both strategies' refusals. */
+    static String quoteReport(Path data) {
+        List<String> entries = new java.util.ArrayList<>(new StateStore(data, "SPY").entries());
+        entries.addAll(new StateStore(data.resolve("sameday"), "SPY").entries());
+        return new QuoteStudy(data, NY).report(entries);
     }
 
     /** Set by main: the API, for SPY's closes in the scorecard's hold-SPY line. */

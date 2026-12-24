@@ -5,6 +5,7 @@
 #   scripts/check.sh status     containers, health endpoint, Docker disk use
 #   scripts/check.sh ibkr       IBKR connection check (paper account, positions, bars)
 #   scripts/check.sh tiger      Tiger trader check (paper account, prices, candidate spreads, scorecard)
+#   scripts/check.sh quotes     Tiger quote study: how old the option prices are (reads saved records only)
 #   scripts/check.sh collector  Tiger collector check (permissions, expiries, one chain)
 #   scripts/check.sh data       is IBKR data real-time or delayed? (live-quote access any time, bars from 04:00 NY)
 #   scripts/check.sh logs       recent errors and warnings of every container
@@ -86,6 +87,12 @@ check_tiger() {
     env CHECK_ONLY=true docker compose --profile tiger-trader run --rm tiger-trader
 }
 
+check_quotes() {
+  bold "Tiger quote study (saved records only, no connection to Tiger)"
+  run_check "quote study" '\[check\] CHECK OK' \
+    docker compose --profile tiger-trader run --rm -e QUOTE_REPORT=true tiger-trader
+}
+
 check_collector() {
   bold "Tiger collector check (read-only)"
   run_check "Tiger collector" '\[check\] CHECK OK' \
@@ -130,6 +137,7 @@ case "${1:-all}" in
   status) check_status ;;
   ibkr) check_ibkr ;;
   tiger) check_tiger ;;
+  quotes) check_quotes ;;
   collector) check_collector ;;
   data) check_data ;;
   logs) check_logs ;;
@@ -143,7 +151,7 @@ case "${1:-all}" in
     if [ "$rc" -eq 0 ]; then ok "all checks passed"; else fail "something failed: see above"; fi
     exit "$rc"
     ;;
-  -h | --help | help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h | --help | help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
   *)
     echo "unknown check: $1 (try: scripts/check.sh help)" >&2
     exit 2

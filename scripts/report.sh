@@ -60,7 +60,10 @@ logs() {
   section "Tiger trader: records"
   show tiger-trader /app/data/tiger-trader/trades.csv
   inside tiger-trader 'for f in /app/data/tiger-trader/state-*.properties; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done; true'
+  show tiger-trader /app/data/tiger-trader/entries.csv
+  show tiger-trader "/app/data/tiger-trader/quotes/$DAY.csv"
   show tiger-trader /app/data/tiger-trader/sameday/trades.csv
+  show tiger-trader /app/data/tiger-trader/sameday/entries.csv
   inside tiger-trader 'for f in /app/data/tiger-trader/sameday/state-*.properties; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done; true'
   inside tiger-trader 'ls /app/data/tiger-trader/HALT* 2>/dev/null && cat /app/data/tiger-trader/HALT* || echo "no HALT file"'
 

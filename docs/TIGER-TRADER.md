@@ -112,6 +112,25 @@ spread when this week's closed trades plus the open spreads' current P&L reach t
 can't be priced. Open spreads are checked first each cycle so their P&L is fresh; a new spread counts its fees until
 its first check. Closed trades come from trades.csv and open spreads from the live check, so nothing is counted twice.
 
+**Accounting 2 (24 Dec 2026).** Only spreads that opened and closed count towards the 30. When the long put is bought but
+the short one never fills, the long put is sold back: that is an **abandoned entry**, not a spread. Its loss and fees stay in
+every money figure (result, profit factor, drawdown, weekly limit). The extra USD 3 is charged per order that really traded:
+4 for a full spread, 2 for an abandoned entry, 3 when a worthless long put is left to expire. The Friday message lists entries
+tried, opened, completed and abandoned, with their cost. Without a completed spread the average per spread is N/A. The Monte
+Carlo line averages over all rows of trades.csv, abandoned entries included, so its mean is not the average per spread. The old way of counting is kept in the code and shown beside it
+whenever the two differ. No gate changed. New record: `entries.csv` (tried, opened, or refused with the reason).
+
+**When a spread is booked.** A row is written to trades.csv only when its result is certain. Until then it is *ended but not
+booked*: the state file says what it waits for, the loss limits already count it, the Friday message lists it, and that symbol
+opens nothing new (for monthly spreads nothing new opens at all, as one spread may be open).
+
+- **Commission unknown.** A missing commission is not free. Nor is a zero right after a fill: Tiger also shows 0 on orders that
+  haven't filled. USD 3.10 an order is assumed meanwhile, a little above the 3.02-3.03 charged on 22 Dec. Tiger is asked again
+  for every order at each check; a zero is believed only when it is still zero on a later day.
+- **Long put left to expire** (same-day only). No bid, or no quote at all, doesn't prove it is worthless. It is still sold if a bid
+  turns up that day. After that it is booked as worthless only when the put is gone from the account, no shares appeared, and
+  the ETF closed above the strike. If shares appeared or it closed at or below the strike, the bot stops (HALT) for you to look.
+
 **Known inconsistency, owner to decide:** the monthly scorecard's drawdown gate is 8% of the planned capital = USD 160, but one
 3-wide spread can lose about USD 250 with fees. A single full loss fails the gate. The gate was left as it is (not
 changed after the fact); the choice is between accepting a larger drawdown budget explicitly or a smaller spread,
@@ -172,15 +191,43 @@ The leg limit is an existing rule, used here as a coarse limit. On the 22 Dec ch
 nothing the bot would have traded was refused. The entry log line also shows the forward's range, the short put's delta
 range and whether that would change the strike.
 
-**Not solved: prices that move but run late.** Tiger sends three times per option (mid, mark, last trade). What they mean
-is not known, so the log shows their ages at every look (`quote times`) and nothing is decided on them yet. The ETF's own
-price is Tiger's free delayed quote, about 15 minutes old: the 20-day-average and up-morning filters use that.
+**Not solved: prices that move but run late, and a leg's own old price.** The [quote study](#quote-study-how-old-are-the-option-prices)
+is measuring this. Until it is answered, it blocks going live. The ETF's own price is Tiger's free delayed quote, about 15
+minutes old: the 20-day-average and up-morning filters use that.
 
 **How exact is the delta?** Against an independent American option model with 4% interest and a dividend, about 0.002 off
 for the monthly spreads and almost nothing for same-day (`LiveDeltaReferenceTest`, made-up examples).
 
 **Credit:** worked out exactly to the half cent and compared with the minimum unrounded. Rounding each leg first had
 turned a 0.300 credit into 0.31.
+
+### Quote study: how old are the option prices?
+
+Tiger's [documentation](https://docs-en.itigerup.com/docs/quote-option) describes its times only as "time of the mid price",
+"time of the mark price" and "time of the latest trade", in milliseconds. It doesn't say how the mid is made, or whether
+chain quotes run late. (It does say the greeks are updated once a day and aren't for intraday use, which is the frozen delta.)
+
+So every look at a chain is measured and written to `quotes/DATE.csv`, next to the arrival time on this computer:
+
+- how old the mid and the mark times are, for the quotes that set the forward and for the two legs, and how many of those
+  quotes had a time at all (coverage);
+- how far apart those times are;
+- **whether the mid or mark time moves when the bid or ask moves**, and stays when they stay: only then does it show the age
+  of the quote. Later, unchanged, earlier and missing are counted apart, so a missing time never looks like disagreement.
+  The last-trade time never shows it, since an option can be quoted all day without trading;
+- frozen chains, strikes that disagree, how far the delta could be off, and whether that would change the strike.
+
+`scripts/check.sh quotes` prints the report, and so does the Friday message. Below 10 usable sessions it says not to
+conclude anything. A session is usable when two looks at the same chain, made while that day's market was open, both had mid
+times. Dates are counted separately, and nothing is compared overnight. It counts how often the external review's trial limits (30 s old, 10 s apart, 0.010 delta) would have been
+passed. **None of it is applied to trading.** The bot only looks at a chain when it has an open spread or wants a new one.
+
+### Settings in force
+
+The log shows the settings the bot really runs with, at the start and once a day (`[settings]` lines; `scripts/check.sh tiger`
+shows them too): paper or not, capital, open spreads, widths, limits, the drawdown gate in dollars, extra costs, same-day on
+or off, where delta comes from, the rules version, and that quote age is unverified. No account number or key. If something
+differs from the registered paper test, the log and the Telegram start message say so.
 
 ## Scorecard: when is a strategy good enough?
 

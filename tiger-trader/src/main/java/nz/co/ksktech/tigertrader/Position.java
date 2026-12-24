@@ -12,6 +12,9 @@ import java.time.LocalDate;
  *   <li>{@code LONG_ONLY}: the long put is held, the short not (yet) sold: an entry in progress or abandoned</li>
  *   <li>{@code OPEN}: both legs held</li>
  *   <li>{@code SHORT_CLOSED}: the short put is bought back, the long put still to sell</li>
+ *   <li>{@code PENDING_EXPIRY}: as SHORT_CLOSED, but nobody bids for the long put: it is left to expire, and what became
+ *       of it is not known yet (same-day strategy only)</li>
+ *   <li>{@code SETTLING}: nothing is held any more; the result is booked once every order's commission is known</li>
  * </ul>
  * Prices are per share; one contract is 100 shares.
  */
@@ -19,7 +22,12 @@ public record Position(String underlying, LocalDate expiry, BigDecimal shortStri
                        Status status, double longOpen, Double shortOpen, Double shortClose, double fees,
                        LocalDate openedOn) {
 
-    public enum Status { LONG_ONLY, OPEN, SHORT_CLOSED }
+    public enum Status { LONG_ONLY, OPEN, SHORT_CLOSED, PENDING_EXPIRY, SETTLING }
+
+    /** The long put is (or may still be) in the account. */
+    public boolean holdsLong() {
+        return status != Status.SETTLING;
+    }
 
     public double credit() {
         return shortOpen == null ? 0 : Prices.round(shortOpen - longOpen);
@@ -33,6 +41,14 @@ public record Position(String underlying, LocalDate expiry, BigDecimal shortStri
     public Position withShortClosed(double price, double fee) {
         return new Position(underlying, expiry, shortStrike, longStrike, qty, Status.SHORT_CLOSED, longOpen, shortOpen,
                 price, fees + fee, openedOn);
+    }
+
+    public Position withStatus(Status s) {
+        return new Position(underlying, expiry, shortStrike, longStrike, qty, s, longOpen, shortOpen, shortClose, fees, openedOn);
+    }
+
+    public Position withFees(double f) {
+        return new Position(underlying, expiry, shortStrike, longStrike, qty, status, longOpen, shortOpen, shortClose, f, openedOn);
     }
 
     /** Realised result once the long put is sold at {@code longClose}, after all fees. */

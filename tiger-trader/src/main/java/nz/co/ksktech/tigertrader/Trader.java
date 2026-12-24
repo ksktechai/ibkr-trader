@@ -36,6 +36,7 @@ public final class Trader {
     private LocalDate reconciledOn;
     private LocalDate statusSentOn;
     private LocalDate closedNoticeOn;
+    private LocalDate settleNoticeOn;
 
     public Trader(Rules rules, Broker broker, StateStore store, Executor executor, Path dataDir,
                   Consumer<String> notify, Consumer<String> log, ZoneId zone) {
@@ -160,26 +161,26 @@ public final class Trader {
     void tryEntry(LocalDate today, Broker.Spot spot) {
         store.entryAttempted(today);
         if (!roomForAnother.getAsBoolean()) {
-            notify.accept("Tiger trader: no new spread today, the limit on open spreads is reached.");
+            refuse(today, "open-spread limit", "Tiger trader: no new spread today, the limit on open spreads is reached.");
             return;
         }
         if (rules.paused(today)) {
-            notify.accept("Tiger trader: no new spread today, paused " + rules.pauseFrom() + " to " + rules.pauseUntil()
+            refuse(today, "paused", "Tiger trader: no new spread today, paused " + rules.pauseFrom() + " to " + rules.pauseUntil()
                     + " (exits still checked).");
             return;
         }
         double week = store.weekPnl(today);
         if (week <= -rules.weeklyLossUsd()) {
-            notify.accept(String.format("Tiger trader: no new spread, weekly loss limit reached (%s).", money(week)));
+            refuse(today, "weekly loss limit", String.format("Tiger trader: no new spread, weekly loss limit reached (%s).", money(week)));
             return;
         }
         if (unpricedOthers.getAsBoolean()) {
-            notify.accept("Tiger trader: no new spread, another open spread couldn't be priced this check (its loss is unknown).");
+            refuse(today, "another spread has no price", "Tiger trader: no new spread, another open spread couldn't be priced this check (its loss is unknown).");
             return;
         }
         double openLoss = marks.total(rules.underlying());
         if (week + openLoss <= -rules.weeklyLossUsd()) {
-            notify.accept(String.format("Tiger trader: no new spread, weekly loss limit reached counting open spreads "
+            refuse(today, "weekly loss limit", String.format("Tiger trader: no new spread, weekly loss limit reached counting open spreads "
                     + "(closed this week %s, open now %s).", money(week), money(openLoss)));
             return;
         }
@@ -187,41 +188,41 @@ public final class Trader {
         try {
             closes = broker.dailyCloses(rules.underlying(), rules.smaDays(), today);
         } catch (RuntimeException e) {
-            notify.accept("Tiger trader: no new spread today, daily bars unavailable (" + e.getMessage() + ")");
+            refuse(today, "no daily bars", "Tiger trader: no new spread today, daily bars unavailable (" + e.getMessage() + ")");
             return;
         }
         if (closes.size() < rules.smaDays()) {
-            notify.accept("Tiger trader: no new spread today, only " + closes.size() + " daily closes");
+            refuse(today, "no daily bars", "Tiger trader: no new spread today, only " + closes.size() + " daily closes");
             return;
         }
         double sma = closes.subList(closes.size() - rules.smaDays(), closes.size()).stream()
                 .mapToDouble(Double::doubleValue).average().orElseThrow();
         if (spot.price() <= sma) {
-            notify.accept(String.format("Tiger trader: no new spread, %s %.2f is below its %d-day average %.2f.",
+            refuse(today, "below the average", String.format("Tiger trader: no new spread, %s %.2f is below its %d-day average %.2f.",
                     rules.underlying(), spot.price(), rules.smaDays(), sma));
             return;
         }
         Optional<LocalDate> expiry = picker.expiry(broker.expirations(rules.underlying()), today);
         if (expiry.isEmpty()) {
-            notify.accept("Tiger trader: no expiry " + rules.minDays() + "-" + rules.maxDays() + " days out");
+            refuse(today, "no expiry", "Tiger trader: no expiry " + rules.minDays() + "-" + rules.maxDays() + " days out");
             return;
         }
         List<OptionQuote> before = broker.chain(rules.underlying(), expiry.get());
         executor.pause(ChainMoves.WAIT_MILLIS);
         List<OptionQuote> chain = broker.chain(rules.underlying(), expiry.get());
         if (!ChainMoves.moved(before, chain)) {
-            notify.accept("Tiger trader: no new spread, no option price moved in " + ChainMoves.WAIT_MILLIS / 1000
+            refuse(today, "frozen prices", "Tiger trader: no new spread, no option price moved in " + ChainMoves.WAIT_MILLIS / 1000
                     + " s (frozen quotes?).");
             return;
         }
         LiveDelta.Check check = LiveDelta.assess(chain, expiry.get(), rules.maxLegSpread());
         if (!check.ok()) {
-            notify.accept("Tiger trader: no new spread, option prices can't be trusted: " + check.problem() + ".");
+            refuse(today, "untrusted prices", "Tiger trader: no new spread, option prices can't be trusted: " + check.problem() + ".");
             return;
         }
         SpreadPicker.Result r = picker.pick(check.chain(), expiry.get());
         if (r.candidate().isEmpty()) {
-            notify.accept("Tiger trader: no new spread, " + r.reason());
+            refuse(today, SpreadPicker.category(r.reason()), "Tiger trader: no new spread, " + r.reason());
             return;
         }
         SpreadPicker.Candidate c = r.candidate().get();
@@ -232,6 +233,7 @@ public final class Trader {
 
         // 1. buy the long put first: from here on the risk is defined
         Broker.Put longPut = new Broker.Put(rules.underlying(), c.expiry(), c.longStrike());
+        store.entryEvent(today, rules.underlying(), StateStore.TRIED, c.expiry(), c.shortStrike(), c.longStrike(), "");
         Executor.Fill longFill = executor.work(longPut, true, rules.contracts(), c.longPut().ask());
         if (longFill.outcome() == Executor.Outcome.STUCK) {
             halt("entry: " + longFill.note());
@@ -243,7 +245,7 @@ public final class Trader {
         }
         Position pos = new Position(rules.underlying(), c.expiry(), c.shortStrike(), c.longStrike(),
                 rules.contracts(), Position.Status.LONG_ONLY, longFill.price(), null, null, longFill.fee(), today);
-        store.save(pos);
+        store.save(pos, longFill);
 
         // 2. sell the short put: the credit actually received (short fill - long fill) must reach the minimum
         double floor = Prices.round(longFill.price() + Math.max(rules.minCredit(),
@@ -256,7 +258,8 @@ public final class Trader {
         }
         if (shortFill.isFilled()) {
             Position open = pos.withShortOpen(shortFill.price(), shortFill.fee());
-            store.save(open);
+            store.save(open, shortFill);
+            store.entryEvent(today, rules.underlying(), StateStore.OPENED, c.expiry(), c.shortStrike(), c.longStrike(), "");
             marks.mark(open.underlying(), -open.fees());   // known so far: the fees; priced at the next check
             notify.accept(String.format("Tiger trader OPENED %s for a credit of %.2f (USD %.0f). Max loss USD %.0f. "
                             + "Take profit at %.2f, stop at %.2f, close by %s.", open.describe(), open.credit(),
@@ -267,6 +270,12 @@ public final class Trader {
         }
         notify.accept("Tiger trader: short put didn't fill (" + shortFill.note() + "), selling the long put back.");
         sellLong(pos, today, "entry abandoned");
+    }
+
+    /** No new spread today: tells the owner why and counts the reason. */
+    private void refuse(LocalDate today, String category, String message) {
+        store.entryEvent(today, rules.underlying(), StateStore.REFUSED, null, null, null, category);
+        notify.accept(message);
     }
 
     /** The only place a put is sold to open, and only while the long put is held. */
@@ -284,6 +293,8 @@ public final class Trader {
         switch (pos.status()) {
             case LONG_ONLY -> sellLong(pos, today, "entry abandoned");
             case SHORT_CLOSED -> sellLong(pos, today, "closed");
+            case SETTLING -> settle(pos, today, false);
+            case PENDING_EXPIRY -> halt("a monthly spread is marked as left to expire, which this strategy never does");
             case OPEN -> {
                 List<OptionQuote> chain = broker.chain(pos.underlying(), pos.expiry());
                 Optional<OptionQuote> s = find(chain, pos.shortStrike());
@@ -328,7 +339,7 @@ public final class Trader {
             return;
         }
         Position closed = pos.withShortClosed(f.price(), f.fee());
-        store.save(closed);
+        store.save(closed, f);
         sellLong(closed, today, reason);
     }
 
@@ -344,10 +355,23 @@ public final class Trader {
                     + "). Only the long put is held, so no further risk; trying again next check.");
             return;
         }
-        double pnl = pos.pnl(f.price(), f.fee());
-        store.close(pos, today, f.price(), f.fee(), reason);
-        notify.accept(String.format("Tiger trader CLOSED %s (%s): %s after fees. Week %s.", pos.describe(), reason,
-                money(pnl), money(store.weekPnl(today))));
+        store.ending(pos.withStatus(Position.Status.SETTLING), new StateStore.Closing(today, f.price(), reason), f);
+        marks.clear(pos.underlying());
+        settle(store.position().orElseThrow(), today, true);
+    }
+
+    /** Books the ended spread, or says once a day what it is waiting for. No order is possible from here. */
+    private void settle(Position pos, LocalDate today, boolean justEnded) {
+        StateStore.Closing c = store.closing().orElseThrow();
+        java.util.OptionalDouble pnl = Settlement.book(store, broker, today);
+        if (pnl.isPresent()) {
+            notify.accept(String.format("Tiger trader CLOSED %s (%s): %s after fees. Week %s.", pos.describe(), c.reason(),
+                    money(pnl.getAsDouble()), money(store.weekPnl(today))));
+        } else if (justEnded || !today.equals(settleNoticeOn)) {
+            settleNoticeOn = today;
+            notify.accept(String.format("Tiger trader: %s is closed (%s), about %s. Tiger hasn't reported every commission yet, so it "
+                    + "isn't booked and no new spread opens until it is.", pos.describe(), c.reason(), money(pos.pnl(c.longClose(), 0))));
+        }
     }
 
     // ---- reconcile -----------------------------------------------------------------------------------------
@@ -363,7 +387,7 @@ public final class Trader {
         Optional<Position> pos = store.position();
         if (pos.isPresent()) {
             Position p = pos.get();
-            expected.add(key(p.expiry(), p.longStrike(), p.qty()));
+            if (p.holdsLong()) expected.add(key(p.expiry(), p.longStrike(), p.qty()));
             if (p.status() == Position.Status.OPEN) expected.add(key(p.expiry(), p.shortStrike(), -p.qty()));
         }
         List<String> actual = held.stream()

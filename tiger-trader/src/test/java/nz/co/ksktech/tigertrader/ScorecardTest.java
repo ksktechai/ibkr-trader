@@ -195,4 +195,97 @@ class ScorecardTest {
                 2_000, 0.03, null).text())
                 .contains("by exit (net): entry abandoned 1 (-USD 9.00), take profit 2 (+USD 42.00), time 1 (+USD 3.00)");
     }
+
+    // ---- accounting 2: abandoned entries (review follow-up, 24 Dec 2026) ------------------------------------
+
+    /** Long put bought at 2.95 and sold back at 2.90; the short put never filled. */
+    private static String abandonedRow(LocalDate d, double pnl) {
+        return d + ",SPY,2027-02-19,690,685,1,2.95,,,2.90,0.00,3.00," + pnl + ",entry abandoned,v1";
+    }
+
+    private static Scorecard.Result count(Scorecard.Accounting a, List<String> rows, LocalDate today) {
+        return Scorecard.compute(Scorecard.Gates.monthly(), rows, List.of(), today, 2_000, 0.03, null, a);
+    }
+
+    @Test
+    void anAbandonedEntryIsNotASpreadButItsMoneyCounts() {
+        List<String> rows = List.of(abandonedRow(START, -8), row(START.plusDays(1), 20), row(START.plusDays(2), 20));
+        var r = count(Scorecard.Accounting.V2, rows, START.plusDays(3));
+        assertThat(r.trades()).isEqualTo(2);
+        assertThat(r.sessions()).isEqualTo(2);
+        assertThat(r.firstClose()).isEqualTo(START.plusDays(1));   // the 12-week clock starts with a real spread
+        assertThat(r.netPnl()).isEqualTo(32);
+        assertThat(r.stressedPnl()).isEqualTo(8 + 8 - 8 - 6);      // two orders traded: USD 6 extra, not 12
+        assertThat(r.expectancy()).isEqualTo(1);                   // carried by the two completed spreads
+        assertThat(r.maxDrawdownUsd()).isEqualTo(14);
+        assertThat(r.profitFactor()).isEqualTo(16.0 / 14.0);
+        assertThat(r.entries().abandonedNet()).isEqualTo(-8);
+        assertThat(r.entries().abandonedStressed()).isEqualTo(-14);
+
+        var old = count(Scorecard.Accounting.V1, rows, START.plusDays(3));   // the previous scorecard still works
+        assertThat(old.trades()).isEqualTo(3);
+        assertThat(old.stressedPnl()).isEqualTo(-4);
+    }
+
+    @Test
+    void abandonedEntriesCannotReachTheThirtySpreads() {
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < 29; i++) rows.add(row(START.plusDays(i * 3), i % 10 == 9 ? -100 : 50));
+        rows.add(abandonedRow(START.plusDays(88), -8));
+        assertThat(count(Scorecard.Accounting.V1, rows, START.plusWeeks(13)).verdict()).isEqualTo(Scorecard.Verdict.ALL_GATES_PASSED);
+        var r = count(Scorecard.Accounting.V2, rows, START.plusWeeks(13));
+        assertThat(r.verdict()).isEqualTo(Scorecard.Verdict.NOT_ENOUGH_DATA);
+        assertThat(r.text()).contains("29/30 spreads");
+        assertThat(Scorecard.compute(Scorecard.Gates.monthly(), rows, START.plusWeeks(13), 2_000, 0.03, null).text())
+                .contains("old accounting (before 24 Dec 2026), for comparison: 30 spreads");
+    }
+
+    @Test
+    void onlyAbandonedEntriesStillShowTheirCost() {
+        var r = count(Scorecard.Accounting.V2, List.of(abandonedRow(START, -8)), START);
+        assertThat(r.trades()).isZero();
+        assertThat(r.stressedPnl()).isEqualTo(-14);
+        assertThat(r.expectancy()).isNaN();
+        assertThat(r.failed()).contains("profit factor below 1.35").doesNotContain("expectancy not above 0");
+        assertThat(r.text()).contains("expectancy per completed spread N/A", "stressed -USD 14.00;");
+        assertThat(r.text()).contains("0 completed, 1 abandoned (cost -USD 8.00, stressed -USD 14.00");
+    }
+
+    @Test
+    void extraCostIsPerExecutedOrder() {
+        assertThat(Scorecard.executedOrders(row(START, 20).split(",", -1))).isEqualTo(4);
+        assertThat(Scorecard.executedOrders(abandonedRow(START, -8).split(",", -1))).isEqualTo(2);
+        String expired = START + ",SPY,2027-01-04,690,685,1,0.58,1.22,0.05,0.00,0.64,9.00,46.00,end of day (long put left to expire),v1";
+        assertThat(Scorecard.executedOrders(expired.split(",", -1))).isEqualTo(3);
+        assertThat(count(Scorecard.Accounting.V2, List.of(expired), START).stressedPnl()).isEqualTo(37);
+    }
+
+    @Test
+    void entriesLine() {
+        List<String> entries = List.of(StateStore.ENTRIES_HEADER, "2027-01-04,SPY,tried,2027-02-19,690,685,,v1",
+                "2027-01-04,SPY,opened,2027-02-19,690,685,,v1", "2027-01-05,SPY,refused,,,,frozen prices,v1",
+                "2027-01-06,SPY,tried,2027-02-19,690,685,,v1", "2027-01-06,SPY,tried,2027-02-19,690,685,,other-rules");
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), List.of(row(START, 20) + ",v1", abandonedRow(START.plusDays(2), -8)),
+                entries, START.plusDays(3), 2_000, 0.03, "v1");
+        assertThat(r.entries().openedPct()).isEqualTo(50);
+        assertThat(r.text()).contains("entries: 2 tried, 1 opened (50%), 1 completed, 1 abandoned (cost -USD 8.00, stressed -USD 14.00");
+        assertThat(r.text()).contains("(rules v1) [accounting 2]");
+    }
+
+    @Test
+    void theMonteCarloLineSaysWhatItAveragesOver() {
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < 12; i++) rows.add(row(START.plusDays(i * 3), 20));
+        rows.add(abandonedRow(START.plusDays(40), -8));
+        assertThat(count(Scorecard.Accounting.V2, rows, START.plusWeeks(7)).text())
+                .contains("averages over all 13 journal rows, abandoned entries included; the expectancy above divides by the 12 completed spreads");
+    }
+
+    /** A spread that waited for its commission is written later than it ended; the drawdown still follows the calendar. */
+    @Test
+    void rowsBookedLateCountOnTheDayTheyEnded() {
+        var r = count(Scorecard.Accounting.V2, List.of(row(START, 112), row(START.plusDays(9), 112), row(START.plusDays(3), -88)), START.plusDays(9));
+        assertThat(r.maxDrawdownUsd()).isEqualTo(100);
+        assertThat(count(Scorecard.Accounting.V2, List.of(row(START.plusDays(1), 20), row(START, -8)), START.plusDays(2)).firstClose()).isEqualTo(START);
+    }
 }

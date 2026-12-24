@@ -13,10 +13,13 @@ public final class Executor {
 
     public enum Outcome { FILLED, NOT_FILLED, STUCK }
 
-    public record Fill(Outcome outcome, double price, double fee, long orderId, String note) {
-        static Fill filled(double price, double fee, long id) { return new Fill(Outcome.FILLED, price, fee, id, "filled"); }
-        static Fill notFilled(String note) { return new Fill(Outcome.NOT_FILLED, 0, 0, 0, note); }
-        static Fill stuck(long id, String note) { return new Fill(Outcome.STUCK, 0, 0, id, note); }
+    /** @param fee what to count for now: Tiger's commission, or {@link Settlement#ASSUMED_FEE} while it is unknown */
+    public record Fill(Outcome outcome, double price, double fee, boolean feeKnown, long orderId, String note) {
+        static Fill filled(double price, java.util.OptionalDouble fee, int qty, long id) {
+            return new Fill(Outcome.FILLED, price, fee.orElse(Settlement.ASSUMED_FEE * qty), fee.isPresent(), id, "filled");
+        }
+        static Fill notFilled(String note) { return new Fill(Outcome.NOT_FILLED, 0, 0, true, 0, note); }
+        static Fill stuck(long id, String note) { return new Fill(Outcome.STUCK, 0, 0, true, id, note); }
         public boolean isFilled() { return outcome == Outcome.FILLED; }
     }
 
@@ -65,7 +68,7 @@ public final class Executor {
             long id = broker.placeLimit(put, buy, qty, price);
             log.accept(String.format("order %d: %s %d %s at %.2f", id, buy ? "BUY" : "SELL", qty, put.describe(), price));
             Broker.OrderState s = waitFor(id, waitPerStepMillis, qty);
-            if (s.filled(qty)) return filled(s, price, id);
+            if (s.filled(qty)) return filled(s, price, qty, id);
             if (s.done()) {
                 if (!"cancelled".equalsIgnoreCase(s.status()) && !"canceled".equalsIgnoreCase(s.status())) {
                     return Fill.notFilled("order " + id + " " + s.status() + (s.reason() == null ? "" : ": " + s.reason()));
@@ -74,16 +77,16 @@ public final class Executor {
             }
             broker.cancel(id);
             Broker.OrderState after = waitDone(id, qty);
-            if (after.filled(qty)) return filled(after, price, id);
+            if (after.filled(qty)) return filled(after, price, qty, id);
             if (!after.done()) return Fill.stuck(id, "order " + id + " not confirmed cancelled (" + after.status() + ")");
             if (after.filled() > 0) return Fill.stuck(id, "order " + id + " partly filled: " + after.filled() + " of " + qty);
         }
         return Fill.notFilled("not filled between " + prices.getFirst() + " and " + prices.getLast());
     }
 
-    private Fill filled(Broker.OrderState s, double limit, long id) {
+    private Fill filled(Broker.OrderState s, double limit, int qty, long id) {
         double price = s.avgPrice() == null || s.avgPrice() <= 0 ? limit : Prices.round(s.avgPrice());
-        return Fill.filled(price, s.fee(), id);
+        return Fill.filled(price, s.knownFee(), qty, id);
     }
 
     private Optional<OptionQuote> quote(Broker.Put put) {

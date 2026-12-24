@@ -143,7 +143,12 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    2026-12-24 review of delta + scorecard (merged to main 2026-12-24, owner OK):
    LiveDelta.assess fails closed (3 clean agreeing strikes, no duplicates/mixed expiries), ChainMoves (frozen chain, 30 s),
    exact mid credit, vendor delta dropped in TigerApi.quotes, quote times logged only. 8% gate unchanged. REVISION "2026-12-24b ...".
-   Open: what Tiger's mid/mark timestamps mean; abandoned entries count as scorecard spreads (owner to decide).
+   Follow-up review 2026-12-24 (tiger/review-followup, merged to main 2026-12-24, owner OK): Scorecard accounting 2 (abandoned entries are not
+   spreads, their money counts; stress per executed order; V1 kept), entries.csv, QuoteStudy/QuoteLook (quotes/DATE.csv,
+   check.sh quotes; report needs 10 sessions), Settings ([settings] log lines). No entry/exit rule changed: REVISION stays.
+   Quote age UNVERIFIED = live-readiness blocker. Second round (same branch): Position.SETTLING (booked only when every
+   commission is known, Settlement, order ids in the state file) and PENDING_EXPIRY (same-day long put left to expire: booked after
+   account + shares + close agree); quote study compares within a session only, coverage apart from agreement, mark times too.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

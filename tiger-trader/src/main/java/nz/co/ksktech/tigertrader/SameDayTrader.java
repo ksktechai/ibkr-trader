@@ -38,6 +38,7 @@ public final class SameDayTrader {
     private final Map<String, StateStore> stores = new HashMap<>();
     private LocalDate reconciledOn;
     private LocalDate summarySentOn;
+    private final Map<String, LocalDate> pendingNoticeOn = new HashMap<>();
 
     /**
      * @param halter any weekly {@link Trader}: shares its HALT file, so a stop of one strategy stops both
@@ -97,8 +98,8 @@ public final class SameDayTrader {
         }
         if (!t.isBefore(LocalTime.of(15, 50)) && !today.equals(summarySentOn) && tradedToday(today)) {
             summarySentOn = today;
-            notify.accept(String.format("%s: day's result %s (%d trades).", today, Trader.money(dayPnl(today)),
-                    tradesOn(today).size()));
+            notify.accept(String.format("%s: day's result %s (%d booked, %d not booked yet).", today, Trader.money(dayPnl(today)),
+                    tradesOn(today).size(), StateStore.unbooked(dir).size()));
         }
     }
 
@@ -107,16 +108,16 @@ public final class SameDayTrader {
     void tryEntry(String u, StateStore store, LocalDate today, ZonedDateTime now) {
         store.entryAttempted(today);
         if (rules.paused(today)) {
-            notify.accept(u + ": no trade today, paused " + rules.pauseFrom() + " to " + rules.pauseUntil() + ".");
+            refuse(store, u, today, "paused", u + ": no trade today, paused " + rules.pauseFrom() + " to " + rules.pauseUntil() + ".");
             return;
         }
         if (EarlyClose.on(today)) {
-            notify.accept(u + ": no trade today, the market closes early (" + EarlyClose.CLOSE + " NY), before the "
+            refuse(store, u, today, "half day", u + ": no trade today, the market closes early (" + EarlyClose.CLOSE + " NY), before the "
                     + rules.hardClose() + " close-out.");
             return;
         }
         if (dayPnl(today) <= -rules.dailyLossUsd()) {
-            notify.accept(u + ": no trade, today's same-day loss limit is reached (" + Trader.money(dayPnl(today)) + ").");
+            refuse(store, u, today, "daily loss limit", u + ": no trade, today's same-day loss limit is reached (" + Trader.money(dayPnl(today)) + ").");
             return;
         }
         Broker.Spot spot = broker.spot(u);
@@ -126,12 +127,12 @@ public final class SameDayTrader {
             return;
         }
         if (spot.open() == null || spot.price() <= spot.open()) {
-            notify.accept(String.format("%s: no trade, not an up morning (%.2f vs open %s).", u, spot.price(),
+            refuse(store, u, today, "not an up morning", String.format("%s: no trade, not an up morning (%.2f vs open %s).", u, spot.price(),
                     spot.open() == null ? "?" : String.format("%.2f", spot.open())));
             return;
         }
         if (!broker.expirations(u).contains(today)) {
-            notify.accept(u + ": no trade, no option expiring today.");
+            refuse(store, u, today, "no expiry", u + ": no trade, no option expiring today.");
             return;
         }
         double width = rules.widths().get(u);
@@ -139,12 +140,12 @@ public final class SameDayTrader {
         executor.pause(ChainMoves.WAIT_MILLIS);
         List<OptionQuote> chain = broker.chain(u, today);
         if (!ChainMoves.moved(before, chain)) {
-            notify.accept(u + ": no trade, no option price moved in " + ChainMoves.WAIT_MILLIS / 1000 + " s (frozen quotes?).");
+            refuse(store, u, today, "frozen prices", u + ": no trade, no option price moved in " + ChainMoves.WAIT_MILLIS / 1000 + " s (frozen quotes?).");
             return;
         }
         LiveDelta.Check check = LiveDelta.assess(chain, today, rules.maxLegSpread());
         if (!check.ok()) {
-            notify.accept(u + ": no trade, option prices can't be trusted: " + check.problem() + ".");
+            refuse(store, u, today, "untrusted prices", u + ": no trade, option prices can't be trusted: " + check.problem() + ".");
             return;
         }
         List<OptionQuote> puts = check.chain().stream()
@@ -155,7 +156,7 @@ public final class SameDayTrader {
                 .min(Comparator.comparingDouble((OptionQuote q) -> Math.abs(Math.abs(q.delta()) - rules.targetDelta()))
                         .thenComparing(OptionQuote::strike));
         if (shortQ.isEmpty()) {
-            notify.accept(u + ": no trade, no put between " + Math.round(rules.minDelta() * 100) + " and "
+            refuse(store, u, today, "no fitting strikes", u + ": no trade, no put between " + Math.round(rules.minDelta() * 100) + " and "
                     + Math.round(rules.maxDelta() * 100) + " delta with a market.");
             return;
         }
@@ -163,23 +164,23 @@ public final class SameDayTrader {
         BigDecimal longStrike = s.strike().subtract(BigDecimal.valueOf(width));
         Optional<OptionQuote> longQ = puts.stream().filter(q -> q.strike().compareTo(longStrike) == 0).findFirst();
         if (longQ.isEmpty() || !longQ.get().hasMarket()) {
-            notify.accept(u + ": no trade, no market in the " + Position.plain(longStrike) + " put.");
+            refuse(store, u, today, "no fitting strikes", u + ": no trade, no market in the " + Position.plain(longStrike) + " put.");
             return;
         }
         OptionQuote l = longQ.get();
         if (s.width() > rules.maxLegSpread() || l.width() > rules.maxLegSpread()) {
-            notify.accept(String.format("%s: no trade, quotes too wide (%.2f and %.2f).", u, s.width(), l.width()));
+            refuse(store, u, today, "quotes too wide", String.format("%s: no trade, quotes too wide (%.2f and %.2f).", u, s.width(), l.width()));
             return;
         }
         double credit = Prices.midCredit(s, l);
         double maxLoss = Prices.round((width - credit) * 100);
         String desc = String.format("%s %s %s/%s put spread", u, today, Position.plain(s.strike()), Position.plain(longStrike));
         if (credit < rules.minCredit() - 1e-9) {
-            notify.accept(String.format("%s: no trade, credit %s below %.2f (%s).", u, Prices.text(credit), rules.minCredit(), desc));
+            refuse(store, u, today, "credit too small", String.format("%s: no trade, credit %s below %.2f (%s).", u, Prices.text(credit), rules.minCredit(), desc));
             return;
         }
         if (maxLoss > rules.maxLossUsd()) {
-            notify.accept(String.format("%s: no trade, max loss USD %.0f above USD %.0f.", u, maxLoss, rules.maxLossUsd()));
+            refuse(store, u, today, "max loss too big", String.format("%s: no trade, max loss USD %.0f above USD %.0f.", u, maxLoss, rules.maxLossUsd()));
             return;
         }
         log.accept(String.format("same-day entry: %s %.2f above open %.2f; %s, short delta %.2f, credit about %s "
@@ -187,6 +188,7 @@ public final class SameDayTrader {
                 CloseCost.realCredit(s, l), check.describe(s, rules.targetDelta()), spot.time().atZone(zone).toLocalTime()));
 
         Broker.Put longPut = new Broker.Put(u, today, longStrike);
+        store.entryEvent(today, u, StateStore.TRIED, today, s.strike(), longStrike, "");
         Executor.Fill lf = executor.work(longPut, true, 1, l.ask());
         if (lf.outcome() == Executor.Outcome.STUCK) {
             halter.halt("same-day entry: " + lf.note());
@@ -198,7 +200,7 @@ public final class SameDayTrader {
         }
         Position pos = new Position(u, today, s.strike(), longStrike, 1, Position.Status.LONG_ONLY, lf.price(), null,
                 null, lf.fee(), today);
-        store.save(pos);
+        store.save(pos, lf);
         // the credit actually received (short fill - long fill) must reach the minimum
         double floor = Prices.round(lf.price() + rules.minCredit());
         if (pos.status() != Position.Status.LONG_ONLY) throw new IllegalStateException("short put without the long put");
@@ -209,7 +211,8 @@ public final class SameDayTrader {
         }
         if (sf.isFilled()) {
             Position open = pos.withShortOpen(sf.price(), sf.fee());
-            store.save(open);
+            store.save(open, sf);
+            store.entryEvent(today, u, StateStore.OPENED, today, s.strike(), longStrike, "");
             notify.accept(String.format("%s OPENED %s for %.2f (USD %.0f). Max loss USD %.0f. Take profit at %.2f, "
                             + "stop at %.2f, closes by %s NY.", u, desc, open.credit(), open.credit() * 100,
                     (width - open.credit()) * 100, open.credit() * rules.takeProfit(),
@@ -220,16 +223,24 @@ public final class SameDayTrader {
         sellLong(u, pos, today, "entry abandoned");
     }
 
+    private void refuse(StateStore store, String u, LocalDate today, String category, String message) {
+        store.entryEvent(today, u, StateStore.REFUSED, null, null, null, category);
+        notify.accept(message);
+    }
+
     // ---- open trade ----------------------------------------------------------------------------------------
 
     void manage(String u, Position pos, LocalDate today, LocalTime t) {
-        if (pos.expiry().isBefore(today)) {
+        if (pos.expiry().isBefore(today) && pos.status() != Position.Status.PENDING_EXPIRY
+                && pos.status() != Position.Status.SETTLING) {
             halter.halt("same-day " + pos.describe() + " was still open at expiry: check the Tiger app (assignment?)");
             return;
         }
         switch (pos.status()) {
             case LONG_ONLY -> sellLong(u, pos, today, "entry abandoned");
             case SHORT_CLOSED -> sellLong(u, pos, today, "closed");
+            case SETTLING -> settle(u, today, false);
+            case PENDING_EXPIRY -> pendingExpiry(u, pos, today);
             case OPEN -> {
                 if (!t.isBefore(rules.hardClose())) {
                     close(u, pos, today, "end of day");
@@ -263,18 +274,19 @@ public final class SameDayTrader {
             return;
         }
         Position closed = pos.withShortClosed(f.price(), f.fee());
-        stores.get(u).save(closed);
+        stores.get(u).save(closed, f);
         sellLong(u, closed, today, reason);
     }
 
     private void sellLong(String u, Position pos, LocalDate today, String reason) {
         Optional<OptionQuote> q = find(broker.chain(u, pos.expiry()), pos.longStrike());
+        if (pos.status() == Position.Status.PENDING_EXPIRY && (q.isEmpty() || !q.get().hasMarket())) return;
         if (pos.status() == Position.Status.SHORT_CLOSED && (q.isEmpty() || !q.get().hasMarket())) {
-            // a nearly worthless long put with no bid: let it expire, it can only lose its last few cents
-            double pnl = pos.pnl(0, 0);
-            stores.get(u).close(pos, today, 0, 0, reason + " (long put left to expire)");
-            notify.accept(String.format("%s CLOSED %s (%s): %s after fees. Today %s.", u, pos.describe(), reason,
-                    Trader.money(pnl), Trader.money(dayPnl(today))));
+            // no bid, or no quote at all. The risk is gone, but a missing quote doesn't prove the put is worthless
+            stores.get(u).ending(pos.withStatus(Position.Status.PENDING_EXPIRY), new StateStore.Closing(pos.expiry(), 0, reason), null);
+            notify.accept(String.format("%s: %s, short put bought back. No bid for the %s put, so it may expire. About %s if it "
+                    + "ends worthless; booked once Tiger's account shows what happened.", u, reason, Position.plain(pos.longStrike()),
+                    Trader.money(pos.pnl(0, 0))));
             return;
         }
         Executor.Fill f = executor.work(new Broker.Put(u, pos.expiry(), pos.longStrike()), false, pos.qty(), null);
@@ -286,10 +298,61 @@ public final class SameDayTrader {
             notify.accept(u + ": the long put of " + pos.describe() + " didn't sell (" + f.note() + "); trying again.");
             return;
         }
-        double pnl = pos.pnl(f.price(), f.fee());
-        stores.get(u).close(pos, today, f.price(), f.fee(), reason);
-        notify.accept(String.format("%s CLOSED %s (%s): %s after fees. Today %s.", u, pos.describe(), reason,
-                Trader.money(pnl), Trader.money(dayPnl(today))));
+        stores.get(u).ending(pos.withStatus(Position.Status.SETTLING), new StateStore.Closing(today, f.price(), reason), f);
+        settle(u, today, true);
+    }
+
+    /**
+     * The long put nobody bid for. On its last day it is still sold if a bid turns up. After that it is booked as worthless
+     * only when three things agree: the put is gone from the account, no shares appeared (it wasn't exercised), and the
+     * ETF closed above the strike. Anything unclear waits; anything that contradicts stops the bot.
+     */
+    private void pendingExpiry(String u, Position pos, LocalDate today) {
+        StateStore store = stores.get(u);
+        StateStore.Closing c = store.closing().orElseThrow();
+        if (!today.isAfter(pos.expiry())) {
+            Optional<OptionQuote> q = find(broker.chain(u, pos.expiry()), pos.longStrike());
+            if (q.isPresent() && q.get().hasMarket()) sellLong(u, pos, today, c.reason());
+            return;
+        }
+        boolean listed = broker.optionPositions(u).stream().anyMatch(p -> p.qty() != 0 && p.expiry().equals(pos.expiry())
+                && p.strike().compareTo(pos.longStrike()) == 0 && p.right().startsWith("P"));
+        long shares = broker.sharePosition(u);
+        java.util.OptionalDouble close = broker.closeOn(u, pos.expiry());
+        if (shares != 0) {
+            halter.halt("same-day " + pos.describe() + ": the account holds " + shares + " " + u + " shares, so the long put may have been exercised");
+            return;
+        }
+        if (close.isPresent() && close.getAsDouble() <= pos.longStrike().doubleValue()) {
+            halter.halt(String.format("same-day %s: %s closed at %.2f, not above the long put's strike, so it was not worthless. "
+                    + "Check in the Tiger app how it was settled", pos.describe(), u, close.getAsDouble()));
+            return;
+        }
+        if (listed || close.isEmpty()) {
+            if (!today.equals(pendingNoticeOn.put(u, today))) {
+                notify.accept(u + ": still waiting to book " + pos.describe() + " (" + (listed ? "Tiger still lists the expired put"
+                        : "no closing price for " + pos.expiry() + " yet") + ").");
+            }
+            return;
+        }
+        store.ending(pos.withStatus(Position.Status.SETTLING),
+                new StateStore.Closing(pos.expiry(), 0, c.reason() + " (long put expired worthless)"), null);
+        settle(u, today, true);
+    }
+
+    private void settle(String u, LocalDate today, boolean justEnded) {
+        StateStore store = stores.get(u);
+        Position pos = store.position().orElseThrow();
+        StateStore.Closing c = store.closing().orElseThrow();
+        java.util.OptionalDouble pnl = Settlement.book(store, broker, today);
+        if (pnl.isPresent()) {
+            notify.accept(String.format("%s CLOSED %s (%s): %s after fees. That day %s.", u, pos.describe(), c.reason(),
+                    Trader.money(pnl.getAsDouble()), Trader.money(dayPnl(c.day()))));
+        } else if (justEnded || !today.equals(pendingNoticeOn.get(u))) {
+            pendingNoticeOn.put(u, today);
+            notify.accept(String.format("%s: %s is closed (%s), about %s; booked once Tiger reports every commission.", u,
+                    pos.describe(), c.reason(), Trader.money(pos.pnl(c.longClose(), 0))));
+        }
     }
 
     // ---- records -------------------------------------------------------------------------------------------
@@ -297,14 +360,18 @@ public final class SameDayTrader {
     /** Same-day positions (expiring within OWNS_DAYS) must match this strategy's state for that symbol. */
     Optional<String> reconcile(String u, LocalDate today) {
         List<String> actual = new ArrayList<>();
+        Optional<Position> pending = stores.get(u).position().filter(p -> p.status() == Position.Status.PENDING_EXPIRY);
         for (Broker.OptionPosition p : broker.optionPositions(u)) {
+            // a put left to expire may or may not still be listed: pendingExpiry() decides about that one
+            if (pending.isPresent() && p.qty() == pending.get().qty() && p.expiry().equals(pending.get().expiry())
+                    && p.strike().compareTo(pending.get().longStrike()) == 0 && p.right().startsWith("P")) continue;
             if (p.qty() != 0 && !p.expiry().isAfter(today.plusDays(OWNS_DAYS))) {
                 actual.add(p.expiry() + " " + Position.plain(p.strike()) + (p.right().startsWith("P") ? "P" : "C") + " x" + p.qty());
             }
         }
         List<String> want = new ArrayList<>();
         stores.get(u).position().ifPresent(p -> {
-            if (!p.expiry().isBefore(today)) {
+            if (!p.expiry().isBefore(today) && p.holdsLong() && p.status() != Position.Status.PENDING_EXPIRY) {
                 want.add(p.expiry() + " " + Position.plain(p.longStrike()) + "P x" + p.qty());
                 if (p.status() == Position.Status.OPEN) want.add(p.expiry() + " " + Position.plain(p.shortStrike()) + "P x" + -p.qty());
             }
@@ -327,11 +394,13 @@ public final class SameDayTrader {
     }
 
     double dayPnl(LocalDate day) {
-        return Prices.round(tradesOn(day).stream().mapToDouble(f -> Double.parseDouble(f[12])).sum());
+        return Prices.round(tradesOn(day).stream().mapToDouble(f -> Double.parseDouble(f[12])).sum()
+                + stores.values().stream().mapToDouble(s -> s.provisionalPnl(day, day)).sum());
     }
 
     private boolean tradedToday(LocalDate day) {
-        return !tradesOn(day).isEmpty();
+        return !tradesOn(day).isEmpty() || stores.values().stream()
+                .anyMatch(s -> s.closing().map(c -> c.day().equals(day)).orElse(false));
     }
 
     private static Optional<OptionQuote> find(List<OptionQuote> chain, BigDecimal strike) {

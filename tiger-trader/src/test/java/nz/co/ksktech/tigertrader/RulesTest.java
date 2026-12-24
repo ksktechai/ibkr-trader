@@ -129,7 +129,13 @@ class RulesTest {
                 + "\"avgFillPrice\":1.23,\"commission\":0.65}");
         assertThat(s.filled(1)).isTrue();
         assertThat(s.avgPrice()).isEqualTo(1.23);
-        assertThat(s.fee()).isEqualTo(0.65);
+        assertThat(s.knownFee()).hasValue(0.65);
+        // no commission, or zero as Tiger shows on unfilled orders: unknown, not free
+        assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"filledQuantity\":1}").knownFee()).isEmpty();
+        assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"commission\":0}").knownFee()).isEmpty();
+        assertThat(TigerApi.parseOrder(7, "{\"status\":\"Filled\",\"commission\":0}").zeroFee()).isTrue();
+        assertThat(TigerApi.parseShares("{\"items\":[{\"symbol\":\"SPY\",\"secType\":\"STK\",\"position\":-100},{\"symbol\":\"QQQ\",\"position\":5}]}", "SPY")).isEqualTo(-100);
+        assertThat(TigerApi.parseShares(null, "SPY")).isZero();
         assertThat(TigerApi.parseOrder(7, "{\"items\":[{\"status\":\"Cancelled\",\"filledQuantity\":0}]}").done()).isTrue();
         assertThat(TigerApi.parseOrder(7, "{\"status\":\"Submitted\"}").done()).isFalse();
         assertThat(TigerApi.parseOrder(7, null).status()).isEqualTo("Unknown");

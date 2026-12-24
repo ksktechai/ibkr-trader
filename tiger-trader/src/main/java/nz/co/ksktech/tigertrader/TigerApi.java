@@ -75,6 +75,13 @@ public final class TigerApi implements Broker {
         this.zone = zone;
     }
 
+    private java.util.function.Consumer<QuoteLook.Look> onChain = l -> { };
+
+    /** Every chain that arrives is also shown to this, with Tiger's own times (the quote study). */
+    void onChain(java.util.function.Consumer<QuoteLook.Look> watcher) {
+        onChain = watcher;
+    }
+
     @Override
     public String account() {
         return account;
@@ -162,7 +169,9 @@ public final class TigerApi implements Broker {
                 x -> x.getOptionChainItems() == null ? "none" : x.getOptionChainItems().stream()
                         .mapToInt(i -> i.getItems() == null ? 0 : i.getItems().size() * 2).sum() + " options"));
         if (r.getOptionChainItems() != null) {
-            System.out.println("[tiger] quote times " + symbol + " " + expiry + ": " + quoteTimes(r.getOptionChainItems(), Instant.now()));
+            Instant received = Instant.now();
+            System.out.println("[tiger] quote times " + symbol + " " + expiry + ": " + quoteTimes(r.getOptionChainItems(), received));
+            onChain.accept(look(symbol, expiry, r.getOptionChainItems(), received, zone));
         }
         return quotes(r.getOptionChainItems(), zone);
     }
@@ -193,6 +202,23 @@ public final class TigerApi implements Broker {
         if (times.isEmpty()) return "none";
         List<Long> s = times.stream().map(t -> (received.toEpochMilli() - t) / 1000).sorted().toList();
         return times.size() + " (age " + s.getFirst() + "/" + s.get(s.size() / 2) + "/" + s.getLast() + " s newest/median/oldest)";
+    }
+
+    static QuoteLook.Look look(String symbol, LocalDate expiry, List<OptionChainItem> items, Instant received, ZoneId zone) {
+        List<QuoteLook.Timed> out = new ArrayList<>();
+        for (OptionChainItem item : items) {
+            LocalDate exp = Instant.ofEpochMilli(item.getExpiry()).atZone(zone).toLocalDate();
+            if (item.getItems() == null) continue;
+            for (OptionRealTimeQuoteGroup g : item.getItems()) {
+                if (g.getPut() != null) out.add(timed(map(exp, g.getPut(), "PUT"), g.getPut()));
+                if (g.getCall() != null) out.add(timed(map(exp, g.getCall(), "CALL"), g.getCall()));
+            }
+        }
+        return new QuoteLook.Look(symbol, expiry, received, out);
+    }
+
+    private static QuoteLook.Timed timed(OptionQuote quote, OptionRealTimeQuote q) {
+        return new QuoteLook.Timed(quote, q.getMidTimestamp(), q.getMarkTimestamp(), q.getLastTimestamp(), q.getMidPrice());
     }
 
     /** Tiger's chain as plain quotes. Its delta is left out on purpose: it stays frozen all day. */
@@ -271,6 +297,45 @@ public final class TigerApi implements Broker {
         TigerHttpResponse r = wire.call("positions OPT " + underlying, () -> check(client.execute(withBiz(MethodName.POSITIONS, biz))),
                 x -> parsePositions(x.getData(), underlying).size() + " option positions");
         return parsePositions(r.getData(), underlying);
+    }
+
+    @Override
+    public long sharePosition(String underlying) {
+        JSONObject biz = new JSONObject();
+        biz.put("account", account);
+        biz.put("sec_type", "STK");
+        biz.put("market", "US");
+        biz.put("symbol", underlying);
+        TigerHttpResponse r = wire.call("positions STK " + underlying, () -> check(client.execute(withBiz(MethodName.POSITIONS, biz))),
+                x -> parseShares(x.getData(), underlying) + " shares");
+        return parseShares(r.getData(), underlying);
+    }
+
+    static long parseShares(String data, String underlying) {
+        if (data == null || data.isBlank()) return 0;
+        Object parsed = JSON.parse(data);
+        JSONArray items = parsed instanceof JSONArray a ? a
+                : parsed instanceof JSONObject o && o.getJSONArray("items") != null ? o.getJSONArray("items") : new JSONArray();
+        long sum = 0;
+        for (int i = 0; i < items.size(); i++) {
+            JSONObject p = items.getJSONObject(i);
+            if (!underlying.equalsIgnoreCase(String.valueOf(p.getString("symbol")).trim())) continue;
+            if (p.getString("secType") != null && !"STK".equalsIgnoreCase(p.getString("secType"))) continue;
+            sum += p.containsKey("position") ? p.getLongValue("position") : Math.round(p.getDoubleValue("positionQty"));
+        }
+        return sum;
+    }
+
+    @Override
+    public java.util.OptionalDouble closeOn(String symbol, LocalDate day) {
+        QuoteKlineRequest req = QuoteKlineRequest.newRequest(List.of(symbol), KType.day).withLimit(15);
+        QuoteKlineResponse r = wire.call("dailyBar " + symbol + " " + day, () -> check(client.execute(req)),
+                x -> x.getKlineItems() == null ? "none" : x.getKlineItems().size() + " items");
+        if (r.getKlineItems() == null) return java.util.OptionalDouble.empty();
+        return r.getKlineItems().stream().filter(k -> k.getItems() != null).flatMap(k -> k.getItems().stream())
+                .filter(p -> p.getTime() != null && p.getClose() != null
+                        && Instant.ofEpochMilli(p.getTime()).atZone(zone).toLocalDate().equals(day))
+                .mapToDouble(KlinePoint::getClose).findFirst();
     }
 
     /**

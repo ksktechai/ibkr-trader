@@ -372,4 +372,160 @@ class TraderTest {
         assertThat(broker.orders).isEmpty();
         assertThat(notes.getLast()).contains("market closed?");
     }
+
+    /** The bot stops after buying the long put; the next start sells it back and books it once (review follow-up). */
+    @Test
+    void restartInTheMiddleOfAnEntry() {
+        broker.fillBuyAt.put(new BigDecimal("685.0"), 2.95);   // the short put never fills, and the long one can't be sold yet
+        store.rulesVersion("v1");
+        trader.cycle(AT_10);
+        assertThat(store.position().orElseThrow().status()).isEqualTo(Position.Status.LONG_ONLY);
+        assertThat(store.trades()).isEmpty();
+
+        broker.fillSellAt.put(new BigDecimal("685.0"), 2.90);
+        broker.spot = FakeBroker.spotAt(700, AT_10.plusMinutes(10).toInstant());
+        StateStore reopened = new StateStore(dir).rulesVersion("v2");   // even if the rules changed meanwhile
+        Trader restarted = new Trader(Rules.defaults(), broker, reopened, new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000),
+                dir, notes::add, s -> { }, NY);
+        restarted.cycle(AT_10.plusMinutes(10));
+        restarted.cycle(AT_10.plusMinutes(15));
+        assertThat(restarted.halted()).isEmpty();
+        assertThat(reopened.position()).isEmpty();
+        assertThat(reopened.trades()).hasSize(2);   // header and one row
+        assertThat(reopened.trades().getLast()).contains("entry abandoned").endsWith(",v1");
+        assertThat(reopened.weekPnl(TODAY)).isNegative();   // the weekly limit sees the cost
+
+        var r = Scorecard.compute(Scorecard.Gates.monthly(), reopened.trades(), reopened.entries(), TODAY, 2_000, 0.03, "v1");
+        assertThat(r.trades()).isZero();
+        assertThat(r.entries().tried()).isEqualTo(1);
+        assertThat(r.entries().opened()).isZero();
+        assertThat(r.entries().abandoned()).isEqualTo(1);
+        assertThat(r.stressedPnl()).isEqualTo(Prices.round(r.netPnl() - 6));
+    }
+
+    @Test
+    void entriesAndRefusalsAreRecorded() {
+        fills();
+        trader.cycle(AT_10);
+        assertThat(store.entries()).hasSize(3);
+        assertThat(store.entries().get(1)).startsWith(TODAY + ",SPY,tried," + EXP + ",690,685,");
+        assertThat(store.entries().get(2)).startsWith(TODAY + ",SPY,opened," + EXP + ",690,685,");
+        FakeBroker b = new FakeBroker();
+        b.spot = broker.spot;
+        b.closes = new ArrayList<>(Collections.nCopies(20, 710.0));
+        StateStore other = new StateStore(dir.resolve("r"));
+        new Trader(Rules.defaults(), b, other, new Executor(b, ms -> { }, s -> { }, 4, 1, 1), dir.resolve("r"), notes::add, s -> { }, NY)
+                .cycle(AT_10);
+        assertThat(other.entries().getLast()).contains(",SPY,refused,,,,below the average,");
+    }
+
+    // ---- commissions Tiger hasn't reported yet (review, finding 4) ------------------------------------------
+
+    /** Opens at 10:05 and is stopped out at 10:15. */
+    private void openAndStopOut() {
+        fills();
+        trader.cycle(AT_10);
+        chain(9.00, 9.10, 5.00, 5.10);
+        broker.spot = FakeBroker.spotAt(700, AT_10.plusMinutes(10).toInstant());
+        trader.cycle(AT_10.plusMinutes(10));
+    }
+
+    private void later(java.time.Duration d) {
+        ZonedDateTime at = AT_10.plus(d);
+        broker.spot = FakeBroker.spotAt(700, at.toInstant());
+        new Trader(Rules.defaults(), broker, new StateStore(dir), new Executor(broker, ms -> { }, s -> { }, 4, 10_000, 5_000),
+                dir, notes::add, s -> { }, NY).cycle(at);   // always a fresh start: the state file must be enough
+    }
+
+    @Test
+    void aMissingCommissionIsNotFree() {
+        broker.commission = null;
+        openAndStopOut();
+        Position p = store.position().orElseThrow();
+        assertThat(p.status()).isEqualTo(Position.Status.SETTLING);
+        assertThat(p.fees()).isEqualTo(4 * Settlement.ASSUMED_FEE);
+        assertThat(store.trades()).isEmpty();
+        assertThat(store.orderFees()).hasSize(4).noneMatch(Settlement.OrderFee::known);
+        double loss = store.weekPnl(TODAY);
+        assertThat(loss).isNegative().isEqualTo(p.pnl(store.closing().orElseThrow().longClose(), 0));   // the limit counts it now
+        assertThat(notes.getLast()).contains("hasn't reported every commission");
+        int orders = broker.orders.size();
+
+        later(java.time.Duration.ofMinutes(15));
+        assertThat(broker.orders).hasSize(orders);   // nothing is held: no order, no new spread, no halt
+        assertThat(trader.halted()).isEmpty();
+        assertThat(store.trades()).isEmpty();
+
+        broker.commissionsArrive(3.02);
+        later(java.time.Duration.ofMinutes(20));
+        assertThat(store.position()).isEmpty();
+        String[] f = store.trades().getLast().split(",");
+        assertThat(f[0]).isEqualTo(TODAY.toString());
+        assertThat(f[11]).isEqualTo("12.08");   // the real fees, not the assumed ones
+        assertThat(store.weekPnl(TODAY)).isEqualTo(Prices.round(loss + 4 * Settlement.ASSUMED_FEE - 12.08));
+        assertThat(store.trades()).hasSize(2);
+    }
+
+    @Test
+    void aZeroIsBelievedOnlyTheNextDay() {
+        broker.commission = 0.0;
+        openAndStopOut();
+        later(java.time.Duration.ofMinutes(20));
+        assertThat(store.trades()).isEmpty();
+        later(java.time.Duration.ofDays(1));
+        assertThat(store.position().filter(x -> x.status() == Position.Status.SETTLING)).isEmpty();
+        assertThat(store.trades().get(1).split(",")[11]).isEqualTo("0.00");
+        assertThat(store.trades().get(1)).startsWith(TODAY.toString());   // still on the day it ended
+    }
+
+    @Test
+    void aCorrectedCommissionReplacesTheFirstOne() {
+        fills();
+        trader.cycle(AT_10);
+        broker.commissionsArrive(3.03);   // Tiger first said 0.65
+        chain(9.00, 9.10, 5.00, 5.10);
+        broker.spot = FakeBroker.spotAt(700, AT_10.plusMinutes(10).toInstant());
+        trader.cycle(AT_10.plusMinutes(10));
+        assertThat(store.trades().getLast().split(",")[11]).isEqualTo("12.12");
+    }
+
+    /** The two spreads of 22 December were saved without order numbers: their USD 6.05 stays as it is. */
+    @Test
+    void spreadsFromBeforeKeepTheirRecordedFees() throws Exception {
+        Files.writeString(dir.resolve("state.properties"), """
+                expiry=%s
+                fees=6.05
+                long_open=2.95
+                long_strike=685.0
+                opened_on=2026-12-22
+                qty=1
+                short_open=4.05
+                short_strike=690.0
+                status=OPEN
+                underlying=SPY
+                """.formatted(EXP));
+        broker.positions.put("SPY " + EXP + " 685", 1L);
+        broker.positions.put("SPY " + EXP + " 690", -1L);
+        fills();
+        chain(9.00, 9.10, 5.00, 5.10);
+        trader.cycle(AT_10);
+        assertThat(trader.halted()).isEmpty();
+        assertThat(store.trades().getLast().split(",")[11]).isEqualTo("7.35");   // 6.05 and two orders at 0.65
+        assertThat(store.trades().getLast()).endsWith("opened-before-2026-12-23");
+    }
+
+    /** Stopped after writing the trade but before clearing the state: the next start doesn't book it again. */
+    @Test
+    void neverBookedTwice() throws Exception {
+        broker.commission = null;
+        openAndStopOut();
+        String state = Files.readString(dir.resolve("state.properties"));
+        broker.commissionsArrive(3.02);
+        later(java.time.Duration.ofMinutes(15));
+        assertThat(store.trades()).hasSize(2);
+        Files.writeString(dir.resolve("state.properties"), state);
+        later(java.time.Duration.ofMinutes(20));
+        assertThat(store.trades()).hasSize(2);
+        assertThat(store.position()).isEmpty();
+    }
 }

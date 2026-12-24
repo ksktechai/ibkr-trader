@@ -33,6 +33,12 @@ public final class SpreadPicker {
         this.rules = rules;
     }
 
+    /** A refusal without its numbers, for counting. */
+    static String category(String reason) {
+        return reason.startsWith("credit") ? "credit too small" : reason.startsWith("quotes too wide") ? "quotes too wide"
+                : reason.startsWith("max loss") ? "max loss too big" : "no fitting strikes";
+    }
+
     /** The expiry to trade: within [minDays, maxDays], nearest to targetDays. */
     public Optional<LocalDate> expiry(List<LocalDate> expiries, LocalDate today) {
         return expiries.stream()

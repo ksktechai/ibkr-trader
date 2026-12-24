@@ -106,16 +106,118 @@ class SameDayTraderTest {
         assertThat(sd.dayPnl(TODAY)).isNegative();
     }
 
-    @Test
-    void closesEverythingAt1545AndLeavesABidlessLongToExpire() {
+    /** 15:45: the short put is bought back, and nobody bids for the long 685 put. */
+    private void leaveTheLongPut() {
         fills();
         sd.cycle(AT_1030);
-        chain(0.0, 0.05, 0.0, 0.01);     // nearly worthless, no bids
+        chain(0.0, 0.05, 0.0, 0.01);
         broker.fillBuyAt.put(new BigDecimal("690.0"), 0.0);
-        sd.cycle(ZonedDateTime.of(2026, 12, 22, 15, 45, 0, 0, NY));
+        sd.cycle(TODAY.atTime(15, 45).atZone(NY));
         assertThat(broker.orders.get(2)).startsWith("BUY 690");
+    }
+
+    private void nextDay(double price) {
+        ZonedDateTime next = TODAY.plusDays(1).atTime(9, 45).atZone(NY);
+        broker.spot = FakeBroker.spotAt(price, next.toInstant(), price);
+        new SameDayTrader(sd.rules(), broker, new Executor(broker, ms -> { }, s -> { }, 4, 15_000, 3_000), dir, weekly,
+                notes::add, s -> { }, NY).cycle(next);   // a restart in between, too
+    }
+
+    @Test
+    void aLongPutWithoutABidIsNotBookedYet() {
+        leaveTheLongPut();
+        Position p = sd.store("SPY").position().orElseThrow();
+        assertThat(p.status()).isEqualTo(Position.Status.PENDING_EXPIRY);
+        assertThat(sd.store("SPY").trades()).isEmpty();
+        assertThat(sd.dayPnl(TODAY)).isEqualTo(p.pnl(0, 0));   // but the daily loss limit already counts it
+        assertThat(notes).anyMatch(n -> n.contains("booked once Tiger's account shows what happened"));
+        assertThat(StateStore.unbooked(dir.resolve("sameday")).getFirst()).contains("outcome not known yet");
+        int notesSoFar = notes.size(), orders = broker.orders.size();
+        sd.cycle(TODAY.atTime(15, 46).atZone(NY));
+        assertThat(broker.orders).hasSize(orders);
+        assertThat(notes).hasSize(notesSoFar);
+    }
+
+    @Test
+    void aMissingQuoteIsNotAWorthlessPut() {
+        fills();
+        sd.cycle(AT_1030);
+        chain(0.0, 0.05, 0.0, 0.01);
+        broker.chains.put(TODAY, broker.chains.get(TODAY).stream().filter(q -> q.strike().intValue() != 685).toList());
+        broker.chains.put(TODAY, List.of(broker.chains.get(TODAY).get(1), new OptionQuote(TODAY, new BigDecimal("685.0"), "PUT", null, null, null)));
+        sd.cycle(TODAY.atTime(15, 45).atZone(NY));
+        assertThat(sd.store("SPY").trades()).isEmpty();
+        assertThat(sd.store("SPY").position().orElseThrow().status()).isEqualTo(Position.Status.PENDING_EXPIRY);
+        chain(0.0, 0.05, 0.30, 0.32);   // the quote comes back, and it was worth something: sold
+        sd.cycle(TODAY.atTime(15, 47).atZone(NY));
         assertThat(sd.store("SPY").position()).isEmpty();
-        assertThat(sd.store("SPY").trades().getLast()).contains("end of day (long put left to expire)");
+        assertThat(sd.store("SPY").trades()).hasSize(2);
+        assertThat(sd.store("SPY").trades().getLast().split(",")[9]).isEqualTo("0.31");
+        assertThat(Scorecard.executedOrders(sd.store("SPY").trades().getLast().split(",", -1))).isEqualTo(4);
+    }
+
+    @Test
+    void bookedAsWorthlessWhenAccountSharesAndCloseAgree() {
+        leaveTheLongPut();
+        broker.expire(TODAY);
+        broker.closeOn.put(TODAY, 699.5);
+        nextDay(695);
+        assertThat(weekly.halted()).isEmpty();
+        assertThat(sd.store("SPY").position()).isEmpty();
+        String row = sd.store("SPY").trades().getLast();
+        assertThat(row).startsWith(TODAY + ",SPY,").contains("long put expired worthless");   // booked on the day it ended
+        assertThat(Scorecard.executedOrders(row.split(",", -1))).isEqualTo(3);
+    }
+
+    @Test
+    void waitsWhileTigerStillListsThePutOrHasNoClose() {
+        leaveTheLongPut();
+        broker.closeOn.put(TODAY, 699.5);
+        nextDay(695);   // still in the account
+        assertThat(weekly.halted()).isEmpty();
+        assertThat(sd.store("SPY").trades()).isEmpty();
+        assertThat(notes).anyMatch(n -> n.contains("still lists the expired put"));
+        broker.expire(TODAY);
+        broker.closeOn.clear();
+        nextDay(695);   // gone, but no closing price
+        assertThat(sd.store("SPY").trades()).isEmpty();
+        assertThat(notes).anyMatch(n -> n.contains("no closing price"));
+    }
+
+    @Test
+    void anExercisedOrInTheMoneyPutStopsTheBot() {
+        leaveTheLongPut();
+        broker.expire(TODAY);
+        broker.closeOn.put(TODAY, 684.0);
+        nextDay(695);
+        assertThat(weekly.halted()).get().asString().contains("not above the long put's strike");
+        assertThat(sd.store("SPY").trades()).isEmpty();
+    }
+
+    @Test
+    void sharesInTheAccountStopTheBot() {
+        leaveTheLongPut();
+        broker.expire(TODAY);
+        broker.closeOn.put(TODAY, 699.5);
+        broker.shares = -100;
+        nextDay(695);
+        assertThat(weekly.halted()).get().asString().contains("-100 SPY shares");
+        assertThat(sd.store("SPY").trades()).isEmpty();
+    }
+
+    @Test
+    void sameDayWaitsForCommissionsToo() {
+        broker.commission = null;
+        fills();
+        sd.cycle(AT_1030);
+        chain(2.10, 2.15, 0.70, 0.75);
+        sd.cycle(AT_1030.plusMinutes(30));
+        assertThat(sd.store("SPY").trades()).isEmpty();
+        assertThat(sd.dayPnl(TODAY)).isLessThan(-70);   // the loss limit doesn't wait
+        broker.commissionsArrive(3.02);
+        sd.cycle(AT_1030.plusMinutes(31));
+        assertThat(sd.store("SPY").trades()).hasSize(2);
+        assertThat(sd.store("SPY").trades().getLast().split(",")[11]).isEqualTo("12.08");
     }
 
     @Test

@@ -47,9 +47,10 @@ public final class LiveDelta {
      * @param low     lowest forward the contributing bid/ask quotes allow
      * @param high    highest one
      * @param anchors the strikes it came from
+     * @param gap     how far those strikes disagree (negative: their bid/ask ranges overlap)
      */
     public record Check(List<OptionQuote> chain, String problem, double forward, double low, double high,
-                        List<BigDecimal> anchors) {
+                        List<BigDecimal> anchors, double gap) {
 
         public boolean ok() {
             return problem == null;
@@ -58,13 +59,28 @@ public final class LiveDelta {
         /** For the log: how sure the short put's delta is, and whether its own quotes' limits would change the pick. */
         public String describe(OptionQuote shortPut, double targetDelta) {
             if (!ok()) return problem;
-            OptionalDouble mild = putDelta(high, shortPut.strike().doubleValue(), shortPut.bid());
-            OptionalDouble steep = putDelta(low, shortPut.strike().doubleValue(), shortPut.ask());
-            Set<String> picks = new TreeSet<>();
-            for (double f : new double[]{low, forward, high}) nearest(f, targetDelta).ifPresent(k -> picks.add(Position.plain(k)));
+            OptionalDouble mild = mildest(shortPut), steep = steepest(shortPut);
+            Set<String> picks = picks(targetDelta);
             return String.format("estimated forward %.2f (%.2f to %.2f, from strikes %s); short delta %s to %s; strike %s",
                     forward, low, high, String.join("/", anchors.stream().map(Position::plain).toList()),
                     text(mild), text(steep), picks.size() <= 1 ? "stable" : "close call between " + String.join(" and ", picks));
+        }
+
+        /** The put's delta if everything uncertain in the quotes goes one way... */
+        OptionalDouble mildest(OptionQuote put) {
+            return putDelta(high, put.strike().doubleValue(), put.bid());
+        }
+
+        /** ...or the other. */
+        OptionalDouble steepest(OptionQuote put) {
+            return putDelta(low, put.strike().doubleValue(), put.ask());
+        }
+
+        /** The strikes that would be nearest to the target across the possible forwards: one when the choice is firm. */
+        Set<String> picks(double targetDelta) {
+            Set<String> out = new TreeSet<>();
+            for (double f : new double[]{low, forward, high}) nearest(f, targetDelta).ifPresent(k -> out.add(Position.plain(k)));
+            return out;
         }
 
         private Optional<BigDecimal> nearest(double f, double target) {
@@ -123,7 +139,7 @@ public final class LiveDelta {
         double gap = anchors.stream().mapToDouble(Pair::low).max().orElseThrow()
                 - anchors.stream().mapToDouble(Pair::high).min().orElseThrow();
         if (gap > maxQuoteWidth + 1e-9) {
-            return unusable(chain, String.format("call and put prices disagree across strikes by %.2f (old quotes?)", gap));
+            return unusable(chain, String.format("call and put prices disagree across strikes by %.2f (old quotes?)", gap), gap);
         }
         double forward = anchors.stream().mapToDouble(Pair::implied).sorted().toArray()[PARITY_STRIKES / 2];
         if (!Double.isFinite(forward) || forward <= 0) return unusable(chain, "no usable price from the options");
@@ -134,11 +150,15 @@ public final class LiveDelta {
             out.add(q.withDelta(d.isPresent() ? d.getAsDouble() : null));
         }
         return new Check(out, null, forward, anchors.stream().mapToDouble(Pair::low).min().orElseThrow(),
-                anchors.stream().mapToDouble(Pair::high).max().orElseThrow(), anchors.stream().map(Pair::strike).toList());
+                anchors.stream().mapToDouble(Pair::high).max().orElseThrow(), anchors.stream().map(Pair::strike).toList(), gap);
     }
 
     private static Check unusable(List<OptionQuote> chain, String why) {
-        return new Check(chain.stream().map(q -> q.withDelta(null)).toList(), why, Double.NaN, Double.NaN, Double.NaN, List.of());
+        return unusable(chain, why, Double.NaN);
+    }
+
+    private static Check unusable(List<OptionQuote> chain, String why, double gap) {
+        return new Check(chain.stream().map(q -> q.withDelta(null)).toList(), why, Double.NaN, Double.NaN, Double.NaN, List.of(), gap);
     }
 
     private static boolean finite(OptionQuote q) {

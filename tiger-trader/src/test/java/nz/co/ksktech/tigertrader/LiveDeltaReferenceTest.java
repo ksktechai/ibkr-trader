@@ -19,13 +19,17 @@ class LiveDeltaReferenceTest {
     private static final LocalDate EXP = LocalDate.of(2027, 1, 29);
     private static final double RATE = 0.04, MONTH = 38 / 365.0, HOURS = 5.5 / 24 / 365;
 
-    private record Case(double spot, double strike, double vol, double years, double dividendDay, double american) {
+    private record Case(double spot, double strike, double vol, double years, double dividendDay, double american, double rate) {
+        Case(double spot, double strike, double vol, double years, double dividendDay, double american) {
+            this(spot, strike, vol, years, dividendDay, american, RATE);
+        }
+
         double dividend() {
             return dividendDay < 0 ? 0 : spot * 0.003;
         }
 
         AmericanPut.Value value(boolean put, double k, int steps) {
-            return AmericanPut.value(put, spot, k, RATE, vol, years, steps, dividend(), dividendDay < 0 ? -1 : dividendDay / 365);
+            return AmericanPut.value(put, spot, k, rate, vol, years, steps, dividend(), dividendDay < 0 ? -1 : dividendDay / 365);
         }
 
         /** The bot's delta from this model's prices: the put plus three near-the-money calls and puts. */
@@ -80,5 +84,29 @@ class LiveDeltaReferenceTest {
     @Test
     void theTreeMatchesATextbookPrice() {
         assertThat(AmericanPut.value(false, 100, 100, 0.05, 0.20, 1, 1200, 0, -1).price()).isCloseTo(10.4506, offset(0.003));
+    }
+
+    /** The day before the shares go ex-dividend: the review measured 0.0017 to 0.0025. */
+    @Test
+    void theDayBeforeADividend() {
+        for (Case c : MONTHLY.stream().filter(x -> x.dividendDay() < 0).toList()) {
+            Case d = new Case(c.spot(), c.strike(), c.vol(), c.years(), 1, 0);
+            double off = Math.abs(d.bot(1200) - d.value(true, d.strike(), 1200).delta());
+            System.out.printf("dividend tomorrow, spot %.0f: delta off by %.4f%n", d.spot(), off);
+            assertThat(off).as(d.toString()).isLessThan(0.0035);
+        }
+    }
+
+    /** The bot ignores interest. From 0% to 8% that costs less than half a point of delta. */
+    @Test
+    void interestRatesHardlyMatter() {
+        for (double rate : new double[]{0, 0.02, 0.04, 0.06, 0.08}) {
+            for (Case c : MONTHLY) {
+                Case r = new Case(c.spot(), c.strike(), c.vol(), c.years(), c.dividendDay(), 0, rate);
+                double off = Math.abs(r.bot(1200) - r.value(true, r.strike(), 1200).delta());
+                assertThat(off).as(r.toString()).isLessThan(0.0055);
+                if (c.spot() == 727) System.out.printf("rate %.0f%%, dividend day %.0f: delta off by %.4f%n", rate * 100, c.dividendDay(), off);
+            }
+        }
     }
 }
