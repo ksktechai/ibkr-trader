@@ -61,7 +61,7 @@ class ExecutorProofTest {
     }
 
     private static OrderState answer(long id, String status, long filled) {
-        return new OrderState(id, status, filled, filled == 0 ? 0.0 : 2.00, 9.99, "");   // Tiger sends price 0 until something fills
+        return new OrderState(id, status, filled, filled == 0 ? 0.0 : 2.00, filled == 0 ? 0.0 : 9.99, "");   // price and fee are 0 until something fills
     }
 
     private void before(OrderState... s) {
@@ -299,6 +299,58 @@ class ExecutorProofTest {
         stuckAfterOneOrder("contradict");
     }
 
+    // --- Fifth-round review: a commission is a sign of a fill too ---
+
+    @Test
+    void aCommissionWithNothingFilledIsAHintOfAFill() {   // the review's example, which sent every price of the ladder
+        before(new OrderState(ID, "Cancelled", 0, 0.0, 3.02, null));
+        broker.answersTheIdAsked = true;
+        stuckAfterOneOrder("contradict");
+    }
+
+    @Test
+    void anOddCommissionIsAHintToo() {
+        for (double odd : new double[]{-3.02, Double.NaN, Double.POSITIVE_INFINITY}) {
+            setUp();
+            before(new OrderState(ID, "Cancelled", 0, null, odd, null));
+            broker.answersTheIdAsked = true;
+            stuckAfterOneOrder("contradict");
+        }
+    }
+
+    @Test
+    void aCommissionSeenOnceIsNotForgotten() {
+        before(new OrderState(ID, "Submitted", 0, 0.0, 3.02, null), answer(ID, "Submitted", 0));
+        after(answer(ID, "Submitted", 0), answer(ID, "Cancelled", 0));
+        broker.answersTheIdAsked = true;
+        stuckAfterOneOrder("contradict");
+        assertThat(broker.cancels).as("the order is still cancelled").isEqualTo(1);
+    }
+
+    @Test
+    void aCommissionInAnAnswerWithoutAnOrderNumberIsNotForgotten() {
+        before(new OrderState(-1, "Submitted", 0, 0.0, 3.02, null), answer(ID, "Cancelled", 0));
+        stuckAfterOneOrder("contradict");
+    }
+
+    @Test
+    void aFullFillSettlesAnEarlyCommission() {
+        before(new OrderState(ID, "Submitted", 0, 0.0, 3.02, null), answer(ID, "Filled", 1));
+        assertThat(work().isFilled()).isTrue();
+        setUp();
+        before(answer(ID, "Submitted", 0));
+        after(new OrderState(ID, "Cancelled", 0, 0.0, 3.02, null), answer(ID, "Filled", 1));
+        assertThat(work().isFilled()).isTrue();
+        assertThat(broker.placed).isEqualTo(1);
+    }
+
+    @Test
+    void anotherOrdersCommissionSaysNothing() {
+        OrderState s = new OrderState(ID, "Submitted", 0, 0.0, 3.02, null);
+        assertThat(s.mayHaveExecuted(ID)).isTrue();
+        assertThat(s.mayHaveExecuted(ID + 77)).isFalse();
+    }
+
     @Test
     void thePriceMayArriveBeforeTheQuantity() {
         before(new OrderState(ID, "Submitted", 0, 2.02, 0.0, null), answer(ID, "Filled", 1));
@@ -334,6 +386,8 @@ class ExecutorProofTest {
         for (double odd : new double[]{2.02, -1, Double.NaN}) {
             assertThat(new OrderState(ID, "Cancelled", 0, odd, 0.0, null).proof(ID, 1)).as("price " + odd).isEqualTo(Proof.UNCLEAR);
         }
+        assertThat(new OrderState(ID, "Cancelled", 0, 0.0, null, null).proof(ID, 1)).as("no commission").isEqualTo(Proof.NOTHING_DONE);
+        assertThat(new OrderState(ID, "Cancelled", 0, 0.0, 3.02, null).proof(ID, 1)).as("commission").isEqualTo(Proof.UNCLEAR);
         assertThat(answer(ID, "Filled", -1).proof(ID, 1)).isEqualTo(Proof.UNCLEAR);
         assertThat(answer(ID, null, 1).proof(ID, 1)).isEqualTo(Proof.UNCLEAR);
         List<Proof> all = new ArrayList<>(List.of(Proof.values()));

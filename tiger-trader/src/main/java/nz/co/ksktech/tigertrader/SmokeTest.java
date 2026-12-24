@@ -109,14 +109,14 @@ public final class SmokeTest {
             return false;
         }
         Broker.OrderState s = api.order(id);
-        say(what + ": placed, order " + id + ", status " + s.status());
-        if (s.mayHaveExecuted(id)) {
+        say(what + ": placed, order " + id + ", status " + s.status() + ", price " + s.avgPrice() + ", commission " + s.commission());
+        if (s.filled() != 0 || "Filled".equalsIgnoreCase(s.status())) {
             say(what + ": FILLED unexpectedly: close it in the Tiger app");
             return false;
         }
         if (s.done()) {
             say(what + ": already " + s.status() + (s.reason() == null ? "" : " (" + s.reason() + ")"));
-            return "cancelled".equalsIgnoreCase(s.status());
+            return s.cancelled() && s.proof(id, 1) == Broker.OrderState.Proof.NOTHING_DONE;
         }
         try {
             api.cancel(id);
@@ -130,7 +130,8 @@ public final class SmokeTest {
             sleep(2000);
         }
         boolean ok = s.proof(id, 1) == Broker.OrderState.Proof.NOTHING_DONE;
-        say(what + ": after cancel " + s.status() + (ok ? ": OK" : ": check the Tiger app"));
+        // the bot takes a price or a commission on an unfilled order as a sign of a fill: both must be 0 (or none) here
+        say(what + ": after cancel " + s.status() + ", price " + s.avgPrice() + ", commission " + s.commission() + (ok ? ": OK" : ": check the Tiger app"));
         return ok;
     }
 

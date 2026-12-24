@@ -584,6 +584,7 @@ public final class TigerApi implements Broker {
 
     private static String summary(OrderState s) {
         return s.status() + ", filled " + s.filled() + (s.avgPrice() == null ? "" : " at " + s.avgPrice())
+                + ", commission " + (s.commission() == null ? "none" : s.commission())
                 + (s.reason() == null || s.reason().isBlank() ? "" : " (" + s.reason() + ")");
     }
 

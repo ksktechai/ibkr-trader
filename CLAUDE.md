@@ -161,6 +161,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    or a quantity going down, is never settled by a later answer), price with 0 filled = sign of a fill, TigerApi.refused is a list of
    documented reasons (else STUCK). Own finding: OkHttp inside Tiger's SDK resent a request 3 times on a dropped connection:
    SendOnce (network interceptor) lets a place_order out once. No strategy rule changed: REVISION stays.
+   Sixth round (tiger/commission-evidence, merged to main 2026-12-24, owner OK): a commission with 0 filled is a sign of a fill too (Broker.tracesOfAFill). Commission
+   now in the order log lines and the smoke test: must be 0 on unfilled orders, else every unfilled order HALTs.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
