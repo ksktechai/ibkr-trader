@@ -96,6 +96,11 @@ public final class MultiTrader {
                 + (r.pauseFrom() == null ? "" : String.format("; no new spreads %s to %s", r.pauseFrom(), r.pauseUntil()));
     }
 
+    /** The spreads held now, for the exit study (read-only). */
+    public List<Position> positions() {
+        return traders.stream().flatMap(t -> t.position().stream()).toList();
+    }
+
     public String openSummary() {
         List<String> open = traders.stream().flatMap(t -> t.position().stream()).map(Position::describe).toList();
         return open.isEmpty() ? "none" : String.join("; ", open);

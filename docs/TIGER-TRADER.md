@@ -238,6 +238,13 @@ conclude anything. A session is usable when two looks at the same chain, made wh
 times. Dates are counted separately, and nothing is compared overnight. It counts how often the external review's trial limits (30 s old, 10 s apart, 0.010 delta) would have been
 passed. **None of it is applied to trading.** The bot only looks at a chain when it has an open spread or wants a new one.
 
+### Exit study: would other exits earn more?
+
+A log-only comparison: the same spreads, followed under the bot's exits, without the stop, and held to the expiry day. It places no
+orders and changes no trade. The rules and pass marks were written before the first result: [EXIT-STUDY.md](EXIT-STUDY.md).
+It looks every 30 minutes, after the bot's own check, and writes `exits/spreads.csv`. `scripts/check.sh exits` prints the report, and so does a
+Friday message. `TIGER_EXIT_STUDY=false` switches it off.
+
 ### Settings in force
 
 The log shows the settings the bot really runs with, at the start and once a day (`[settings]` lines; `scripts/check.sh tiger`

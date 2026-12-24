@@ -113,6 +113,7 @@ services:
       TIGER_SCORECARD_STRESS: ${TIGER_SCORECARD_STRESS:-0.03}             # extra cost per option share per order
       TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-250}
       TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-250}
+      TIGER_EXIT_STUDY: ${TIGER_EXIT_STUDY:-true}   # log only, no orders: what other exits would have made (docs/EXIT-STUDY.md)
       # No NEW spreads on these days (exits keep running), e.g. while the computer is off for travel
       TIGER_TRADER_PAUSE_ENTRIES: ${TIGER_TRADER_PAUSE_ENTRIES:-}
       TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt

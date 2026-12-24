@@ -165,6 +165,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    now in the order log lines and the smoke test: must be 0 on unfilled orders, else every unfilled order HALTs.
    Seen 2026-12-24 (market closed): price and commission 0.0 on pending and cancelled orders. Seventh round (tiger/smoke-evidence, merged
    to main 2026-12-24, owner OK): SmokeTest.roundTrip remembers any sign of a fill and always cancels a working order; smoke test only.
+   Exit study (tiger/exit-study, merged to main 2026-12-24, owner OK): ExitStudy, log only, price-only Feed (no order methods), docs/EXIT-STUDY.md
+   registered before any result: current vs no stop vs hold to expiry day; weekly practice spreads per symbol are judged, the bot's own only
+   shown. Judged once at 60 spreads/30 entry weeks/10 stops in 3 weeks (~9 months). Never add variants or move pass marks. REVISION stays.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
