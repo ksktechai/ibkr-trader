@@ -133,6 +133,9 @@ weeks, instead of judging by the trades alone.
   owner's switch, with hard limits: USD 5,000 at most in the account for this, about USD 50 risk a trade, and a
   permanent stop at USD -1,000.
 
+**Exits:** whether a 3R target, or none, would do better than 2R is a separate test on the saved bars, with its pass marks written
+before the results: [SMALLCAP-EXIT-TEST.md](SMALLCAP-EXIT-TEST.md).
+
 ## Known gaps
 
 - **Not yet run against the real IBKR scanner.** The first paper morning is the real test: check the wire log for

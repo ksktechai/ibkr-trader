@@ -32,7 +32,8 @@ public record PaperDay(LocalDate date, List<Trade> trades, List<String> skipped,
         List<Trade> trades = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         BigDecimal realised = null;
-        for (JournalEvent e : journal) {
+        // By time: a fill found after a restart is written later than it happened.
+        for (JournalEvent e : journal.stream().sorted(java.util.Comparator.comparing(JournalEvent::time)).toList()) {
             if (!e.time().atZone(zone).toLocalDate().equals(day)) continue;
             switch (e.type()) {
                 case ENTRY_SUBMITTED -> trades.add(new Trade(e.symbol(), e.time(), e.quantity() == null ? 0 : e.quantity(),

@@ -220,6 +220,30 @@ public class SimulatedBroker implements BrokerGateway {
         return closes.getOrDefault(day, java.util.Optional.of(java.time.LocalTime.of(16, 0)));
     }
 
+    private final List<nz.co.ksktech.trader.broker.Fill> fills = new CopyOnWriteArrayList<>();
+    private volatile boolean executionsFail;
+    private int executionCalls;
+
+    @Override
+    public List<nz.co.ksktech.trader.broker.Fill> executions() {
+        executionCalls++;
+        if (executionsFail || !connected) throw new IllegalStateException("executions timed out (simulated)");
+        return List.copyOf(fills);
+    }
+
+    /** Test helper: an execution in the broker's own records, whether or not the bot was told about it. */
+    public void addFill(nz.co.ksktech.trader.broker.Fill f) {
+        fills.add(f);
+    }
+
+    public void executionsFail(boolean b) {
+        executionsFail = b;
+    }
+
+    public int executionCalls() {
+        return executionCalls;
+    }
+
     private volatile boolean closeLookupFails;
     private volatile boolean accountFails;
 
@@ -307,6 +331,8 @@ public class SimulatedBroker implements BrokerGateway {
         working.clear();
         cancelRequests.clear();
         closeOrders.clear();
+        fills.clear();
+        executionsFail = false;
         realisedToday = BigDecimal.ZERO;
         flattenCalls = 0;
         connectCalls = 0;

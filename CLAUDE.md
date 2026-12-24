@@ -168,6 +168,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Exit study (tiger/exit-study, merged to main 2026-12-24, owner OK): ExitStudy, log only, price-only Feed (no order methods), docs/EXIT-STUDY.md
    registered before any result: current vs no stop vs hold to expiry day; weekly practice spreads per symbol are judged, the bot's own only
    shown. Judged once at 60 spreads/30 entry weeks/10 stops in 3 weeks (~9 months). Never add variants or move pass marks. REVISION stays.
+   Restart recovery, P0-02 (safety/restart-recovery, merged to main 2026-12-24, owner OK; docs/RECOVERY.md): OrderGateway.executions() (reqExecutions, 7 days, tag + account),
+   FillRecovery (pure), TradingEngine.recover() after every (re)connect, before the close-out and with the heartbeat; each order booked once by its
+   number in the journal detail ("order 41": keep that prefix); no new entry until recovered. Torn last journal line set aside. Adapter tried only against
+   a fake gateway: paper drill still open. Small-cap exit test registered 2026-12-24 (docs/SMALLCAP-EXIT-TEST.md; 2R/3R/none, never add variants).
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

@@ -89,6 +89,8 @@ opening-range high (first breakout bar only). Stop = opening-range low. No fixed
   confirms, and sell exactly what the bot bought today. Retries through disconnects and rejections, alerts if
   anything is left after the close. Your other holdings and manual orders are never touched. Bot orders carry the
   tag `taihoro` and are recovered from IBKR after a restart.
+- **Restart recovery**: after every (re)connect the bot reads its orders and executions from IBKR and books what it
+  missed; no new entry before that ([docs/RECOVERY.md](docs/RECOVERY.md)).
 - **Mode guard**: refuses to start if paper/live and the gateway port disagree. Live needs mode LIVE + a live port +
   `TRADER_LIVE_CONFIRM=I_UNDERSTAND`.
 - **Alerts**: Telegram reports every fill, target hit, stop-out, rejection (with IBKR's reason), unfilled entry,

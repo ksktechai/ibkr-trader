@@ -94,6 +94,19 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private final Map<Integer, Tracked> tracked = new ConcurrentHashMap<>();
     /** Orders already reported as final (filled, cancelled, rejected), so each is reported once. */
     private final Map<Integer, OrderUpdate.Status> finalState = new ConcurrentHashMap<>();
+    /**
+     * Orders this process still thought were working but that IBKR no longer lists as open: they ended while nobody
+     * was listening. Not working any more; what they did is read from the executions. Undone if IBKR mentions the
+     * order as working after all.
+     */
+    private final java.util.Set<Integer> gone = ConcurrentHashMap.newKeySet();
+    private final java.util.Set<Integer> listedOpen = ConcurrentHashMap.newKeySet();
+    private final Map<Integer, CompletableFuture<List<Raw>>> executionRequests = new ConcurrentHashMap<>();
+    private final Map<Integer, List<Raw>> executionBuffers = new ConcurrentHashMap<>();
+    /** One execution of a bot order as IBKR sent it. */
+    private record Raw(String id, int orderId, String symbol, boolean buy, long quantity, BigDecimal price, String time) { }
+    /** How far back to ask; IBKR keeps at most a week. */
+    private static final int EXECUTION_DAYS = 7;
     /** Last IB error text per order, attached to cancel/reject reports. */
     private final Map<Integer, String> lastError = new ConcurrentHashMap<>();
     private volatile java.util.function.Consumer<OrderUpdate> listener = u -> { };
@@ -415,7 +428,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     public synchronized List<String> cancelUnfilledEntries() {
         List<String> cancelled = new ArrayList<>();
         tracked.forEach((id, t) -> {
-            if (t.role() == OrderUpdate.Role.ENTRY && !finalState.containsKey(id)) {
+            if (t.role() == OrderUpdate.Role.ENTRY && working(id)) {
                 WireLog.out("ibkr#order" + id, endpoint + " cancelOrder (entry still unfilled after entry window)");
                 client.cancelOrder(id, new OrderCancel());
                 cancelled.add(Integer.toString(id));
@@ -444,7 +457,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     public java.util.Set<String> workingOrderSymbols() {
         java.util.Set<String> out = new java.util.TreeSet<>();
         tracked.forEach((id, t) -> {
-            if (!finalState.containsKey(id)) out.add(t.symbol());
+            if (working(id)) out.add(t.symbol());
         });
         return out;
     }
@@ -453,7 +466,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     public int workingOrders(String symbol) {
         int n = 0;
         for (var e : tracked.entrySet()) {
-            if (e.getValue().symbol().equals(symbol) && !finalState.containsKey(e.getKey())) n++;
+            if (e.getValue().symbol().equals(symbol) && working(e.getKey())) n++;
         }
         return n;
     }
@@ -463,7 +476,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     public synchronized int cancelBotOrders(String symbol) {
         int n = 0;
         for (var e : tracked.entrySet()) {
-            if (!e.getValue().symbol().equals(symbol) || finalState.containsKey(e.getKey())) continue;
+            if (!e.getValue().symbol().equals(symbol) || !working(e.getKey())) continue;
             WireLog.out("ibkr#order" + e.getKey(), endpoint + " cancelOrder " + symbol + " "
                     + e.getValue().role().name().toLowerCase());
             client.cancelOrder(e.getKey(), new OrderCancel());
@@ -474,6 +487,13 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
 
     @Override
     public synchronized String closePosition(Instrument i, long quantity) {
+        // Should an order that IBKR no longer listed be alive after all, it must not sell a second time.
+        for (Integer id : gone) {
+            Tracked t = tracked.get(id);
+            if (t == null || !t.symbol().equals(i.symbol()) || finalState.containsKey(id)) continue;
+            WireLog.out("ibkr#order" + id, endpoint + " cancelOrder " + i.symbol() + " (no longer listed; to be sure)");
+            client.cancelOrder(id, new OrderCancel());
+        }
         Order close = new Order();
         close.orderId(orderIds.getAndIncrement());
         close.action(Types.Action.SELL);
@@ -485,14 +505,90 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         return Integer.toString(close.orderId());
     }
 
-    /** Asks IBKR for this client's open orders and adopts the bot's (tagged) ones, so a restart knows them. */
+    private boolean working(int orderId) {
+        return tracked.containsKey(orderId) && !finalState.containsKey(orderId) && !gone.contains(orderId);
+    }
+
+    /**
+     * The bot's executions of the last {@value #EXECUTION_DAYS} days. The open orders are read first, so an order
+     * that isn't open then has all its executions in the answer that follows.
+     */
+    @Override
+    public synchronized List<nz.co.ksktech.trader.broker.Fill> executions() {
+        syncOpenOrders();
+        java.util.Set<Integer> open = new java.util.HashSet<>();
+        for (Integer id : tracked.keySet()) if (working(id)) open.add(id);
+        List<Raw> raw;
+        try {
+            raw = executionsOnce(EXECUTION_DAYS);
+        } catch (IllegalStateException e) {
+            if (e.getMessage() == null || !e.getMessage().matches("(?s).*IB \\d+: .*")) throw e;
+            // A gateway too old for "last N days" refuses it; the plain request covers today.
+            LOG.warnf("executions of the last %d days refused (%s); asking for today's only", EXECUTION_DAYS, e.getMessage());
+            raw = executionsOnce(0);
+        }
+        return raw.stream().map(x -> new nz.co.ksktech.trader.broker.Fill(x.id(), Integer.toString(x.orderId()), x.symbol(),
+                x.buy(), x.quantity(), x.price(), nz.co.ksktech.trader.broker.ExecutionTime.parse(x.time()),
+                open.contains(x.orderId()))).toList();
+    }
+
+    private List<Raw> executionsOnce(int days) {
+        int id = reqIds.incrementAndGet();
+        CompletableFuture<List<Raw>> f = new CompletableFuture<>();
+        executionBuffers.put(id, java.util.Collections.synchronizedList(new ArrayList<>()));
+        executionRequests.put(id, f);
+        com.ib.client.ExecutionFilter filter = new com.ib.client.ExecutionFilter();
+        filter.clientId(cfg.gateway().clientId());
+        if (days > 0) filter.lastNDays(days);
+        String wid = "ibkr#req" + id;
+        long start = System.nanoTime();
+        WireLog.out(wid, endpoint + " reqExecutions " + (days > 0 ? "last " + days + " days" : "today"));
+        client.reqExecutions(id, filter);
+        try {
+            List<Raw> all = await(f, "executions");
+            WireLog.in(wid, start, all.size() + " executions of bot orders " + all);
+            return all;
+        } finally {
+            executionRequests.remove(id);
+            executionBuffers.remove(id);
+        }
+    }
+
+    /** Only the bot's own (tagged) stock orders on the account in use. */
+    @Override
+    public void execDetails(int reqId, Contract contract, com.ib.client.Execution e) {
+        List<Raw> buf = executionBuffers.get(reqId);
+        if (buf == null || !ORDER_TAG.equals(e.orderRef()) || !"STK".equals(String.valueOf(contract.getSecType()))) return;
+        if (account != null && !account.equals(e.acctNumber())) return;
+        buf.add(new Raw(e.execId(), e.orderId(), contract.symbol(), "BOT".equals(e.side()),
+                new BigDecimal(e.shares().toString()).longValue(), BigDecimal.valueOf(e.price()), e.time()));
+    }
+
+    @Override
+    public void execDetailsEnd(int reqId) {
+        CompletableFuture<List<Raw>> f = executionRequests.get(reqId);
+        if (f != null) f.complete(List.copyOf(executionBuffers.getOrDefault(reqId, List.of())));
+    }
+
+    /**
+     * Asks IBKR for this client's open orders: adopts the bot's (tagged) ones, so a restart knows them, and notes
+     * which of the orders it knew are no longer open.
+     */
     private void syncOpenOrders() {
+        java.util.Set<Integer> before = new java.util.HashSet<>();
+        for (Integer id : tracked.keySet()) if (working(id)) before.add(id);
+        listedOpen.clear();
         openOrdersRequest = new CompletableFuture<>();
         String wid = WireLog.nextId("ibkr");
         long start = System.nanoTime();
         WireLog.out(wid, endpoint + " reqOpenOrders");
         client.reqOpenOrders();
         await(openOrdersRequest, "open orders");
+        for (Integer id : before) {
+            if (listedOpen.contains(id) || !working(id)) continue;
+            gone.add(id);
+            WireLog.LOG.infof("<<< [ibkr#order%d] no longer open at IBKR; what it did is read from the executions", id);
+        }
         WireLog.in(wid, start, "open orders synced, bot orders tracked: " + tracked.size());
     }
 
@@ -678,6 +774,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
                 || status.equals("Inactive")) {
             return;
         }
+        listedOpen.add(orderId);
+        gone.remove(orderId);
         OrderUpdate.Role role = order.getAction().equals("BUY") ? OrderUpdate.Role.ENTRY
                 : order.getOrderType().equals("STP") ? OrderUpdate.Role.STOP_LOSS
                 : order.getOrderType().equals("MKT") ? OrderUpdate.Role.CLOSE : OrderUpdate.Role.TAKE_PROFIT;
@@ -783,6 +881,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         failIfPending(summaryRequests, id, ex);
         failIfPending(pnlRequests, id, ex);
         failIfPending(detailsRequests, id, ex);
+        failIfPending(executionRequests, id, ex);
     }
 
     @Override
@@ -800,6 +899,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
             case "Cancelled", "ApiCancelled" ->
                     report(orderId, OrderUpdate.Status.CANCELLED, done, BigDecimal.valueOf(avgFillPrice));
             case "Inactive" -> report(orderId, OrderUpdate.Status.REJECTED, done, BigDecimal.ZERO);
+            case "Submitted", "PreSubmitted", "PendingSubmit", "PendingCancel" -> gone.remove(orderId);
             default -> { }
         }
     }
@@ -830,6 +930,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         summaryRequests.values().forEach(f -> f.completeExceptionally(ex));
         pnlRequests.values().forEach(f -> f.completeExceptionally(ex));
         detailsRequests.values().forEach(f -> f.completeExceptionally(ex));
+        executionRequests.values().forEach(f -> f.completeExceptionally(ex));
         CompletableFuture<List<Position>> p = positionsRequest;
         if (p != null) p.completeExceptionally(ex);
         nextIdFuture.completeExceptionally(ex);

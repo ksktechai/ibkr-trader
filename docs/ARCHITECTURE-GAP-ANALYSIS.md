@@ -31,7 +31,7 @@ for a conditional March 2027 go-live, without rebuilding anything or disturbing 
 | 7 | Can existing backtests evaluate new strategies? | **No general way** | ORB backtester is ORB-only; daily strategies go through `DailyStrategies`; anything else needs its own simulator. |
 | 8 | Strategy versions coexist? | **Partly** | Tiger `RulesVersion` and `ForwardRecord.VERSION` stamp every row; IBKR ORB/small-cap results carry no version. |
 | 9 | Account-wide risk independent of strategy? | **Partly** | `RiskGuard` limits apply to every IBKR order; small caps add stricter daily limits. IBKR and Tiger are separate accounts with separate limits; nothing caps the two together. |
-| 10 | Suitable for unattended operation? | **Not yet** | Open: fills not persisted (P0-02), journal durability (P1-02), partial fills (P1-01), `/resume` on live (P1-04), no outside heartbeat, Mac restart recovery untested, IB Gateway re-login after its weekly reset/2FA. |
+| 10 | Suitable for unattended operation? | **Not yet** | Open: restart recovery (P0-02) built but not yet tried on the real gateway, journal backup (P1-02), real commissions (P1-01), `/resume` on live (P1-04), no outside heartbeat, Mac restart recovery untested, IB Gateway re-login after its weekly reset/2FA. |
 
 ## Strategy extensibility: the minimal path
 

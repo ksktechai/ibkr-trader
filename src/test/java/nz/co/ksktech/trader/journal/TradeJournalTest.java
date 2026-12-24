@@ -43,4 +43,38 @@ class TradeJournalTest {
     void writableFolderPasses(@TempDir Path dir) {
         new TradeJournal(dir.resolve("data/journal.jsonl"), ET).verifyWritable();
     }
+
+    /** Power cut in the middle of a write: the half line is dropped, everything before and after it is kept. */
+    @Test
+    void halfWrittenLastLineIsSetAside(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("journal.jsonl");
+        TradeJournal j = new TradeJournal(file, ET);
+        j.record(JournalEvent.of(at(DAY, 9, 50), JournalEvent.Type.PAUSED, "one"));
+        java.nio.file.Files.writeString(file, "{\"time\":\"2026-12-1", java.nio.file.StandardOpenOption.APPEND);
+        TradeJournal reopened = new TradeJournal(file, ET);
+        assertThat(reopened.readAll()).extracting(JournalEvent::detail).containsExactly("one");
+        reopened.record(JournalEvent.of(at(DAY, 9, 51), JournalEvent.Type.RESUMED, "two"));
+        assertThat(new TradeJournal(file, ET).readAll()).extracting(JournalEvent::detail).containsExactly("one", "two");
+        assertThat(java.nio.file.Files.readString(dir.resolve("journal.jsonl.torn"))).contains("2026-12-1");
+    }
+
+    /** The whole line made it to disk but not its line end: it counts, and the next one starts on its own line. */
+    @Test
+    void completeLastLineWithoutLineEndIsKept(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("journal.jsonl");
+        new TradeJournal(file, ET).record(JournalEvent.of(at(DAY, 9, 50), JournalEvent.Type.PAUSED, "one"));
+        java.nio.file.Files.writeString(file, java.nio.file.Files.readString(file).stripTrailing());
+        TradeJournal reopened = new TradeJournal(file, ET);
+        reopened.record(JournalEvent.of(at(DAY, 9, 51), JournalEvent.Type.RESUMED, "two"));
+        assertThat(reopened.readAll()).extracting(JournalEvent::detail).containsExactly("one", "two");
+    }
+
+    /** Damage in the middle of the file is not a torn write: stay loud. */
+    @Test
+    void damageInTheMiddleIsAnError(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("journal.jsonl");
+        java.nio.file.Files.writeString(file, "{broken\n{\"time\":\"2026-12-18T14:50:00Z\",\"type\":\"PAUSED\"}\n");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new TradeJournal(file, ET).readAll())
+                .hasMessageContaining("cannot read journal");
+    }
 }
