@@ -57,6 +57,7 @@ public class ConnectionCheck {
             } catch (RuntimeException e) {
                 out("market data: could not test (" + e.getMessage() + ")");
             }
+            for (Instrument i : QUOTE_CHECKS) out("live quote " + i.symbol() + " (" + i.primaryExchange() + "): " + quote(b, i));
             LocalDate lastSession = clock.instant().atZone(ZoneId.of(cfg.schedule().timeZone())).toLocalDate();
             for (Instrument i : cfg.instruments().stream().map(Instrument::from).toList()) {
                 List<Candle> daily = b.dailyBars(i, 3);
@@ -77,6 +78,20 @@ public class ConnectionCheck {
     }
 
     static final Instrument SPY = new Instrument("SPY", "SMART", "ARCA", "USD");
+
+    /** One stock per US data network (B, C, A): the small-cap scanner finds stocks on all three. */
+    static final List<Instrument> QUOTE_CHECKS = List.of(SPY, new Instrument("AAPL", "SMART", "NASDAQ", "USD"),
+            new Instrument("IBM", "SMART", "NYSE", "USD"));
+
+    /** Does this login get real-time quotes? Never fails the check: the bot trades on bars, not on quotes. */
+    static String quote(nz.co.ksktech.trader.broker.MarketData b, Instrument i) {
+        try {
+            var r = b.quoteAccess(i);
+            return r.access() + " (" + r.detail() + ")";
+        } catch (RuntimeException e) {
+            return "UNKNOWN (" + e.getMessage() + ")";
+        }
+    }
 
     /**
      * Pure: is IBKR sending real-time or delayed bars? Compares the newest completed 1-minute SPY bar (premarket

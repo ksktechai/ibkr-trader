@@ -57,6 +57,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
 
     private static final Logger LOG = Logger.getLogger(IbkrBrokerGateway.class);
     private static final long TIMEOUT_SECONDS = 30;
+    private static final long QUOTE_TIMEOUT_SECONDS = 10;
     private static final DateTimeFormatter IB_END = DateTimeFormatter.ofPattern("yyyyMMdd HH:mm:ss");
     private static final DateTimeFormatter IB_DAY = DateTimeFormatter.ofPattern("yyyyMMdd");
 
@@ -78,6 +79,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private final Map<Integer, CompletableFuture<Double>> pnlRequests = new ConcurrentHashMap<>();
     private final Map<Integer, CompletableFuture<List<ContractDetails>>> detailsRequests = new ConcurrentHashMap<>();
     private final Map<Integer, List<ContractDetails>> detailsBuffers = new ConcurrentHashMap<>();
+    private final Map<Integer, nz.co.ksktech.trader.broker.QuoteProbe> quoteProbes = new ConcurrentHashMap<>();
     private volatile CompletableFuture<List<Position>> positionsRequest;
     private final List<Position> positionBuffer = new ArrayList<>();
     private volatile CompletableFuture<Integer> nextIdFuture = new CompletableFuture<>();
@@ -240,6 +242,43 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
                 .filter(b -> b.start().atZone(et).toLocalDate().equals(session))
                 .filter(b -> b.start().plusSeconds(60).compareTo(now) <= 0)
                 .toList();
+    }
+
+    /**
+     * Asks for one quote and reports whether it is live, then cancels. Data type 2 = live, or the last live values
+     * when the market is closed; both need the subscription. The setting applies to this connection's quotes only,
+     * and nothing else here uses quotes. Not a paid regulatory snapshot.
+     */
+    @Override
+    public synchronized nz.co.ksktech.trader.broker.QuoteProbe.Result quoteAccess(Instrument i) {
+        int id = reqIds.incrementAndGet();
+        var probe = new nz.co.ksktech.trader.broker.QuoteProbe();
+        quoteProbes.put(id, probe);
+        String wid = "ibkr#req" + id;
+        long start = System.nanoTime();
+        WireLog.out(wid, endpoint + " reqMktData " + i.symbol() + " (live-quote check, data type 2)");
+        try {
+            client.reqMarketDataType(2);
+            client.reqMktData(id, contract(i), "", false, false, null);
+            var result = probe.await(QUOTE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            WireLog.in(wid, start, "live quote " + i.symbol() + ": " + result);
+            return result;
+        } finally {
+            quoteProbes.remove(id);
+            client.cancelMktData(id);
+        }
+    }
+
+    @Override
+    public void marketDataType(int reqId, int marketDataType) {
+        var probe = quoteProbes.get(reqId);
+        if (probe != null) probe.dataType(marketDataType);
+    }
+
+    @Override
+    public void tickPrice(int tickerId, int field, double price, com.ib.client.TickAttrib attribs) {
+        var probe = quoteProbes.get(tickerId);
+        if (probe != null) probe.price(field, price);
     }
 
     /** One scanner snapshot: subscribe, collect the rows, cancel. Only US stocks priced in USD are kept. */
@@ -737,6 +776,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
             }
         }
         IllegalStateException ex = new IllegalStateException("IB " + errorCode + ": " + errorMsg);
+        var probe = quoteProbes.get(id);
+        if (probe != null) probe.error(errorCode, errorMsg);
         failIfPending(barRequests, id, ex);
         failIfPending(scanRequests, id, ex);
         failIfPending(summaryRequests, id, ex);

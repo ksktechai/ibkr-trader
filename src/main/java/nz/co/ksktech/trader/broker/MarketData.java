@@ -58,6 +58,11 @@ public interface MarketData {
         return List.of();
     }
 
+    /** May this login see real-time quotes for this stock? For the read-only connection check; never used to trade. */
+    default QuoteProbe.Result quoteAccess(Instrument instrument) {
+        return new QuoteProbe.Result(QuoteProbe.Access.UNKNOWN, "this broker cannot tell");
+    }
+
     /**
      * 5-minute bars for several sessions in one request: the {@code tradingDays} sessions ending with
      * {@code lastDay}, keyed by date. Used by the backtest download. A broker that cannot do this returns an empty

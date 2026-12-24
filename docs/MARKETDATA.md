@@ -35,7 +35,20 @@ the bot's own refusal to trade. It works from 04:00 New York (2:30 pm IST), so y
 [check] market data: DELAYED (newest 1-min SPY bar ends 08:29 New York, 16 min ago): ...
 ```
 
-The same line is in every `CHECK_ONLY=true` run. Manual way, from the trading bot's own log:
+**Live-quote check (since 2026-12-24).** The same command also asks IBKR for one live quote each of SPY, AAPL and IBM
+(one per US data network) and prints whether this login may see them. This should answer even when the market is
+closed. It is read-only and places no orders:
+
+```
+[check] live quote SPY (ARCA): YES (live quotes)
+[check] live quote AAPL (NASDAQ): NO (IB 10089: ...)
+```
+
+`YES` = real-time quotes arrive. `NO` = not subscribed, or not shared with paper. `PARTLY` = one of the exchanges is
+missing. `BLOCKED` = the live account is logged in elsewhere. `LIKELY` or `UNKNOWN` = no clear answer, try later. IBKR has no call
+that lists your subscriptions. The bars line still decides, because the bot trades on bars.
+
+The same lines are in every `CHECK_ONLY=true` run. Manual way, from the trading bot's own log:
 
 ```bash
 docker compose logs --no-log-prefix trader | grep -A1 "incl. premarket" | grep "<<<" | tail -2

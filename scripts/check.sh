@@ -6,7 +6,7 @@
 #   scripts/check.sh ibkr       IBKR connection check (paper account, positions, bars)
 #   scripts/check.sh tiger      Tiger trader check (paper account, prices, candidate spreads, scorecard)
 #   scripts/check.sh collector  Tiger collector check (permissions, expiries, one chain)
-#   scripts/check.sh data       after the open: is IBKR data real-time or still delayed?
+#   scripts/check.sh data       is IBKR data real-time or delayed? (live-quote access any time, bars from 04:00 NY)
 #   scripts/check.sh logs       recent errors and warnings of every container
 #
 # Run it from anywhere; it works in the repository folder. Each check exits on its own.
@@ -93,15 +93,32 @@ check_collector() {
 }
 
 check_data() {
-  bold "IBKR market data: real-time or delayed? (works from 04:00 New York = 2:30 pm IST, premarket included)"
-  local out
-  out="$(docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID=23 trader 2>&1 | grep '\[check\] market data:' || true)"
+  bold "IBKR market data: real-time or delayed?"
+  local out bars
+  out="$(docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID=23 trader 2>&1 | grep -E '\[check\] (market data|live quote)' || true)"
   if [ -z "$out" ]; then
     warn "no answer from the read-only check (is ib-gateway running? try: scripts/check.sh ibkr)"
     return 1
   fi
   printf '%s\n' "$out"
-  if grep -q 'REAL-TIME' <<<"$out"; then ok "real-time"; elif grep -q 'DELAYED' <<<"$out"; then warn "still DELAYED"; return 1; else warn "can't tell now (market closed?)"; fi
+  # The bars decide: the bot trades on them. Without fresh bars (market closed), the live-quote answers are the hint.
+  bars="$(grep 'market data:' <<<"$out" || true)"
+  if grep -q 'BLOCKED' <<<"$out"; then
+    warn "the live account is logged in elsewhere (website, phone app, TWS): log out there and run this again"
+    return 1
+  elif grep -q 'DELAYED' <<<"$bars"; then
+    warn "still DELAYED: the bot won't trade"
+    return 1
+  elif grep -qE 'live quote .*: (NO|PARTLY) ' <<<"$out"; then
+    warn "IBKR refuses some or all real-time quotes: check the subscriptions and paper sharing (docs/MARKETDATA.md)"
+    return 1
+  elif grep -q 'REAL-TIME' <<<"$bars"; then
+    ok "real-time"
+  elif [ "$(grep -cE 'live quote .*: YES ' <<<"$out")" -eq 3 ]; then
+    ok "real-time quotes allowed. No fresh bars to test now: run this again after 04:00 New York (2:30 pm IST) to be sure"
+  else
+    warn "can't tell now: run this again after 04:00 New York (2:30 pm IST) on a trading day"
+  fi
 }
 
 check_logs() {

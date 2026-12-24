@@ -121,7 +121,7 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    market data vs orders) on branch safety/split-gateway, merge only with owner OK after a clean session.
    A/B RESULT (run 2026-12-23): A FAIL (A1 +6.4%/yr vs SPY +7.8%, 3/7 blocks, MC -3.8%; A2 trend filter info only),
    B FAIL (SPY avg +0.16%/trade but MC cautious -0.11%, return/DD half of buy-hold). No shadow slot; registry not needed.
-   C MERGED to main 2026-12-23 (owner OK): broker/MarketData (11 read-only methods) + broker/OrderGateway (12), BrokerGateway extends
+   C MERGED to main 2026-12-23 (owner OK): broker/MarketData (12 read-only methods) + broker/OrderGateway (12), BrokerGateway extends
    both (adapters unchanged; IBKR adapter compiled against TwsApi.jar 10.50). ResearchRunner, BacktestRunner and the
    forward record take MarketData only (GatewaySplitTest); exact ORB/small-cap brackets pinned by characterisation tests.
    Tiger LIVE-SIZE paper (owner OK 2026-12-23): fees ~USD 12 a round trip (not 3-4) rule out 1-wide spreads; monthly
@@ -138,6 +138,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    monthly checks stop 13:00. REVISION "2026-12-24 delta from live prices, no same-day trade on half days". Same-day: owner
    advised to set TIGER_SAMEDAY_ENABLED=false; right-strike credits ~0.26-0.31 at 5 wide (22 Dec) < 0.55 minimum.
    Re-judge after a few weeks of saved chains. Both 22 Dec spreads were picked with the frozen delta; they run on.
+   2026-12-24 (owner OK): check.sh data also asks for live quotes of SPY/AAPL/IBM (MarketData.quoteAccess, QuoteProbe,
+   check run only); not yet seen against the real gateway. Bars still decide.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
