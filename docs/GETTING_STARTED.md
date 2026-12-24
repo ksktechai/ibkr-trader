@@ -16,6 +16,7 @@ each one ends with a check, so you know it worked before going on. Nothing here 
 | The **TWS API** from IBKR (`TwsApi.jar`) | IBKR's licence doesn't allow sharing it, so it isn't in this repo | Free |
 | Java 21 and Maven (only to run the tests or build outside Docker) | | Free |
 | A **Telegram** bot (optional) | Alerts and commands; without one, messages only go to the log | Free |
+| A **Google account** (optional) | Daily backup of everything the bots collect | Free |
 | **Real-time US market data** on the live account, shared with paper | Without it bars arrive ~15 minutes late and the bot refuses to trade | About USD 14.50 a month |
 
 ## Step 1: try it with no IBKR at all
@@ -87,6 +88,11 @@ A separate, read-only container saves option chains of a watchlist (SPY, QQQ and
 Tiger account with options, API access, and Tiger's "Option L1 Real-time Data" for the API (USD 1.99/month). Setup
 and check: [TIGER.md](TIGER.md). Skip it if you don't use Tiger: nothing else depends on it.
 
+## Optional: daily backup to Google Drive
+
+The scanner lists, saved prices and trade records can't be downloaded again. A separate container copies them to your own Google Drive after every trading
+day. About 20 minutes to set up, with pictures: [BACKUP.md](BACKUP.md). Worth doing within the first weeks: the data is what later backtests need.
+
 ## Step 7: keep it honest
 
 - Read the daily paper-vs-backtest comparison ([RECONCILE.md](RECONCILE.md)) and the Friday weekly summary.
@@ -137,7 +143,7 @@ cache behind. Free space without touching your data:
 
 ```bash
 scripts/free-disk.sh             # build cache + unused images; shows usage before and after
-docker compose --profile tiger --profile tiger-trader up -d
+docker compose --profile tiger --profile tiger-trader --profile backup up -d   # leave out what you don't use
 ```
 
 Never add `--volumes` to a prune command: the volumes hold the journal, trades and saved history. Container logs are

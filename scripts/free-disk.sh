@@ -17,4 +17,4 @@ echo "== After =="
 docker system df
 echo
 echo "Volumes were not touched. Start everything again with:"
-echo "  docker compose --profile tiger --profile tiger-trader up -d"
+echo "  docker compose --profile tiger --profile tiger-trader --profile backup up -d   (leave out what you don't use)"

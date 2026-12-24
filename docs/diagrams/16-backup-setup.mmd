@@ -1,0 +1,23 @@
+flowchart TB
+    subgraph g["<b>Once, on Google's website</b> · about 15 minutes"]
+        direction LR
+        a["<b>1. Project</b><br/>+ switch on the<br/>Drive API"]:::ext
+        b["<b>2. Sign-in screen</b><br/>name, email,<br/>two links"]:::ext
+        c["<b>3. Publish app</b><br/>else it stops<br/>after 7 days"]:::ext
+        d["<b>4. Key</b><br/>Desktop app,<br/>download the file"]:::safety
+        a --> b --> c --> d
+    end
+    subgraph m["<b>Then, on your computer</b> · about 5 minutes"]
+        direction LR
+        e["<b>5. Key file</b><br/>into secrets/"]:::safety
+        f["<b>6. Build<br/>+ connect</b><br/>click Allow"]:::logic
+        h["<b>7. First backup</b><br/>see 3 files<br/>in Drive"]:::logic
+        i["<b>8. Leave it<br/>running</b><br/>1 Telegram line<br/>a day"]:::logic
+        e --> f --> h --> i
+    end
+    g --> m
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111
+    style g fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style m fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

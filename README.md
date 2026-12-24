@@ -28,6 +28,9 @@ credit spreads on SPY, QQQ and IWM on Tiger's demo account: monthly spreads (opt
 [same-day](docs/img/options-sameday.png)). A Friday scorecard says, per strategy, whether it has passed the
 paper-to-live gates yet (it starts as "not enough data").
 
+**Backup (optional):** a separate container copies everything the bots collect to your own Google Drive after every trading day. Setup with
+pictures: [docs/BACKUP.md](docs/BACKUP.md).
+
 **Is everything working?** Run `scripts/check.sh`: every read-only check in one go, with a pass/fail summary ([details](docs/GETTING_STARTED.md#checking-everything-with-one-command)).
 
 **Setting up your own copy?** Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: step by step, with a check

@@ -1,6 +1,6 @@
 # Architecture
 
-Ten diagrams, each small enough to read at a glance. Images are rendered from the Mermaid sources in
+Sixteen diagrams, each small enough to read at a glance. Images are rendered from the Mermaid sources in
 [`diagrams/`](diagrams/) (see "Editing" at the bottom).
 
 **Colour key:** purple = decision logic · red = safety · green = talks to the outside world ·
@@ -12,13 +12,13 @@ In sequence diagrams the yellow bars mark the time of day, and the numbered circ
 ## 1. System overview
 What runs where. Nothing is exposed to the internet; the bot reaches IBKR only through the gateway container.
 
-<img src="diagrams/1-overview.png" width="772" alt="System overview">
+<img src="diagrams/1-overview.png" width="900" alt="System overview: trader, IB Gateway, two optional Tiger containers and the optional backup container on the Mac mini; outside: IBKR, Tiger Brokers, Telegram and Google Drive">
 
 ## 2. A trading day at a glance
 New York times. 09:30 New York = 20:00 India = 03:30 New Zealand (NZ summer). Every step in IST, both strategies:
 [SCHEDULE.md](SCHEDULE.md).
 
-<img src="diagrams/2-day-at-a-glance.png" width="900" alt="Trading day at a glance: morning preparation and entries, holding, optional Tiger monthly and same-day spreads, the 15:30 Tiger snapshot, 15:50 close, 16:10 summary, then read-only learning jobs: Friday 16:10 options scorecard, 16:15 movers, 16:20 paper vs backtest, 16:30 history and virtual trades, Friday weekly">
+<img src="diagrams/2-day-at-a-glance.png" width="900" alt="Trading day at a glance: morning preparation and entries, holding, optional Tiger monthly and same-day spreads, the 15:30 Tiger snapshot, 15:50 close, 16:10 summary, then read-only learning jobs: Friday 16:10 options scorecard, 16:15 movers, 16:20 paper vs backtest, 16:30 history and virtual trades, Friday weekly, 18:00 optional backup to Google Drive">
 
 ## 3. 09:20: preparing the day
 The bot loads yesterday's high, low and close, and how much normally trades in the first 5 minutes (opening-range
@@ -119,6 +119,15 @@ limits. Checks every minute; enters once per ETF between 10:30 and 11:00 New Yor
 closed by 15:45 ([TIGER-TRADER.md](TIGER-TRADER.md#same-day-strategy-0dte-optional)).
 
 <img src="diagrams/14-tiger-sameday.png" width="620" alt="Same-day strategy every minute: HALT or unexpected short-dated positions stop it; with a trade open it closes at 15:45, at half the credit or at twice the credit, short put first; without one, between 10:30 and 11:00 on an up morning, not a half day, not paused and under the USD 150 daily loss, it sells a 17.5-delta put spread expiring today, long put first">
+
+## 15. Backup to Google Drive (optional)
+A separate container, so nothing about it can touch trading. It reads the bots' data read-only and may only see its own files in Drive. Setup, step by step:
+[BACKUP.md](BACKUP.md).
+
+<img src="diagrams/15-backup.png" width="780" alt="Backup: once per trading day the container packs the bots' data, uploads it, compares Google's checksum with its own, keeps the newest 14 copies and sends one Telegram line">
+
+## 16. Setting up the backup
+<img src="diagrams/16-backup-setup.png" width="900" alt="Eight setup steps: project, sign-in screen, publish and key on Google's website; key file, build and connect, first backup and leave it running on your computer">
 
 ## Editing the diagrams
 

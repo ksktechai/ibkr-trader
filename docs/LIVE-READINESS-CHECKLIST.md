@@ -18,7 +18,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Kill switch | ✅ | `safety/KillSwitch`, Telegram /pause; tested |
 | Bracket-only orders, flatten before close, instrument pinning | ✅ | `RiskGuard`, engine; tested |
 | Weekly loss limit | 🟡 | `RiskGuard` per strategy; not persisted across restarts as its own record (computed from journal) |
-| Persistent risk limits across restarts | 🟡 | Journal-derived; half-written lines survive; backup (P1-02) open |
+| Persistent risk limits across restarts | 🟡 | Journal-derived; half-written lines survive; daily backup (P1-02: single writer open) |
 | Delayed / stale market data rejected | ✅ | Small caps refuse delayed bars (docs/MARKETDATA.md); ORB: to verify the same check applies |
 | Duplicate order prevention | 🟡 | One order per stock per day, bot tags; no idempotency key across restarts |
 | Startup reconciliation | 🟡 | Open orders and executions read after every (re)connect, missed fills booked once, no new entry before that ([RECOVERY.md](RECOVERY.md)). Open: drill on the real paper gateway |
@@ -42,7 +42,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Independent heartbeat (outside the Mac) | ❌ | E.g. a dead-man's-switch ping service; alerts if the Mac goes quiet |
 | Emergency alerts | ✅ | Telegram + JobWatch / Watchdog "expected work missing" |
 | Daily broker reconciliation | 🟡 | IBKR paper vs backtest daily (16:20 NY); broker-statement reconciliation not yet |
-| Backup and recovery of data volumes | 🟡 | Backup app: daily to Google Drive, checksums compared ([BACKUP.md](BACKUP.md)). Open: first real run, try a restore |
+| Backup and recovery of data volumes | 🟡 | Backup app: daily to Google Drive, checksums compared ([BACKUP.md](BACKUP.md)). First real runs 2026-12-24. Open: try a restore |
 | Disk-full protection | ✅ | Log caps, `scripts/free-disk.sh` |
 
 ## Evidence

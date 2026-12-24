@@ -1,0 +1,20 @@
+flowchart LR
+    bots[("<b>The bots' data</b><br/>prices, scans,<br/>option chains,<br/>trade records")]:::state
+    subgraph app["<b>backup container</b> · checks every hour · no broker keys"]
+        direction TB
+        pack["<b>1. Pack</b><br/>last finished trading day<br/>(ready from 18:00 NY),<br/>one .tar.gz per bot,<br/>read back to check it"]:::logic
+        up["<b>2. Upload + compare</b><br/>Google's checksum must<br/>match ours, else<br/>try again next hour"]:::safety
+        tidy["<b>3. Tidy up</b><br/>keep the newest 14,<br/>older ones to the bin"]:::logic
+        pack --> up --> tidy
+    end
+    drive["<b>Google Drive</b><br/>taihoro-backup-app<br/>the app sees only files<br/>it made itself"]:::ext
+    tg["<b>Telegram</b><br/>one line a day:<br/>saved or FAILED"]:::ext
+    bots == "read-only" ==> app
+    app == "HTTPS" ==> drive
+    app --> tg
+
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111
+    style app fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

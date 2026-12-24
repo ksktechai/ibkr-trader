@@ -41,4 +41,4 @@ Also: several executions of one order, IBKR's corrections, partly filled exits, 
 - Results are still estimates (IBKR's real commissions aren't read yet, part of P1-01). The day summary and the weekly limit use IBKR's own number.
 - A stop, target or closing order that fills partly and keeps working is booked when it ends, not piece by piece.
 - Shares sold by hand are reported, not booked: the bot doesn't know that price.
-- The journal is one file without a backup (P1-02).
+- The journal is one file. The optional backup app copies it once a day ([BACKUP.md](BACKUP.md)); trades of the last 7 days come back from IBKR.

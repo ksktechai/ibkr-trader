@@ -1,6 +1,6 @@
 # A trading day, your time (IST vs New York)
 
-![A trading day in IST and New York time: history catch-up 6:30 pm, Ready message 7:50 pm, open 8:00 pm, small-cap entries 8:01-9:00 pm, options bots 8:30 and 9:00 pm, options snapshot 2:00 am, sell everything 2:20 am, close 2:30 am, reports 2:40-2:50 am, SPY forward record 2:55 am, history and virtual trades 3:00 am, options scorecard 2:40 am and weekly summary 3:10 am Saturday](img/trading-day-ist.png)
+![A trading day in IST and New York time: history catch-up 6:30 pm, Ready message 7:50 pm, open 8:00 pm, small-cap entries 8:01-9:00 pm, options bots 8:30 and 9:00 pm, options snapshot 2:00 am, sell everything 2:20 am, close 2:30 am, reports 2:40-2:50 am, SPY forward record 2:55 am, history and virtual trades 3:00 am, options scorecard 2:40 am and weekly summary 3:10 am Saturday, backup to Google Drive 4:30 am](img/trading-day-ist.png)
 
 IST is 10½ hours ahead of New York until 14 March 2027 (US summer time from then until 7 November 2027: every IST
 time below is 1 hour earlier). Weekdays only; US market holidays have no trading.
@@ -30,6 +30,7 @@ time below is 1 hour earlier). Weekdays only; US market holidays have no trading
 | 2:55 am | 4:25 pm | SPY forward record: the day's bars through the study's chart-exit rules, no orders ([STRATEGY.md](STRATEGY.md#spy-forward-record-no-orders-from-23-dec-2026)); 6:35 pm IST next day fills in any missed day |
 | 3:00 am | 4:30 pm | Save 1-minute bars of every stock the scanner showed, then virtual trades ([HISTORY.md](HISTORY.md)) |
 | 3:10 am Sat | 4:40 pm Fri | The week in one message (also any time with `/week`) |
+| 4:30 am | 6:00 pm | Optional: backup of everything the bots saved to Google Drive, within the hour ([BACKUP.md](BACKUP.md)) |
 | 6:30 pm | 8:00 am | Catch-up: retry any bars still missing from the last 7 days |
 | ≈10:45 am | ≈12:15 am | IBKR nightly reset; the bot reconnects by itself |
 

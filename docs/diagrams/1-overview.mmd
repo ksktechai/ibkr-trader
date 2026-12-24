@@ -32,12 +32,14 @@ flowchart TB
             tt --> tpaper
             tt --- tdisk
         end
+        bk["<b>backup container</b> · optional<br/>reads all bots' data, once per<br/>trading day · no broker keys"]:::logic
     end
     subgraph net["<b>Internet</b>"]
         direction LR
         ibkrcloud["<b>IBKR servers</b><br/>paper account"]:::ext
         tigercloud["<b>Tiger Brokers</b><br/>option quotes,<br/>paper account"]:::ext
         tgcloud["<b>Telegram</b>"]:::ext
+        gdrive["<b>Google Drive</b><br/>your backups"]:::ext
     end
     you(["<b>You</b><br/>phone + laptop"]):::person
 
@@ -47,6 +49,9 @@ flowchart TB
     tc == "HTTPS, read-only" ==> tigercloud
     tpaper == "HTTPS, paper orders" ==> tigercloud
     tgcloud <==> you
+    disk -. "read-only" .-> bk
+    tdisk -. "read-only" .-> bk
+    bk == "HTTPS" ==> gdrive
 
     classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
     classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2

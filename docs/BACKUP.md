@@ -1,58 +1,122 @@
-# Backup
+# Backup to Google Drive
 
-Everything the bots collect is kept in three Docker volumes. Rebuilding and restarting don't touch them; a broken disk, a Docker reset or
-`docker compose down -v` does. The scanner lists, saved option prices and trade records can't be downloaded again.
+The bots collect data that can't be downloaded again: scanner lists, option prices, trade records. It lives in Docker on one computer. Rebuilding and restarting
+don't touch it; a broken disk, a Docker reset or `docker compose down -v` deletes it.
 
-## The backup app
+The **backup app** copies it to your own Google Drive after every trading day. It is optional and separate from the bots.
 
-A separate small Quarkus app (`backup/`) in its own container. Every hour it looks whether the last finished trading day has a backup (a day is ready
-from 18:00 New York). If not, for each bot: pack the data into one `.tar.gz`, read it back, upload it to Google Drive, and compare Google's checksum with its
-own. Telegram gets one line a day: `Backup to Google Drive (2026-12-24) saved: ...` or `BACKUP FAILED ...`. **No line on a trading day means it isn't running.**
+![How it works: the backup container reads the bots' data read-only, packs it, uploads it to Google Drive, compares checksums, and sends one Telegram line a day](diagrams/15-backup.png)
 
-- **It can't touch the bots.** It sees their data read-only and has no broker keys or broker code. The bots don't have the Google key.
-- **It can't see your other files in Drive.** Its permission is `drive.file`: only files it made itself. It keeps them in its own folder, `taihoro-backup-app`.
-- **It never deletes for good.** After a good new copy it moves its own copies beyond the newest 14 per bot (`BACKUP_KEEP` in `.env`) to the Drive bin,
-  where Google keeps them for 30 days.
-- If one bot's copy fails, only that one is tried again each hour. Copies hold trade records and broker price data: **don't share the folder**.
-- They hold no passwords or keys. `secrets/` and `.env` are not in the backup: keep those in a password manager.
+**Is it safe?**
 
-## Getting the Google key (once)
+| Worry | Answer |
+|---|---|
+| Can it change the bots or trade? | No. It sees their data read-only and has no broker keys. The bots don't have the Google key |
+| Can it see my other Drive files? | No. Its permission (`drive.file`) covers only files it made itself |
+| Can it delete backups? | It keeps the newest 14 per bot and moves older ones to the Drive bin, where they stay 30 days |
+| Are passwords in the backup? | No. `secrets/` and `.env` are left out: keep those in a password manager |
+| What does it cost? | Nothing. No billing card is needed. About 20 MB a day |
 
-Signed in to Google with the account whose Drive should hold the backups, with 2-Step Verification on. It costs nothing at this size, and no billing card is
-needed.
+## Setup
 
-1. `console.cloud.google.com` > project picker > **New project**, e.g. `taihoro-backup`.
-2. Search for **Google Drive API** > **Enable**.
-3. Menu > **Google Auth Platform** > **Get started**. App name, your email twice. Audience: **Personal** if offered (only your own account, and no
-   7-day limit). With **External**, press **Publish app** under Audience afterwards: while it says "Testing", the sign-in ends after 7 days.
-   If **Publish app** is grey, the **Branding** page needs a home page, a privacy policy and their domain. Link to `backup/README.md` and
-   `backup/PRIVACY.md` of a public copy of this repository on github.com, and add `github.com` as authorized domain.
-4. **Clients** > **Create client** > **Desktop app** > **Create** > **Download JSON**.
-5. Save it as `secrets/google_oauth_client.json` (gitignored) and `chmod 600` it. Never paste it anywhere.
+![Eight steps: four on Google's website, four on your computer](diagrams/16-backup-setup.png)
 
-## Switching it on
+**Before you start:** decide which Google account holds the backups and use only that one in every step (check the picture at the top right). Turn on
+2-Step Verification for it, with backup codes saved outside Google.
+
+### On Google's website
+
+**1. Project and Drive API**
+1. Open [console.cloud.google.com](https://console.cloud.google.com), click the project picker at the top, then **New project**. Name: `taihoro-backup`.
+2. Search for **Google Drive API**, open it, click **Enable**.
+
+*Check:* the page says `Status: Enabled`. Leave "quota adjuster" off, and don't add a card.
+
+**2. Sign-in screen**
+1. Left menu > **OAuth consent screen** > **Get started**. App name `Taihoro Backup`, your email in both email boxes.
+2. Audience: **Personal** if it is offered, then skip step 3. Otherwise **External**.
+3. For External, open **Branding** and fill in the links Google insists on. You can use the pages of the public copy of this project:
+
+| Field | Value |
+|---|---|
+| Application home page | `https://github.com/ksktechai/ibkr-trader/blob/main/backup/README.md` |
+| Privacy policy link | `https://github.com/ksktechai/ibkr-trader/blob/main/backup/PRIVACY.md` |
+| Authorized domains | `github.com` |
+
+No logo: a logo makes Google ask for a review.
+
+**3. Publish (External only)**
+
+**Audience** > **Publish app** > **Confirm**. Without this, the sign-in ends after 7 days and the backups stop. "Available to any user" sounds worse than it is:
+others could at most connect *their own* Drive, and only if they had your key file.
+
+*Check:* it says **In production**.
+
+**4. Key**
+
+**Clients** > **Create client** > **Desktop app** > name `taihoro-backup` > **Create** > **Download JSON**. The secret is shown only once.
+
+> Never put this window in a screenshot or a chat. If it happens, delete the client and make a new one: it takes a minute.
+
+### On your computer
+
+**5. Key file** (exactly one `client_secret_...` file should be in Downloads)
+
+```bash
+mv ~/Downloads/client_secret_*.json secrets/google_oauth_client.json
+chmod 600 secrets/google_oauth_client.json
+```
+
+**6. Build and connect**
 
 ```bash
 docker compose --profile backup build backup
-docker compose --profile backup run --rm -p 127.0.0.1:8765:8765 backup connect   # shows a Google link: open it, allow
-docker compose --profile backup run --rm backup now                              # first backup, by hand
-docker compose --profile backup up -d --no-deps backup                           # from now on by itself
+docker compose --profile backup run --rm -p 127.0.0.1:8765:8765 backup connect
 ```
 
-Open the link in a browser **on the same computer**: Google sends the answer back to it. To take the permission away: your Google Account > Security >
-your connections to third-party apps > Taihoro Backup > remove. `docker compose --profile backup stop backup` pauses the backups.
+It prints a Google link and waits 5 minutes. Open it in a browser **on the same computer**, choose the right account and click **Allow**.
+
+*Check:* Google asks only for the specific files used with this app, and the terminal says `Connected to Google Drive`.
+
+**7. First backup**
+
+```bash
+docker compose --profile backup run --rm backup now
+```
+
+*Check:* `Backup to Google Drive (now) saved: ...`, and on drive.google.com a folder `taihoro-backup-app` with one file per bot you use.
+
+**8. Leave it running**
+
+```bash
+docker compose --profile backup up -d --no-deps backup
+```
+
+It starts again by itself whenever Docker does. It may first catch up on the last trading day.
+
+## Day to day
+
+Telegram gets one line per trading day, soon after 18:00 New York (4:30 am IST in winter): `Backup to Google Drive (2026-12-24) saved: ...`. After a failure it tries again every hour
+and says so once. **No line after a trading day means it isn't running:** `docker compose --profile backup logs --tail 20 backup`.
 
 | Message | What to do |
 |---|---|
-| `run the connect step again` | Google ended the sign-in (removed, or an app still in "Testing"). Repeat `connect` |
-| `HTTP 403 storageQuotaExceeded` | The Drive is full (free accounts: 15 GB with Gmail and Photos). Free some space |
-| `HTTP 403 accessNotConfigured` | Step 2: the Google Drive API isn't enabled in that project |
-| `the Google key file is missing` | Step 5. If `secrets/google_oauth_client.json` is a folder, Docker made it: delete it and save the file |
+| `run the connect step again` | Google ended the sign-in. Repeat step 6; if it keeps happening, step 3 was missed |
+| `the Google key file is missing` | Step 5. If `secrets/google_oauth_client.json` is a folder, Docker made it: delete it and save the file there |
+| `isn't a "Desktop app" client` | Step 4 with type **Desktop app** |
+| `HTTP 403 accessNotConfigured` | Step 1: the Drive API isn't enabled in that project |
+| `HTTP 403 storageQuotaExceeded` | The Drive is full (a free account has 15 GB, shared with Gmail and Photos) |
+| **Publish app** is grey | **Branding** isn't complete: step 2 |
+
+- **Keep the folder private:** it holds your trade records and broker price data, which may not be shared.
+- **Pause:** `docker compose --profile backup stop backup`. **Keep more or fewer:** `BACKUP_KEEP=30` in `.env`, then repeat step 8.
+- **Computer lost, or the key leaked?** From any device: Google Account > Security > your connections to third-party apps > **Taihoro Backup** > remove all
+  access. Then delete the client in the Google console. The files in Drive stay.
 
 ## By hand, without Google
 
-`scripts/backup.sh` writes the same files to a folder (`BACKUP_DIR` in `.env`, e.g. a USB drive; default `~/taihoro-backups`), keeps the newest 14 there, and
-`scripts/backup.sh list` shows them.
+`scripts/backup.sh` writes the same files to a folder (`BACKUP_DIR` in `.env`, e.g. a USB drive; default `~/taihoro-backups`) and keeps the newest 14.
+`scripts/backup.sh list` shows them. A folder merely *named* like a cloud drive isn't synced: look for the files on the cloud's website.
 
 ## Getting it back
 
