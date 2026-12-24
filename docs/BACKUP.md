@@ -16,7 +16,7 @@ The **backup app** copies it to your own Google Drive after every trading day. I
 | Can it delete backups? | It keeps the newest 14 per bot and moves older ones to the Drive bin, where they stay 30 days |
 | Are passwords in the backup? | No. `secrets/` and `.env` are left out: keep those in a password manager |
 | Are the logs in it? | Through the daily reports: `scripts/report.sh` saves each day's logs of every bot to `reports/DATE.txt`, and those files are copied. A report made in the morning goes with the next backup. Without a report, Docker deletes the logs when a bot is rebuilt |
-| What does it cost? | Nothing. No billing card is needed. About 20 MB a day |
+| What does it cost? | Nothing. No billing card is needed. About 20 MB a day, and only the newest 14 days are kept: about 280 MB in all, growing slowly. A free Google account has 15 GB |
 
 ## Setup
 
@@ -32,6 +32,9 @@ The **backup app** copies it to your own Google Drive after every trading day. I
 2. Search for **Google Drive API**, open it, click **Enable**.
 
 *Check:* the page says `Status: Enabled`. Leave "quota adjuster" off, and don't add a card.
+
+> Google Cloud also offers paid services and "free trials", such as databases (Cloud SQL). This setup needs none of them. If a page asks you to **enable
+> billing**, you are in the wrong place: go back.
 
 **2. Sign-in screen**
 1. Left menu > **OAuth consent screen** > **Get started**. App name `Taihoro Backup`, your email in both email boxes.
