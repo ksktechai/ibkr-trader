@@ -163,6 +163,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    SendOnce (network interceptor) lets a place_order out once. No strategy rule changed: REVISION stays.
    Sixth round (tiger/commission-evidence, merged to main 2026-12-24, owner OK): a commission with 0 filled is a sign of a fill too (Broker.tracesOfAFill). Commission
    now in the order log lines and the smoke test: must be 0 on unfilled orders, else every unfilled order HALTs.
+   Seen 2026-12-24 (market closed): price and commission 0.0 on pending and cancelled orders. Seventh round (tiger/smoke-evidence, merged
+   to main 2026-12-24, owner OK): SmokeTest.roundTrip remembers any sign of a fill and always cancels a working order; smoke test only.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

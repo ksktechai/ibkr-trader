@@ -78,9 +78,9 @@ public final class SmokeTest {
         say("test spread: " + shortPut.describe() + " / " + longPut.describe() + " (" + rules.underlying() + " "
                 + spot.price() + ")");
 
-        boolean single = roundTrip("single-leg BUY 1 " + longPut.describe() + " LMT 0.05",
+        boolean single = roundTrip(api, SmokeTest::sleep, this::say, "single-leg BUY 1 " + longPut.describe() + " LMT 0.05",
                 () -> api.placeLimit(longPut, true, 1, 0.05));
-        boolean combo = roundTrip("multi-leg VERTICAL credit " + (rules.width() - 0.05),
+        boolean combo = roundTrip(api, SmokeTest::sleep, this::say, "multi-leg VERTICAL credit " + (rules.width() - 0.05),
                 () -> api.placeVerticalForSmokeTest(shortPut, longPut, Prices.round(rules.width() - 0.05)));
         if (!combo) say("(an Invalid or rejected multi-leg order is fine: Tiger refuses unrealistic spread prices, and the bot trades one leg at a time anyway)");
 
@@ -96,43 +96,84 @@ public final class SmokeTest {
         return String.join("\n", lines);
     }
 
-    private interface Place {
+    interface Place {
         long place();
     }
 
-    private boolean roundTrip(String what, Place place) {
+    static boolean roundTrip(Broker api, Executor.Sleeper sleeper, Consumer<String> say, String what, Place place) {
         long id;
         try {
             id = place.place();
         } catch (RuntimeException e) {
-            say(what + ": REJECTED (" + e.getMessage() + ")");
+            say.accept(what + ": REJECTED (" + e.getMessage() + ")");
             return false;
         }
-        Broker.OrderState s = api.order(id);
-        say(what + ": placed, order " + id + ", status " + s.status() + ", price " + s.avgPrice() + ", commission " + s.commission());
-        if (s.filled() != 0 || "Filled".equalsIgnoreCase(s.status())) {
-            say(what + ": FILLED unexpectedly: close it in the Tiger app");
-            return false;
+        Look look = new Look(api, id);
+        look.ask();
+        say.accept(what + ": placed, order " + id + ", " + look.describe());
+        if (look.over()) {
+            if (look.last.filled() != 0 || "Filled".equalsIgnoreCase(look.last.status())) {
+                say.accept(what + ": FILLED unexpectedly: close it in the Tiger app");
+                return false;
+            }
+            say.accept(what + ": already " + look.last.status() + (look.last.reason() == null ? "" : " (" + look.last.reason() + ")"));
+            return look.last.cancelled() && look.nothingDone();
         }
-        if (s.done()) {
-            say(what + ": already " + s.status() + (s.reason() == null ? "" : " (" + s.reason() + ")"));
-            return s.cancelled() && s.proof(id, 1) == Broker.OrderState.Proof.NOTHING_DONE;
-        }
+        // working, or not known: cancelled in any case, whatever the answers have shown so far
         try {
             api.cancel(id);
         } catch (RuntimeException e) {
-            say(what + ": cancel FAILED (" + e.getMessage() + "): cancel it in the Tiger app");
+            say.accept(what + ": cancel FAILED (" + e.getMessage() + "): cancel it in the Tiger app");
             return false;
         }
         for (int i = 0; i < 15; i++) {
-            s = api.order(id);
-            if (s.done()) break;
-            sleep(2000);
+            look.ask();
+            if (look.over()) break;
+            sleeper.sleep(2000);
         }
-        boolean ok = s.proof(id, 1) == Broker.OrderState.Proof.NOTHING_DONE;
-        // the bot takes a price or a commission on an unfilled order as a sign of a fill: both must be 0 (or none) here
-        say(what + ": after cancel " + s.status() + ", price " + s.avgPrice() + ", commission " + s.commission() + (ok ? ": OK" : ": check the Tiger app"));
-        return ok;
+        say.accept(what + ": after cancel " + look.describe() + (look.nothingDone() ? ": OK"
+                : look.signOfAFill != null ? ": sign of a fill (" + look.signOfAFill + "), the bot would stop here: check the Tiger app"
+                : ": check the Tiger app"));
+        return look.nothingDone();
+    }
+
+    /**
+     * What Tiger's answers say about one test order. As in {@link Executor}, any sign of a fill is remembered: a filled quantity, a
+     * price or a commission. Nothing should fill here, so one sign in any answer fails the test, however clean the next one is.
+     */
+    private static final class Look {
+        private final Broker api;
+        private final long id;
+        private Broker.OrderState last;
+        private String signOfAFill;
+
+        Look(Broker api, long id) {
+            this.api = api;
+            this.id = id;
+        }
+
+        /** A failed question says nothing, so the order may still be working. */
+        void ask() {
+            try {
+                last = api.order(id);
+            } catch (RuntimeException e) {
+                last = null;
+            }
+            if (signOfAFill == null && last != null && last.mayHaveExecuted(id)) signOfAFill = describe();
+        }
+
+        boolean over() {
+            return last != null && last.id() == id && last.done();
+        }
+
+        boolean nothingDone() {
+            return signOfAFill == null && last != null && last.proof(id, 1) == Broker.OrderState.Proof.NOTHING_DONE;
+        }
+
+        String describe() {
+            return last == null ? "no answer about it" : "status " + last.status() + ", filled " + last.filled() + ", price " + last.avgPrice()
+                    + ", commission " + last.commission();
+        }
     }
 
     private void say(String s) {
