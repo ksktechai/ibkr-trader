@@ -28,6 +28,7 @@ The **backup app** copies it to your own Google Drive after every trading day. I
 ### On Google's website
 
 **1. Project and Drive API**
+
 1. Open [console.cloud.google.com](https://console.cloud.google.com), click the project picker at the top, then **New project**. Name: `taihoro-backup`.
 2. Search for **Google Drive API**, open it, click **Enable**.
 
@@ -37,6 +38,7 @@ The **backup app** copies it to your own Google Drive after every trading day. I
 > billing**, you are in the wrong place: go back.
 
 **2. Sign-in screen**
+
 1. Left menu > **OAuth consent screen** > **Get started**. App name `Taihoro Backup`, your email in both email boxes.
 2. Audience: **Personal** if it is offered, then skip step 3. Otherwise **External**.
 3. For External, open **Branding** and fill in the links Google insists on. You can use the pages of the public copy of this project:

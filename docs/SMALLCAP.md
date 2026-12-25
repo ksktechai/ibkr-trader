@@ -32,28 +32,28 @@ Every minute from 09:31 to 10:30 New York time:
    2x leveraged funds (RKLX, OKLL on the first morning) gap just because their underlying moves, so they're skipped
    and listed in the Telegram message.
 2. **Filter** each watched stock:
-   - up at least 20% since yesterday's close
-   - at least 500,000 shares traded before 09:30
-   - price still between 2 and 20 USD
+    - up at least 20% since yesterday's close
+    - at least 500,000 shares traded before 09:30
+    - price still between 2 and 20 USD
 3. **Signal**: the first 1-minute bar after the open that *closes* above the premarket high, on at least the
    average volume of the bars before it. If an earlier bar already closed above it, the stock is skipped for the
    day: no chasing.
 4. **Order**: a bracket, like every order this bot sends.
-   - entry: limit 0.5% above the signal bar's close; **cancelled if not filled within 5 minutes**
-   - stop: under the last three 1-minute lows, but never more than 6% below the entry
-   - target: 2 x the risk
-   - size: so the stop plus fees loses at most `max-loss-per-trade-usd` (60 USD now)
+    - entry: limit 0.5% above the signal bar's close; **cancelled if not filled within 5 minutes**
+    - stop: under the last three 1-minute lows, but never more than 6% below the entry
+    - target: 2 x the risk
+    - size: so the stop plus fees loses at most `max-loss-per-trade-usd` (60 USD now)
 5. Anything still open is sold at 15:50 (12:50 on half days), as before.
 6. **Several trades a day** (owner's choice, 2026-12-21), one position at a time:
-   - up to **10 filled trades** a day; an entry that doesn't fill doesn't count
-   - at most **20 orders** a day, filled or not (a backstop)
-   - **one order per stock per day**: if it expires, that stock is done (no chasing)
-   - no new order while the last entry is still waiting to fill
-   - **daily loss stop**: no new trades once the day's closed trades have lost two full losses. The limit is **USD 120**, and
-     the day ends once less than half a full loss (USD 30) of it is left, so 2 x 59.94 = 119.88 counts too
-   - every order must fit in *settled* cash; in a cash account a sale only settles the next day, so with
-     a small account expect 2-4 trades at most on a busy day
-   - the weekly loss limit (USD 160) still applies on top
+    - up to **10 filled trades** a day; an entry that doesn't fill doesn't count
+    - at most **20 orders** a day, filled or not (a backstop)
+    - **one order per stock per day**: if it expires, that stock is done (no chasing)
+    - no new order while the last entry is still waiting to fill
+    - **daily loss stop**: no new trades once the day's closed trades have lost two full losses. The limit is **USD 120**, and
+      the day ends once less than half a full loss (USD 30) of it is left, so 2 x 59.94 = 119.88 counts too
+    - every order must fit in *settled* cash; in a cash account a sale only settles the next day, so with
+      a small account expect 2-4 trades at most on a busy day
+    - the weekly loss limit (USD 160) still applies on top
 
 ### Worked example (from the tests)
 

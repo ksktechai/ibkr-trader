@@ -40,6 +40,7 @@ About 20 minutes in total.
 
 The file is called something like `tiger_openapi_config_demo.properties`. It contains your Tiger ID, licence, demo
 account and **private key**. Treat it like a password:
+
 - don't paste it into a chat, an email or an AI tool, and don't commit it;
 - don't screenshot the Developer Information page while the keys are visible. If you ever do, click **Regenerate**
   on that page and download the file again (the old key stops working).

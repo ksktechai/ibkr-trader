@@ -1,0 +1,32 @@
+/* The same colours as the diagrams: mint, black and orange. */
+:root {
+  --md-primary-fg-color: #111111;
+  --md-primary-fg-color--light: #333333;
+  --md-primary-fg-color--dark: #000000;
+  --md-primary-bg-color: #b8f4d2;
+  --md-primary-bg-color--light: #b8f4d2b3;
+  --md-accent-fg-color: #b45309;
+}
+[data-md-color-scheme="default"] {
+  --md-typeset-a-color: #0b6b3e !important; --md-accent-fg-color: #0b6b3e !important;
+  --md-accent-fg-color--transparent: #b8f4d280 !important;
+}
+[data-md-color-scheme="slate"] {
+  --md-typeset-a-color: #7fe3ac !important; --md-accent-fg-color: #7fe3ac !important;
+  --md-accent-fg-color--transparent: #7fe3ac1f !important;
+}
+.md-nav__link--active, .md-nav__link--active:hover { color: var(--md-typeset-a-color) !important; }
+
+/* Pictures are wide: keep them inside the page, with a thin frame. */
+.md-typeset img { border-radius: 6px; max-width: 100%; height: auto; }
+
+/* Home page: links as cards. */
+.md-typeset .cards > ul {
+  display: grid; gap: .8rem; margin: 1rem 0; padding: 0; list-style: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.md-typeset .cards > ul > li {
+  margin: 0; padding: .8rem 1rem; border: 1px solid var(--md-default-fg-color--lighter); border-radius: 8px;
+}
+.md-typeset .cards > ul > li p { margin: .2rem 0; }
+.md-typeset .cards > ul > li:hover { border-color: var(--md-typeset-a-color); }

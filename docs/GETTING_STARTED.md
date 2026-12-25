@@ -102,7 +102,7 @@ day. About 20 minutes to set up, with pictures: [BACKUP.md](BACKUP.md). Worth do
 
 ## Using an AI assistant on this repo
 
-[CLAUDE.md](../CLAUDE.md) holds the rules any assistant must follow here (the "Non-negotiables"): never weaken a
+[CLAUDE.md](https://github.com/ksktechai/ibkr-trader/blob/main/CLAUDE.md) holds the rules any assistant must follow here (the "Non-negotiables"): never weaken a
 safety check without the owner's OK, no AI in the order path, never place orders on a live account from a dev
 session, never print or commit credentials, tests with every change. In your copy, **you are the owner**. Its
 "Current status" section is the original author's history; replace it with your own as you go.

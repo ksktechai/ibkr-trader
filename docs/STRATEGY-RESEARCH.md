@@ -38,18 +38,18 @@ nothing (cautious: T-bills paid 0-5% in these years). Results are reported in do
   and only new names are bought (the freed cash split equally among them); held names are not resized, which keeps
   fees down at USD 1,000. Fractional shares (IBKR offers them for US ETFs), one order per change.
 - **Variants, all reported, judged only on A1:**
-  - **A1** as above (Faber / Quantpedia).
-  - **A2** A1 plus Faber's trend filter: if SPY closes below its 210-day average (about 10 months) on the signal
-    day, hold cash until it is back above.
-  - **A3** A1 with a 126-day (6-month) lookback.
+    - **A1** as above (Faber / Quantpedia).
+    - **A2** A1 plus Faber's trend filter: if SPY closes below its 210-day average (about 10 months) on the signal
+      day, hold cash until it is back above.
+    - **A3** A1 with a 126-day (6-month) lookback.
 - **Benchmarks:** SPY buy and hold; the nine sectors equally weighted, rebalanced monthly, same costs (momentum has
   to beat simply owning all sectors, not only SPY).
 - **PASS (A1, 2001-2021, after costs), all four:**
-  1. CAGR above SPY's AND above the equal-weight sectors'.
-  2. Monte Carlo: monthly excess return over SPY resampled in 12-month blocks, 2,000 runs, fixed seed: the
-     cautious (5th percentile) average yearly excess is above zero.
-  3. Excess over SPY positive in at least 4 of the 7 three-year blocks.
-  4. Max drawdown no more than 5 points worse than SPY's.
+    1. CAGR above SPY's AND above the equal-weight sectors'.
+    2. Monte Carlo: monthly excess return over SPY resampled in 12-month blocks, 2,000 runs, fixed seed: the
+       cautious (5th percentile) average yearly excess is above zero.
+    3. Excess over SPY positive in at least 4 of the 7 three-year blocks.
+    4. Max drawdown no more than 5 points worse than SPY's.
 - **Expected before running:** FAIL on 1 or 2 (see the Quantpedia out-of-sample run above).
 
 ### Amendment 1 to A (2026-12-23, before any 2001-2021 data was downloaded)
@@ -67,11 +67,11 @@ to pay the 0.40 USD minimum fee on nine small resizes every month: about USD 200
 - **Universe:** SPY (primary), QQQ, IWM, DIA, each run on its own with USD 1,000.
 - **Benchmark:** buy and hold of the same ETF.
 - **PASS (2001-2021, after costs):** SPY passes all four, and at least 3 of the 4 ETFs have a positive average trade:
-  1. At least 100 trades.
-  2. Average trade above zero and the Monte Carlo cautious (5%) average trade above zero (whole weeks resampled,
-     the existing `MonteCarlo`).
-  3. Return per drawdown (CAGR / max drawdown) at least that of buying and holding the same ETF.
-  4. Positive return in at least 4 of the 7 three-year blocks.
+    1. At least 100 trades.
+    2. Average trade above zero and the Monte Carlo cautious (5%) average trade above zero (whole weeks resampled,
+       the existing `MonteCarlo`).
+    3. Return per drawdown (CAGR / max drawdown) at least that of buying and holding the same ETF.
+    4. Positive return in at least 4 of the 7 three-year blocks.
 - **Expected before running:** a positive average trade is likely (this is a well-known effect), but the cautious
   check and beating buy-and-hold per unit of drawdown are uncertain, and it failed on 2022-24.
 

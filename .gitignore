@@ -9,3 +9,4 @@ lib/*.jar
 .vscode/
 .DS_Store
 reports/
+site/

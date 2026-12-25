@@ -33,6 +33,7 @@ By year, bracket exits (07:27 run): 2024 +91.40, **2025 −482.42**, 2026 +844.7
 2025 −836.60, 2026 +662.59 (`orb-by-year-computed.csv` has every run).
 
 What a reviewer should know:
+
 - **Settings were tuned on 2026** (5-minute range, no target, 09:35 start were chosen after the 1-year runs).
   The 3-year result depends on 2026; 2025 loses in every exit style. Treat 2026 as in-sample.
 - The 06:55 run's download stopped early (IBKR nightly reset), so it has fewer NBIS days than the 07:27 run.
@@ -92,6 +93,7 @@ test 2025 onwards. Costs 0.01/share each way. PASS rule fixed before the run: tr
 | QQQ | chart exit, no target | 746 | +0.065 | 488 | +0.007 | 1.03 | −0.06 | +3.5% | WEAK |
 
 Interpretation recorded in the project (2026-12-23), after the test:
+
 - His exact rules: no edge on IWM (57% wins on the share price vs the post's 78% on options).
 - The one PASS (QQQ up only) is 1 of 12 tries. By year (`range-study-by-year-computed.csv`, looked at after the
   test): 2022 −0.036R (the only falling year), 2023 +0.034, 2024 +0.053, 2025 +0.131, 2026 +0.087. Up-only was the
@@ -118,6 +120,7 @@ stop ≤ 6%, target 2R, entry 09:31-10:30, unfilled entries cancelled after 5 mi
 ### 5a. Monthly put credit spreads (30-45 days)
 SPY/QQQ/IWM, short ≈ 30 delta (from live prices since 2026-12-24), 3 wide since 2026-12-23 (before: 5, IWM 3), credit ≥ 20% of width, only above the 20-day average; exit at 50%
 profit, 2× credit loss, or 21 days left. Rules revision "2026-12-22 real prices".
+
 - **Open:** SPY 715/710 put spread, expiry 2027-01-29, opened 2026-12-22 (short 9.00, long 7.65 → credit 1.35,
   fees 6.05). QQQ 657/652, same expiry (short 13.63, long 12.16 → credit 1.47, fees 6.05). IWM: no entry (IWM 266.03 was below its 20-day average 268.56).
 - **Closed trades: none.** No scorecard yet. **No backtest exists** (option chains: 1 day).
@@ -136,6 +139,7 @@ drawdown ≤ 6%.
 2025 +21.0%, 2026 +10.9%.
 
 ## 7. What the reviewer can and cannot check with this export
+
 - Can recompute: every ORB and range-study number (trades CSVs + the 5-minute bars in `market-data/ibkr-5min/`),
   buy-and-hold, and the daily research from `market-data/daily/` with the source in `configuration/source-at-HEAD.zip`.
 - Cannot: any options result (no closed trades, one day of chains), small-cap performance (no fills), daily
@@ -143,6 +147,7 @@ drawdown ≤ 6%.
 
 ## 8. Added after the export: pre-registered ETF research (2026-12-23)
 Judged on 2001-2021, never examined before; rules committed first (docs/STRATEGY-RESEARCH.md).
+
 - **Sector momentum (A1, 12-month top 3 of 9 SPDRs): FAIL.** USD 1,000 → 3,652.97 (+6.4%/yr, max drawdown 48%)
   vs SPY 4,873.14 (+7.8%/yr, 55%). The trend-filter variant (information only) matched SPY's return with 23%
   drawdown; not adopted (post-hoc, and weaker in 2022-26).

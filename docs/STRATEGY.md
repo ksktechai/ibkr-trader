@@ -78,6 +78,7 @@ Fees are IBKR Pro Fixed: USD 0.005 a share, minimum USD 1 per order.
 ### 5. Getting out
 
 Whichever comes first:
+
 - the **target** is hit: profit of about 2R;
 - the **stop** is hit: loss of about USD 15;
 - **15:50**: anything still open is sold at market (10 minutes before an early close on half days).
@@ -97,9 +98,11 @@ SOXL on an imaginary Tuesday.
 **Monday:** high 30.20, close 29.50. Usual first-15-minute volume: 150,000 shares.
 
 **Tuesday 09:30:** opens at 30.10.
+
 - Gap: (30.10 − 29.50) / 29.50 = **+2.0%**. Above 1%. ✓
 
 **09:30–09:45** (the opening range): high **31.20**, low **30.40**, volume 300,000.
+
 - Volume: 300,000 / 150,000 = **2.0×**. Above 1.5×. ✓
 - Price above Monday's high of 30.20. ✓
 
@@ -203,6 +206,7 @@ market period and a small sample. The question is whether the signal itself has 
 here trades; IWM, SPY and QQQ are study symbols only.
 
 **Rules, fixed before the first run** (`RangeBreakoutStudy`, measured on the share price, in R = entry-to-stop):
+
 - Range: high and low of the first N minutes from 9:30 New York.
 - Signal: the first 5-minute bar after the range that closes above the high (long) or below the low (short), starting
   before 12:00. Entry at the next bar's open, so the signal bar's close is never used for the entry price.
@@ -230,6 +234,7 @@ docker compose run --rm -e BACKTEST=true -e BACKTEST_STUDY=range -e BACKTEST_DAY
 docker compose run --rm --entrypoint sh ibkr-trader -c 'cat /app/data/backtest/range-study-*.txt'
 ```
 **Result (run 23 Dec 2026, Dec 2021 - Dec 2026): 1 of 12 passed, and that one is probably the bull market.**
+
 - His rules on IWM: no edge in either period (avg -0.011R train, -0.006R test, 57% wins, not the post's 78%).
 - The one PASS is QQQ, up only: +0.108R a trade in the test years, but +0.015R (PF 1.04) in 2022-24. Up-only was the
   best version on all three ETFs, and only in 2025-26, while SPY rose 24%: that looks like riding the market, not a

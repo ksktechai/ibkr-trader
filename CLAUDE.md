@@ -194,6 +194,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Drills 2026-12-25 (docs/restart-and-restore, merged to main 2026-12-25, owner OK): Mac restart OK once Docker Desktop's "start when you sign in" was ticked (five containers back,
    journal kept; needs a sign-in, owner keeps the password); backup of 24 Dec downloaded and unpacked, all 13875 files. Open: restart while holding shares,
    a copy put back into a running installation.
+   Website of docs/ (docs/website, merged to main 2026-12-25, owner OK; docs/WEBSITE.md): zensical.toml + .github/workflows/website.yml, publishes only from the public repo.
+   Lists in docs/ need a blank line before them and 4 spaces for nested ones, or the site shows them as text. New guides go in the menu too.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
