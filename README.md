@@ -1,5 +1,7 @@
 # taihoro-trader
 
+**Easier to read as a website: <https://ksktechai.github.io/ibkr-trader/>** (all the guides, with a menu and search).
+
 > **Personal experiment, not financial advice.** Paper trading only; no proven edge. Trading involves risk of loss.
 > The IBKR TWS API jar is not included: download it from Interactive Brokers (see "IBKR API jar" below).
 > MIT licence, see [LICENSE](LICENSE).

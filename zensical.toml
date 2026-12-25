@@ -9,6 +9,7 @@ docs_dir = "docs"
 site_dir = "site"
 use_directory_urls = false      # the guides' pictures use paths that only work this way
 extra_css = ["assets/site.css"]
+extra_javascript = ["assets/site.js"]
 nav = [
   { "Home" = "index.md" },
   { "Start here" = [
@@ -50,7 +51,7 @@ nav = [
 
 [project.theme]
 language = "en"
-font = false                    # the reader's own fonts: nothing is loaded from other websites
+font = false                    # the reader's own fonts: no fonts are loaded from other websites
 features = [
   "content.code.copy",
   "navigation.footer",

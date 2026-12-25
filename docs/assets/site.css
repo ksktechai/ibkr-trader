@@ -30,3 +30,7 @@
 }
 .md-typeset .cards > ul > li p { margin: .2rem 0; }
 .md-typeset .cards > ul > li:hover { border-color: var(--md-typeset-a-color); }
+
+/* Pictures that open full size (site.js). */
+.md-typeset a.zoom { cursor: zoom-in; }
+.md-typeset a.zoom:focus-visible { outline: 3px solid var(--md-typeset-a-color); outline-offset: 3px; }
