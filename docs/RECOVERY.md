@@ -42,3 +42,14 @@ Also: several executions of one order, IBKR's corrections, partly filled exits, 
 - A stop, target or closing order that fills partly and keeps working is booked when it ends, not piece by piece.
 - Shares sold by hand are reported, not booked: the bot doesn't know that price.
 - The journal is one file. The optional backup app copies it once a day ([BACKUP.md](BACKUP.md)); trades of the last 7 days come back from IBKR.
+
+## Orders bought in parts
+
+IBKR often fills one order in pieces: RGP came as 300 + 100 + 61 shares on 24 Dec 2026. Its log shows that IBKR sizes
+the stop-loss to the shares bought so far (300, then 400, then 461).
+
+| What happens | What the bot does |
+|---|---|
+| Only a part is bought before the order expires | Books what was bought; it counts as one trade |
+| The stop sells the first part while the rest still waits | Books the sale, and adds its result once the buy has ended, so the loss counts for the daily limit. No other stock is bought in between |
+| The shares are left without a stop, or with one of the wrong size | `ALERT NO STOP` / `ALERT WRONG STOP`. Not seen so far; what IBKR does with the stop when the rest expires is still to be watched on paper |

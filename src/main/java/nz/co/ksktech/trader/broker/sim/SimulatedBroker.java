@@ -137,6 +137,20 @@ public class SimulatedBroker implements BrokerGateway {
         return working.getOrDefault(symbol, 0);
     }
 
+    private final Map<String, Long> stops = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The stop covers what is held, unless a test says otherwise. */
+    @Override
+    public long stopQuantity(String symbol) {
+        if (stops.containsKey(symbol)) return stops.get(symbol);
+        return workingOrders(symbol) == 0 ? 0 : positions.stream()
+                .filter(p -> p.instrument().symbol().equals(symbol)).mapToLong(Position::quantity).sum();
+    }
+
+    public void setStopQuantity(String symbol, long shares) {
+        stops.put(symbol, shares);
+    }
+
     @Override
     public int cancelBotOrders(String symbol) {
         int n = working.getOrDefault(symbol, 0);

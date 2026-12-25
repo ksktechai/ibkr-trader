@@ -104,6 +104,8 @@ The first time it starts, it may also answer the `hello` you sent in Step 2 with
 | `WARNING: IBKR connection LOST ...` / `IBKR connection restored.` | The link to IB Gateway dropped / came back |
 | `Found in IBKR's records: Filled: bought ...` | A fill the bot missed (restart, lost connection), now booked ([RECOVERY.md](RECOVERY.md)) |
 | `NO NEW TRADES yet: IBKR's records ... can't be read` | After a reconnect IBKR hasn't answered yet; tries again every minute |
+| `ALERT NO STOP: the bot holds 300 RGP, but IBKR has a stop-loss for 0 ...` | Shares without protection (checked every 5 minutes). The bot only reports it and sells before the close as always; look in IBKR |
+| `ALERT WRONG STOP: the bot holds 300 RGP, but its stop-loss would sell 461` | The stop doesn't match the shares held; look in IBKR |
 | `CHECK SOXL: the bot's journal says it holds 15, IBKR shows 0 ...` | Account and journal differ, e.g. you sold by hand |
 | `Backup to Google Drive (2026-12-24) saved: ...` / `BACKUP FAILED ...` | The backup app, if switched on ([BACKUP.md](BACKUP.md)) |
 | `The sale of 15 SOXL before the close never happened ...` | The bot stopped before sending it; the shares are sold at the next close-out |

@@ -23,7 +23,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Duplicate order prevention | 🟡 | One order per stock per day, bot tags; no idempotency key across restarts |
 | Startup reconciliation | 🟡 | Open orders and executions read after every (re)connect, missed fills booked once, no new entry before that ([RECOVERY.md](RECOVERY.md)). Open: drill on the real paper gateway |
 | Order lifecycle recovery | 🟡 | Entry expiry, cancel-stale backup; crashes mid-order tested on the simulated broker (`RestartRecoveryTest`), not yet on paper |
-| Partial fill protection | 🟡 | Final partial entries and exits booked; real commissions not read yet (P1-01) |
+| Partial fill protection | 🟡 | Final partial entries and exits booked, a stop that sells before the buy ends counted, missing or wrong-sized stops reported (RECOVERY.md); real commissions not read yet (P1-01) |
 | Tiger aggregate risk | 🟡 | 1 spread open at a time; weekly limit counts open spreads (2026-12-23). Open: scorecard drawdown gate (8% = USD 160) is smaller than one spread's worst case (~USD 250): owner decision |
 | Unexpected overnight positions | ✅ | 09:20 tidy-up, close-out of bot shares (7 days); Tiger HALTs on unexpected positions |
 | `/resume` cannot clear a risk halt on live | ❌ | P1-04 |

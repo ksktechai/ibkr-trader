@@ -14,7 +14,7 @@ sequenceDiagram
         St-->>E: no
     else breakout
         St-->>E: entry, stop, target
-        E->>B: USD cash?
+        B-->>E: USD cash (asked once a day,<br/>IBKR sends changes by itself)
         E->>R: shares + all safety rules
         alt every rule passes
             E->>B: bracket order<br/>buy + target + stop<br/>(entry expires 11:30)

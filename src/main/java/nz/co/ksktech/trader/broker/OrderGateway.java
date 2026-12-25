@@ -41,6 +41,9 @@ public interface OrderGateway {
     /** The bot's OWN orders for this symbol that are still working: not filled, cancelled or rejected. */
     int workingOrders(String symbol);
 
+    /** How many shares the bot's own working stop-loss orders for this symbol would sell; 0 = no stop. */
+    long stopQuantity(String symbol);
+
     /** Cancels the bot's own working orders for this symbol, and nothing else. Returns how many cancels were sent. */
     int cancelBotOrders(String symbol);
 

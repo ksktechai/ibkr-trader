@@ -438,7 +438,8 @@ public class TradingEngine {
     private boolean entryPending(LocalDate day, Instant now) {
         long wait = 60L * (cfg.smallcap().entryExpiryMinutes() + 1);
         return nz.co.ksktech.trader.reconcile.PaperDay.from(journal.readAll(), day, zone).trades().stream()
-                .anyMatch(t -> "not filled yet".equals(t.outcome()) && now.isBefore(t.sentAt().plusSeconds(wait)));
+                // bought in parts and already sold by its stop, while the rest of the order still waits
+                .anyMatch(t -> ("not filled yet".equals(t.outcome()) || t.filledAt() == null && t.exitAt() != null) && now.isBefore(t.sentAt().plusSeconds(wait)));
     }
 
     private final Set<String> notifiedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -659,20 +660,52 @@ public class TradingEngine {
     private String bookEntry(OrderUpdate u, long quantity, Instant time, boolean partial) {
         journal.record(new JournalEvent(time, JournalEvent.Type.ENTRY_FILLED, u.symbol(), quantity,
                 u.averagePrice(), null, null, null, "order " + u.orderId() + (partial ? ", partial, rest cancelled" : "")));
-        // Partly filled when the window closed: the shares bought keep their stop and target.
-        return partial ? "Partly filled: bought %d %s at %s; the rest was cancelled %s."
+        String earlier = bookEarlierSales(u.symbol(), time);
+        // Partly filled when the window closed: the shares bought should keep their stop and target (checkStops).
+        return (partial ? "Partly filled: bought %d %s at %s; the rest was cancelled %s."
                 .formatted(quantity, u.symbol(), u.averagePrice(), entryDeadline())
-                : "Filled: bought %d %s at %s".formatted(quantity, u.symbol(), u.averagePrice());
+                : "Filled: bought %d %s at %s".formatted(quantity, u.symbol(), u.averagePrice())) + earlier;
+    }
+
+    /**
+     * An order can be bought in parts, and its stop can sell those before the buy is over. Such a sale is booked
+     * without a result, because the buying price is only reported at the end of the buy. Adds the result then, as a
+     * line for 0 shares, so the loss counts for the day's limit. Returns what to add to the message.
+     */
+    private String bookEarlierSales(String symbol, Instant time) {
+        List<JournalEvent> since = sinceLastOrder(journal.readAll(), symbol);
+        BigDecimal entryPrice = FillRecovery.entryPrice(since, symbol);
+        StringBuilder message = new StringBuilder();
+        for (JournalEvent sale : since) {
+            if (sale.type() != JournalEvent.Type.EXITED || sale.pnl() != null || entryPrice == null
+                    || sale.price() == null || sale.quantity() == null || sale.quantity() <= 0) continue;
+            String detail = sale.detail() + ", result";
+            if (since.stream().anyMatch(e -> detail.equals(e.detail()))) continue;   // added before
+            BigDecimal pnl = result(entryPrice, sale.price(), sale.quantity());
+            journal.record(new JournalEvent(time, JournalEvent.Type.EXITED, symbol, 0L, sale.price(), null, null, pnl, detail));
+            message.append(" The earlier sale of %d at %s made about %s$%s after fees.".formatted(sale.quantity(),
+                    sale.price(), pnl.signum() < 0 ? "-" : "+", pnl.abs()));
+        }
+        return message.toString();
+    }
+
+    /** This stock's journal lines from the bot's last buy order on, so an older trade's price is never used. */
+    private static List<JournalEvent> sinceLastOrder(List<JournalEvent> journal, String symbol) {
+        List<JournalEvent> mine = journal.stream().filter(e -> symbol.equals(e.symbol())).toList();
+        int sent = 0;   // no buy order in the journal: all of it
+        for (int k = 0; k < mine.size(); k++) if (mine.get(k).type() == JournalEvent.Type.ENTRY_SUBMITTED) sent = k;
+        return mine.subList(sent, mine.size());
+    }
+
+    private BigDecimal result(BigDecimal entryPrice, BigDecimal exitPrice, long quantity) {
+        return exitPrice.subtract(entryPrice).multiply(BigDecimal.valueOf(quantity))
+                .subtract(commissions.roundTrip(quantity, entryPrice, exitPrice))
+                .setScale(2, java.math.RoundingMode.HALF_UP);
     }
 
     private String bookExit(OrderUpdate u, long quantity, Instant time, boolean partial, List<JournalEvent> known) {
-        BigDecimal entryPrice = FillRecovery.entryPrice(known, u.symbol());
-        BigDecimal pnl = null;
-        if (entryPrice != null) {
-            pnl = u.averagePrice().subtract(entryPrice).multiply(BigDecimal.valueOf(quantity))
-                    .subtract(commissions.roundTrip(quantity, entryPrice, u.averagePrice()))
-                    .setScale(2, java.math.RoundingMode.HALF_UP);
-        }
+        BigDecimal entryPrice = FillRecovery.entryPrice(sinceLastOrder(known, u.symbol()), u.symbol());
+        BigDecimal pnl = entryPrice == null ? null : result(entryPrice, u.averagePrice(), quantity);
         journal.record(new JournalEvent(time, JournalEvent.Type.EXITED, u.symbol(), quantity,
                 u.averagePrice(), null, null, pnl, roleName(u.role()) + " order " + u.orderId()
                 + (partial ? ", partial, rest cancelled" : "")));
@@ -768,7 +801,38 @@ public class TradingEngine {
     /** Every 5 minutes on trading days: make sure the IBKR link is up, and say so when it drops or recovers. */
     public synchronized void heartbeat() {
         if (!tradingEnabled) return;
-        if (ensureConnected()) recover();   // also finds a fill whose report got lost while connected
+        if (ensureConnected() && recover()) checkStops();   // recover also finds a fill whose report got lost
+    }
+
+    /**
+     * Are the bot's shares covered by a stop for exactly that many shares? IBKR sizes the stop to what was bought, but
+     * what it does when the rest of a part-filled order expires hasn't been seen yet. Reports only: it places,
+     * changes and cancels nothing, and the close-out sells the shares as always.
+     */
+    private void checkStops() {
+        LocalDate today = today();
+        if (!clock.instant().atZone(zone).toLocalTime().isBefore(flattenTime())) return;
+        try {
+            for (var e : botShares(today.minusDays(OWNERSHIP_DAYS), today).entrySet()) {
+                String sym = e.getKey();
+                if (e.getValue() <= 0) continue;
+                long stop = broker.stopQuantity(sym);   // before the holdings: a stop filling now leaves none
+                long held = broker.positions().stream().filter(p -> p.instrument().symbol().equals(sym))
+                        .mapToLong(Position::quantity).sum();
+                long mine = Math.min(held, e.getValue());
+                if (mine <= 0 || stop == mine) continue;
+                if (stop < mine) {
+                    notifyOnce("no-stop|" + today + "|" + sym, ("ALERT NO STOP: the bot holds %d %s, but IBKR has a stop-loss "
+                            + "for %d. The rest is not protected until the bot sells before the close. Check it in IBKR.")
+                            .formatted(mine, sym, stop));
+                } else {
+                    notifyOnce("big-stop|" + today + "|" + sym, ("ALERT WRONG STOP: the bot holds %d %s, but its stop-loss "
+                            + "would sell %d. Check it in IBKR.").formatted(mine, sym, stop));
+                }
+            }
+        } catch (RuntimeException e) {
+            error("checking stops", e);
+        }
     }
 
     /** Called every minute in the afternoon: closes everything 10 minutes before today's close, once. */

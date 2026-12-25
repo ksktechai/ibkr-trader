@@ -130,6 +130,7 @@ src/main/resources/application.yaml   every tunable number
 
 ```bash
 mvn test                 # unit tests with the simulated broker
+mvn -Pibkr test          # the same, plus the IBKR code against a stand-in gateway (needs lib/TwsApi.jar; every Docker build runs it)
 mvn quarkus:dev          # starts with broker=sim; nothing is sent anywhere
 ```
 

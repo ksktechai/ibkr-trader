@@ -14,6 +14,8 @@ sequenceDiagram
             A->>A: print [check] lines, exit, no orders
         else normal run
             A->>G: connect
+            A->>G: USD cash? (asked once, line stays open)
+            G-->>A: balance now, and every change after
             A->>A: start the daily schedule
         end
     end

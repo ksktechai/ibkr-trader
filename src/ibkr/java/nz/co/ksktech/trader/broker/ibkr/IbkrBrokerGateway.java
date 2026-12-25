@@ -111,6 +111,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private record Raw(String id, int orderId, String symbol, boolean buy, long quantity, BigDecimal price, String time) { }
     /** How far back to ask; IBKR keeps at most a week. */
     private static final int EXECUTION_DAYS = 7;
+    /** Shares each order can still trade, as IBKR last said. IBKR sizes a bracket's stop to the shares bought so far. */
+    private final Map<Integer, Long> remaining = new ConcurrentHashMap<>();
     /** Last IB error text per order, attached to cancel/reject reports. */
     private final Map<Integer, String> lastError = new ConcurrentHashMap<>();
     private volatile java.util.function.Consumer<OrderUpdate> listener = u -> { };
@@ -127,11 +129,37 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
 
     // ---------------------------------------------------------------- BrokerGateway
 
+    /** Reads the socket, and handles the messages, of the current connection. */
+    private Thread readerThread;
+    private Thread pumpThread;
+
+    /**
+     * Waits until the previous connection's two threads have ended. On a quick reconnect the old reader could still
+     * hang up (the new connection, by then), and the old message thread shares its wake-up signal with the new one:
+     * it would swallow signals and leave the new connection's answers unread for 30 seconds.
+     */
+    private void stopReader() {
+        Thread old = pumpThread;
+        try {
+            if (readerThread != null) readerThread.join(2000);
+            for (int k = 0; old != null && old.isAlive() && k < 100; k++) {
+                signal.issueSignal();
+                old.join(20);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (old != null && old.isAlive() || readerThread != null && readerThread.isAlive()) throw new IllegalStateException("the previous IBKR connection is still closing");
+        pumpThread = null;
+        readerThread = null;
+    }
+
     @Override
     public synchronized void connect() {
         if (client.isConnected()) return;
         forgetSummary();
         client.eDisconnect();  // clear any half-open socket left by a gateway restart
+        stopReader();
         nextIdFuture = new CompletableFuture<>();
         String wid = WireLog.nextId("ibkr");
         long start = System.nanoTime();
@@ -143,6 +171,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         }
         EReader reader = new EReader(client, signal);
         reader.start();
+        readerThread = reader;
         Thread pump = new Thread(() -> {
             while (client.isConnected()) {
                 signal.waitForSignal();
@@ -155,6 +184,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         }, "ib-reader");
         pump.setDaemon(true);
         pump.start();
+        pumpThread = pump;
         orderIds.set(await(nextIdFuture, "nextValidId"));
         syncOpenOrders();
         WireLog.in(wid, start, "connected, account %s, next order id %d, server version %d"
@@ -507,6 +537,18 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         return n;
     }
 
+    @Override
+    public long stopQuantity(String symbol) {
+        long n = 0;
+        for (var e : tracked.entrySet()) {
+            if (e.getValue().role() == OrderUpdate.Role.STOP_LOSS && e.getValue().symbol().equals(symbol)
+                    && working(e.getKey())) {
+                n += remaining.getOrDefault(e.getKey(), 0L);
+            }
+        }
+        return n;
+    }
+
     /** Cancels the bot's own working orders for one symbol. Never a global cancel: other orders are not the bot's. */
     @Override
     public synchronized int cancelBotOrders(String symbol) {
@@ -763,6 +805,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         o.orderRef(ORDER_TAG);                 // marks the order as the bot's, for recovery after a restart
         if (account != null) o.account(account);
         tracked.put(o.orderId(), new Tracked(role, c.symbol()));
+        remaining.put(o.orderId(), new BigDecimal(o.totalQuantity().toString()).longValue());
         WireLog.out("ibkr#order" + o.orderId(), endpoint + " placeOrder %s %s %s %s qty=%s lmt=%s aux=%s parent=%d tif=%s transmit=%s"
                 .formatted(role.name().toLowerCase().replace('_', '-'), o.getAction(), c.symbol() + "@" + c.primaryExch() + "/" + c.currency(), o.getOrderType(),
                         o.totalQuantity(), o.lmtPrice(), o.auxPrice(), o.parentId(), o.getTif(), o.transmit()));
@@ -822,6 +865,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         }
         listedOpen.add(orderId);
         gone.remove(orderId);
+        // After a restart: until the status that follows says how much is left.
+        remaining.putIfAbsent(orderId, new BigDecimal(order.totalQuantity().toString()).longValue());
         OrderUpdate.Role role = order.getAction().equals("BUY") ? OrderUpdate.Role.ENTRY
                 : order.getOrderType().equals("STP") ? OrderUpdate.Role.STOP_LOSS
                 : order.getOrderType().equals("MKT") ? OrderUpdate.Role.CLOSE : OrderUpdate.Role.TAKE_PROFIT;
@@ -936,13 +981,14 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     }
 
     @Override
-    public void orderStatus(int orderId, String status, Decimal filled, Decimal remaining, double avgFillPrice,
+    public void orderStatus(int orderId, String status, Decimal filled, Decimal leftover, double avgFillPrice,
                             long permId, int parentId, double lastFillPrice, int clientId, String whyHeld,
                             double mktCapPrice) {
         WireLog.LOG.infof("<<< [ibkr#order%d] status=%s filled=%s remaining=%s avgPrice=%s parent=%d%s", orderId, status,
-                filled, remaining, avgFillPrice, parentId, whyHeld == null || whyHeld.isEmpty() ? "" : " whyHeld=" + whyHeld);
+                filled, leftover, avgFillPrice, parentId, whyHeld == null || whyHeld.isEmpty() ? "" : " whyHeld=" + whyHeld);
         long done = new BigDecimal(filled.toString()).longValue();
-        long left = new BigDecimal(remaining.toString()).longValue();
+        long left = new BigDecimal(leftover.toString()).longValue();
+        remaining.put(orderId, left);
         switch (status) {
             case "Filled" -> {
                 if (left == 0) report(orderId, OrderUpdate.Status.FILLED, done, BigDecimal.valueOf(avgFillPrice));

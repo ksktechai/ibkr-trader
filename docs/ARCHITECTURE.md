@@ -51,6 +51,8 @@ Only your chat ID is obeyed. Commands: `/status`, `/cash`, `/pause`, `/resume`, 
 
 ## 8. Startup and the read-only check
 The mode guard refuses to start if paper/live and the port disagree. `CHECK_ONLY=true` looks but never trades.
+The bot asks IBKR for the cash balance once per connection and keeps that request open; IBKR then sends every change by
+itself, about every three minutes. Asking anew each time fails: IBKR refuses the third request on a connection.
 
 <img src="diagrams/8-startup.png" width="781" alt="Startup sequence">
 
