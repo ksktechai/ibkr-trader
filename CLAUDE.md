@@ -180,7 +180,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Also copies reports/DATE.txt (the daily reports with the logs, nothing else from that folder): backup/reports, merged to main 2026-12-24, owner OK.
    No database for now: files are the source.
    First real-time session 2026-12-24 (fix/session-24dec, merged to main 2026-12-25, owner OK): RGP -59.94. Found: IBKR refuses the 3rd reqAccountSummary per
-   connection even when cancelled, so only ONE buy a day was possible: account() now uses reqAccountUpdates (summary = fallback).
+   connection even when cancelled, so only ONE buy a day was possible: first fix (reqAccountUpdates) failed on the
+   real gateway 2026-12-25: it answers without cash balances. fix/account-standing-request (merged to main 2026-12-25, owner OK): one summary per connection, kept open,
+   IBKR pushes changes (~3 min); asked again only after a reconnect. Never go back to one request per lookup.
    reqPnL is in the account's BASE currency: converted with USD:ExchangeRate, else the bot's own figure. DailyLossStop: day ends when
    less than half a full loss is left (engine + SmallCapReplay). Collector: 12:30 snapshot on half days. Tried against a fake gateway only.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
