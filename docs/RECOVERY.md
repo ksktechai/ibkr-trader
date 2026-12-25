@@ -33,6 +33,26 @@ Every line is a test in `RestartRecoveryTest` (simulated broker) or `TradeJourna
 
 Also: several executions of one order, IBKR's corrections, partly filled exits, and a fill from yesterday counted for yesterday.
 
+## When the gateway loses IBKR
+
+There are two links: the bot to the gateway, and the gateway to IBKR. The second can break while the first is fine. The bot used to say
+"connected" then. Now it listens to the gateway's own messages (1100 and 2110: broken, 1101 and 1102: back).
+
+| | While IBKR is out of reach |
+|---|---|
+| Buying | Stops at once. Checked every minute and again right before an order: the gateway could keep an order and send it later, at a bad moment |
+| Your shares | The stop-loss and target are at IBKR and keep working |
+| Selling before the close | Still tried, and you get a warning to look in the IBKR app |
+| Telegram | One message if it lasts more than a minute (seen by the 5-minute check), one when it is back |
+| `/status` | `gateway up, but IBKR UNREACHABLE since 10:02 New York` |
+| Afterwards | IBKR's records are read again before the next buy, also after a break of seconds |
+
+The bot also ignores a price bar with a price of 0 or below. If that is yesterday's daily bar, it leaves the stock alone, because yesterday's close would be
+wrong.
+
+**Can't be seen:** a gateway that has lost IBKR and doesn't say so. The bot still refuses old price bars, so it doesn't buy on old prices.
+Tested against a stand-in gateway (`LinkLostTest`, `IbkrBrokerGatewayTest`), not yet seen on the real one.
+
 ## Limits
 
 - **Tried on the simulated broker and against a small fake gateway, not yet against the real IB Gateway.** To do on paper: restart the trader while it

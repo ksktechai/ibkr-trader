@@ -17,6 +17,19 @@ public interface MarketData {
 
     boolean isConnected();
 
+    /**
+     * Since when the gateway has been without its own line to the broker, or empty if all is well as far as it said.
+     * {@link #isConnected()} only covers the way from here to the gateway, and stays true meanwhile.
+     */
+    default java.util.Optional<java.time.Instant> linkLostSince() {
+        return java.util.Optional.empty();
+    }
+
+    /** How often that line has broken so far. A change means something may have been missed, even if it is back. */
+    default int linkBreaks() {
+        return 0;
+    }
+
     /** Daily bars, oldest first, ending with the last completed session. */
     List<Candle> dailyBars(Instrument instrument, int days);
 

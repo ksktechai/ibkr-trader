@@ -47,6 +47,7 @@ public class SimulatedBroker implements BrokerGateway {
         connectCalls++;
         if (refuseConnect) throw new IllegalStateException("cannot connect to IB Gateway (simulated)");
         connected = true;
+        linkLostSince = null;
     }
 
     @Override
@@ -295,6 +296,29 @@ public class SimulatedBroker implements BrokerGateway {
         connected = false;
     }
 
+    private volatile Instant linkLostSince;
+    private volatile int linkBreaks;
+
+    /** The gateway still answers, but says it has lost IBKR. */
+    public void loseLink(Instant since) {
+        if (linkLostSince == null) linkBreaks++;
+        linkLostSince = since;
+    }
+
+    public void restoreLink() {
+        linkLostSince = null;
+    }
+
+    @Override
+    public java.util.Optional<Instant> linkLostSince() {
+        return java.util.Optional.ofNullable(linkLostSince);
+    }
+
+    @Override
+    public int linkBreaks() {
+        return linkBreaks;
+    }
+
     public void refuseConnect(boolean refuse) {
         refuseConnect = refuse;
     }
@@ -351,6 +375,7 @@ public class SimulatedBroker implements BrokerGateway {
         flattenCalls = 0;
         connectCalls = 0;
         refuseConnect = false;
+        linkLostSince = null;
     }
 
     // ---- small-cap support for tests: a canned scan and extended-hours bars

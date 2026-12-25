@@ -91,6 +91,12 @@ public class TradingEngine {
      */
     private volatile boolean recovered;
     private volatile boolean connectionLostAlerted;
+    /** The owner was told that the gateway has lost IBKR (and not yet that it is back). */
+    private volatile boolean linkLostAlerted;
+    /** The broker's count of such breaks when it was last looked at. */
+    private volatile int linkBreaksSeen;
+    /** Short breaks are normal; only one that lasts gets a message. Buying stops at once either way. */
+    private static final int LINK_ALERT_SECONDS = 60;
     /** Today's close (New York time); null = market closed all day. Loaded with the day's context. */
     private volatile java.time.LocalTime closeToday = java.time.LocalTime.of(16, 0);
     private volatile LocalDate closeKnownFor;
@@ -251,7 +257,8 @@ public class TradingEngine {
                     .filter(e -> !"USD".equals(e.getKey()) && e.getValue().signum() != 0)
                     .map(e -> e.getKey() + " " + e.getValue().setScale(2, java.math.RoundingMode.HALF_UP))
                     .collect(java.util.stream.Collectors.joining(", "));
-            return "USD cash: " + a.settledCash() + " | " + verdict + (others.isEmpty() ? "" : " | other cash: " + others);
+            return "USD cash: " + a.settledCash() + " | " + verdict + (others.isEmpty() ? "" : " | other cash: " + others)
+                    + (broker.linkLostSince().isPresent() ? " | IBKR is unreachable: this may be old" : "");
         } catch (RuntimeException e) {
             return "USD cash: ? (" + e.getMessage() + ")";
         }
@@ -265,7 +272,7 @@ public class TradingEngine {
         java.time.LocalTime t = now.atZone(zone).toLocalTime();
         if (t.isBefore(cfg.schedule().entryStart()) || t.isAfter(cfg.schedule().entryEnd())) return;
         if (killSwitch.isPaused() || journal.entriesOn(today) >= cfg.risk().maxTradesPerDay()) return;
-        if (!ensureConnected() || !recoveredOrBlocked(today)) return;
+        if (!ensureConnected() || !linkUp() || !recoveredOrBlocked(today)) return;
         if (journal.entriesOn(today) >= cfg.risk().maxTradesPerDay()) return;
         if (!today.equals(preparedFor)) prepareDay();
         if (closeToday == null) return;
@@ -315,7 +322,7 @@ public class TradingEngine {
             return;
         }
         if (entryPending(today, now)) return;          // an entry is still waiting to fill
-        if (!ensureConnected() || !recoveredOrBlocked(today)) return;
+        if (!ensureConnected() || !linkUp() || !recoveredOrBlocked(today)) return;
         if (smallCapStopReason(today) != null) return;  // again: reconnecting may have found fills; said next minute
         if (!today.equals(preparedFor)) prepareDay();
         if (closeToday == null) return;
@@ -573,6 +580,12 @@ public class TradingEngine {
             reject(s, now, corr, d.rejections());
             return false;
         }
+        // Last look before the order. The gateway would keep an order it can't deliver and send it when the line is
+        // back, at a moment nobody chose.
+        if (broker.linkLostSince().isPresent()) {
+            reject(s, now, corr, List.of("the gateway has lost its line to IBKR"));
+            return false;
+        }
         // Journal first: if the journal cannot be written, no order is sent. The reverse order could let a
         // restart forget a live trade and place a second one.
         journal.record(new JournalEvent(now, JournalEvent.Type.ENTRY_SUBMITTED, s.instrument().symbol(), qty,
@@ -801,7 +814,7 @@ public class TradingEngine {
     /** Every 5 minutes on trading days: make sure the IBKR link is up, and say so when it drops or recovers. */
     public synchronized void heartbeat() {
         if (!tradingEnabled) return;
-        if (ensureConnected() && recover()) checkStops();   // recover also finds a fill whose report got lost
+        if (ensureConnected() && linkUp() && recover()) checkStops();   // recover also finds a fill whose report got lost
     }
 
     /**
@@ -866,6 +879,10 @@ public class TradingEngine {
                     + "minute. Check positions in IBKR.");
             return false;
         }
+        // Only a warning: if the gateway is wrong about it, the sale must not be the thing that suffers.
+        broker.linkLostSince().ifPresent(since -> notifyOnce("flatten-link|" + today, "WARNING: it is time to sell "
+                + "before the close, but IBKR is UNREACHABLE since " + newYork(since) + " New York. The bot keeps trying. "
+                + "Check your positions in the IBKR app and sell there if needed."));
         String problem = accountProblem();
         if (problem != null) {
             notifyOnce("flatten-account|" + today, "WARNING: not selling before the close: " + problem
@@ -1469,13 +1486,23 @@ public class TradingEngine {
             }
         }
         return "mode %s | broker %s %s | %s | trades today %d | week %s USD | positions %s".formatted(
-                cfg.mode(), cfg.broker(), broker.isConnected() ? "connected" : "DISCONNECTED",
+                cfg.mode(), cfg.broker(), linkState(),
                 killSwitch.isPaused() ? "PAUSED: " + killSwitch.reason().orElse("") : "active",
                 journal.entriesOn(today()), journal.weekRealised(now), positions);
     }
 
     public boolean brokerConnected() {
-        return broker.isConnected();
+        return broker.isConnected() && broker.linkLostSince().isEmpty();
+    }
+
+    private String linkState() {
+        if (!broker.isConnected()) return "DISCONNECTED";
+        return broker.linkLostSince().map(since -> "gateway up, but IBKR UNREACHABLE since " + newYork(since)
+                + " New York (no buying; positions may be old)").orElse("connected");
+    }
+
+    private String newYork(Instant t) {
+        return t.atZone(zone).toLocalTime().truncatedTo(java.time.temporal.ChronoUnit.MINUTES).toString();
     }
 
     DailyContext loadContext(Instrument i) {
@@ -1520,10 +1547,42 @@ public class TradingEngine {
                     + "Open positions keep their stop and target at IBKR. Check: docker compose ps / logs ib-gateway");
         } else if (up && connectionLostAlerted) {
             connectionLostAlerted = false;
+            linkLostAlerted = false;   // a new connection starts with a clean slate: one message is enough
             journalQuietly(JournalEvent.Type.CONNECTION_RESTORED, "reconnected");
             notifier.send("IBKR connection restored.");
         }
         return up;
+    }
+
+    /**
+     * Has the gateway still got its own line to IBKR? Asked before buying and with the heartbeat, not before selling.
+     * After a break, seen or not, IBKR's records are read again before the next buy.
+     */
+    private boolean linkUp() {
+        int breaks = broker.linkBreaks();
+        if (breaks != linkBreaksSeen) {
+            linkBreaksSeen = breaks;
+            recovered = false;
+        }
+        Optional<Instant> lost = broker.linkLostSince();
+        if (lost.isEmpty()) {
+            if (linkLostAlerted) {
+                linkLostAlerted = false;
+                journalQuietly(JournalEvent.Type.CONNECTION_RESTORED, "the gateway has its line to IBKR back");
+                notifier.send("IBKR reachable again. The bot reads IBKR's records first, then it can buy again.");
+            }
+            return true;
+        }
+        if (!linkLostAlerted && !clock.instant().isBefore(lost.get().plusSeconds(LINK_ALERT_SECONDS))) {
+            linkLostAlerted = true;
+            String since = newYork(lost.get());
+            journalQuietly(JournalEvent.Type.CONNECTION_LOST, "the gateway has no line to IBKR since " + since);
+            notifier.send("WARNING: IBKR UNREACHABLE since " + since + " New York. The gateway is running but has lost its "
+                    + "line to IBKR. The bot buys nothing until it is back. Open positions keep their stop at IBKR. It "
+                    + "usually comes back by itself. If the IBKR app works but this lasts longer than 15 minutes: docker "
+                    + "compose restart ib-gateway");
+        }
+        return false;
     }
 
     /**

@@ -35,7 +35,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 
 | Item | Status | Notes |
 |---|---|---|
-| Broker reconnection | 🟡 | Reconnect + heartbeat alerts; tested on the simulated broker. Open: no alert when the gateway is up but has lost IBKR ([IDEAS.md](IDEAS.md), idea 10) |
+| Broker reconnection | 🟡 | Reconnect + heartbeat alerts, and since 25 Dec 2026 an alert and no buying when the gateway is up but has lost IBKR ([RECOVERY.md](RECOVERY.md#when-the-gateway-loses-ibkr)). Tested on a stand-in gateway only; ✅ once seen on the real one |
 | IB Gateway authentication / weekly re-login | ❌ | Plan needed (IBKR resets daily, asks for 2FA periodically) |
 | Mac mini restart recovery | 🟡 | Drill done 2026-12-25 with nothing held: Docker starts at sign-in, all five containers came back, the bot connected and kept its journal. Open: a restart while holding shares; after a power cut someone must sign in |
 | Network / power interruption | 🟡 | Energy setting "start up after power failure" (owner); network drop = reconnect path |

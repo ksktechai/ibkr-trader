@@ -25,8 +25,8 @@ Every restart is a new login at IBKR, so it is careful:
 | Only if this gateway has answered the check before | If it never did, the login fails, and restarting wouldn't help |
 | Only for the paper login | On a live login a restart can mean a 2FA prompt that nobody answers |
 
-What it **can't see**: a gateway that answers but has lost its own connection to IBKR. The bot's Telegram alerts are still
-there for that.
+What it **can't see**: a gateway that answers but has lost its own connection to IBKR. The bot
+notices that itself, tells you on Telegram and stops buying ([RECOVERY.md](RECOVERY.md#when-the-gateway-loses-ibkr)).
 
 ## Is it working?
 

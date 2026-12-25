@@ -146,4 +146,69 @@ class IbkrBrokerGatewayTest {
         assertThat(bot.cancelBotOrders("OTHER")).isZero();
         assertThat(ib.cancels).isEmpty();
     }
+
+    @Test
+    void aBrokenLineBetweenGatewayAndIbkrIsNoticedAndSoIsItsRepair() throws Exception {
+        assertThat(bot.linkLostSince()).isEmpty();
+        for (int lost : new int[]{1100, 2110}) {
+            int before = bot.linkBreaks();
+            ib.says(lost, "Connectivity between IBKR and Trader Workstation has been lost.");
+            eventually(() -> bot.linkLostSince().isPresent());
+            assertThat(bot.isConnected()).isTrue();             // which is why this has to be asked separately
+            Instant since = bot.linkLostSince().orElseThrow();
+            ib.says(1100, "said twice");
+            ib.says(2104, "Market data farm connection is OK:usfarm");
+            bot.realisedPnlToday();                             // an answer sent after them has been read
+            assertThat(bot.linkLostSince()).contains(since);
+            assertThat(bot.linkBreaks()).isEqualTo(before + 1);
+            ib.says(1102, "Connectivity has been restored - data maintained.");
+            eventually(() -> bot.linkLostSince().isEmpty());
+        }
+        ib.says(2103, "Market data farm connection is broken:usfarm");   // one data server is not the line
+        bot.realisedPnlToday();
+        assertThat(bot.linkLostSince()).isEmpty();
+    }
+
+    @Test
+    void aNewConnectionForgetsTheOldOnesTrouble() throws Exception {
+        ib.says(1100, "lost");
+        eventually(() -> bot.linkLostSince().isPresent());
+        ib.drop();
+        eventually(() -> !bot.isConnected());
+        bot.connect();
+        assertThat(bot.linkLostSince()).isEmpty();
+    }
+
+    /** 1101: IBKR is back but has dropped the open requests, so the open balance would stay as it was for ever. */
+    @Test
+    void afterDroppedSubscriptionsTheCashIsReadOnANewConnection() throws Exception {
+        for (int k = 1; k <= 4; k++) {
+            bot.account();
+            ib.usdCash = "500" + k + ".00";
+            ib.says(1100, "lost");
+            eventually(() -> bot.linkLostSince().isPresent());
+            ib.says(1101, "Connectivity has been restored - data lost.");
+            eventually(() -> bot.linkLostSince().isEmpty());
+            assertThat(bot.account().settledCash()).isEqualByComparingTo("500" + k + ".00");
+        }
+        assertThat(ib.summariesPerConnection).containsExactly(1, 1, 1, 1, 1);
+    }
+
+    @Test
+    void barsWithAZeroPriceNeverReachTheRules() {
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 24);
+        long t = day.atTime(9, 30).atZone(java.time.ZoneId.of("America/New_York")).toEpochSecond();
+        ib.bars = new String[][]{{"" + t, "3.00", "3.10", "2.90", "3.05", "100"},
+                {"" + (t + 300), "3.05", "3.10", "0.0", "3.06", "100"},
+                {"" + (t + 600), "-1.0", "-1.0", "-1.0", "-1.0", "0"},
+                {"" + (t + 900), "3.06", "3.20", "3.00", "3.15", "100"}};
+        assertThat(bot.intradayBars(RGP, day)).extracting(c -> c.low().toPlainString()).containsExactly("2.9", "3.0");
+        String today = java.time.LocalDate.now(java.time.ZoneId.of("America/New_York")).toString().replace("-", "");
+        ib.bars = new String[][]{{"20261222", "3.00", "3.10", "2.90", "3.05", "100"},
+                {today, "-1.0", "-1.0", "-1.0", "-1.0", "0"}};
+        assertThat(bot.dailyBars(RGP, 2)).hasSize(1);
+        ib.bars = new String[][]{{"20261222", "3.00", "3.10", "2.90", "3.05", "100"},
+                {"20261223", "3.05", "3.10", "0.0", "3.06", "100"}};
+        assertThatThrownBy(() -> bot.dailyBars(RGP, 2)).hasMessageContaining("without a price");
+    }
 }

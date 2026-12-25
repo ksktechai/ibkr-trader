@@ -74,6 +74,11 @@ final class FakeGateway implements AutoCloseable {
         send("3", "" + order, status, "" + filled, "" + remaining, avgPrice, "0", "" + parent, avgPrice, "17", "", "0");
     }
 
+    /** A message about the gateway itself, not about a request, such as 1100 "connectivity lost". */
+    void says(int code, String text) throws IOException {
+        send("4", "2", "-1", "" + code, text, "");
+    }
+
     private void serve(Socket s) throws IOException {
         socket = s;
         DataInputStream in = new DataInputStream(s.getInputStream());
@@ -99,10 +104,23 @@ final class FakeGateway implements AutoCloseable {
                     }
                 }
                 case "62" -> summary(f[2]);
+                case "20" -> bars(f[1]);
                 case "92" -> send("94", f[1], basePnl, "0", basePnl);
                 default -> { }
             }
         }
+    }
+
+    /** The answer to every request for bars: time, open, high, low, close, volume. */
+    volatile String[][] bars = {};
+
+    private void bars(String id) throws IOException {
+        List<String> m = new java.util.ArrayList<>(List.of("17", id, "", "", "" + bars.length));
+        for (String[] b : bars) {
+            m.addAll(List.of(b));
+            m.addAll(List.of("0", "1"));        // average price, number of trades
+        }
+        send(m.toArray(String[]::new));
     }
 
     private void summary(String id) throws IOException {

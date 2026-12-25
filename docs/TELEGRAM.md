@@ -102,6 +102,8 @@ The first time it starts, it may also answer the `hello` you sent in Step 2 with
 | `REJECTED by IBKR: ... <reason>` | IBKR refused an order (e.g. permissions, funds) |
 | `Closed before the bell: ...` | 15:50 New York time (12:50 on half days), if anything was still open |
 | `WARNING: IBKR connection LOST ...` / `IBKR connection restored.` | The link to IB Gateway dropped / came back |
+| `WARNING: IBKR UNREACHABLE since 10:02 New York ...` / `IBKR reachable again ...` | The gateway runs, but has lost its own line to IBKR for more than a minute / has it back. No buying meanwhile ([RECOVERY.md](RECOVERY.md#when-the-gateway-loses-ibkr)) |
+| `WARNING: it is time to sell before the close, but IBKR is UNREACHABLE ...` | The bot keeps trying; check your positions in the IBKR app |
 | `Found in IBKR's records: Filled: bought ...` | A fill the bot missed (restart, lost connection), now booked ([RECOVERY.md](RECOVERY.md)) |
 | `NO NEW TRADES yet: IBKR's records ... can't be read` | After a reconnect IBKR hasn't answered yet; tries again every minute |
 | `ALERT NO STOP: the bot holds 300 RGP, but IBKR has a stop-loss for 0 ...` | Shares without protection (checked every 5 minutes). The bot only reports it and sells before the close as always; look in IBKR |

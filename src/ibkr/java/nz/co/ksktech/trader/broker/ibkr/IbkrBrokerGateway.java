@@ -24,6 +24,7 @@ import nz.co.ksktech.trader.core.Instrument;
 import nz.co.ksktech.trader.core.LedgerParser;
 import nz.co.ksktech.trader.core.LiquidHours;
 import nz.co.ksktech.trader.core.Position;
+import nz.co.ksktech.trader.core.PriceBars;
 import nz.co.ksktech.trader.core.WireLog;
 import org.jboss.logging.Logger;
 
@@ -120,6 +121,11 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private static final java.util.Set<Integer> REJECT_CODES =
             java.util.Set.of(103, 110, 135, 161, 200, 201, 203, 321, 322, 354, 10052);
     private final String endpoint;
+    /** Since when the gateway says it has no line to IBKR; null = nothing wrong, as far as it said. */
+    private volatile java.time.Instant linkLostSince;
+    private final AtomicInteger linkBreaks = new AtomicInteger();
+    /** IBKR came back but dropped what this connection had asked to be kept informed of (code 1101). */
+    private volatile boolean subscriptionsLost;
 
     public IbkrBrokerGateway(TraderConfig cfg, Clock clock) {
         this.cfg = cfg;
@@ -161,6 +167,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         client.eDisconnect();  // clear any half-open socket left by a gateway restart
         stopReader();
         nextIdFuture = new CompletableFuture<>();
+        linkLostSince = null;          // if the line is still down, the gateway says so again
+        subscriptionsLost = false;
         String wid = WireLog.nextId("ibkr");
         long start = System.nanoTime();
         WireLog.out(wid, endpoint + " connect clientId=" + cfg.gateway().clientId());
@@ -196,6 +204,29 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         return client.isConnected();
     }
 
+    @Override
+    public java.util.Optional<java.time.Instant> linkLostSince() {
+        return java.util.Optional.ofNullable(linkLostSince);
+    }
+
+    @Override
+    public int linkBreaks() {
+        return linkBreaks.get();
+    }
+
+    /** The gateway's own line to IBKR, from its messages: 1100 and 2110 broken, 1101 and 1102 back. */
+    private void followLink(int code) {
+        if (code == 1100 || code == 2110) {
+            if (linkLostSince == null) {
+                linkLostSince = clock.instant();
+                linkBreaks.incrementAndGet();
+            }
+        } else if (code == 1101 || code == 1102) {
+            if (code == 1101) subscriptionsLost = true;
+            linkLostSince = null;
+        }
+    }
+
     /**
      * The account's cash. Asked for once per connection and then kept open: IBKR sends changes by itself, about every
      * three minutes, so after a trade the figure can be a few minutes old. Asking again each time doesn't work: IBKR
@@ -206,6 +237,12 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     @Override
     public synchronized AccountState account() {
         if (!client.isConnected()) throw new IllegalStateException("not connected to IB Gateway");
+        if (subscriptionsLost) {
+            // The open balance may never change again, and a connection allows only two: start a new connection.
+            WireLog.LOG.infof("IBKR dropped its subscriptions (1101): connecting again before reading the cash");
+            client.eDisconnect();
+            connect();
+        }
         Map<String, String> open = openSummary();
         if (open != null) return remember(Map.copyOf(open));
         try {
@@ -794,7 +831,9 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
             List<Candle> bars = await(f, "historical " + i.symbol() + " " + barSize);
             WireLog.in(wid, start, bars.isEmpty() ? "0 bars" : "%d bars, first %s, last %s"
                     .formatted(bars.size(), bars.getFirst(), bars.getLast()));
-            return bars;
+            long bad = bars.stream().filter(b -> !PriceBars.usable(b)).count();
+            if (bad > 0) WireLog.LOG.warnf("[%s] %s: %d of %d bars have no real price", wid, i.symbol(), bad, bars.size());
+            return barSize.equals("1 day") ? PriceBars.daily(bars, clock.instant().atZone(et).toLocalDate(), et) : PriceBars.intraday(bars);
         } finally {
             barRequests.remove(id);
             barBuffers.remove(id);
@@ -886,8 +925,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     public void historicalData(int reqId, Bar bar) {
         List<Candle> buf = barBuffers.get(reqId);
         if (buf == null) return;
-        buf.add(new Candle(barTime(bar.time()), BigDecimal.valueOf(bar.open()), BigDecimal.valueOf(bar.high()),
-                BigDecimal.valueOf(bar.low()), BigDecimal.valueOf(bar.close()),
+        buf.add(new Candle(barTime(bar.time()), PriceBars.price(bar.open()), PriceBars.price(bar.high()),
+                PriceBars.price(bar.low()), PriceBars.price(bar.close()),
                 new BigDecimal(bar.volume().toString()).longValue()));
     }
 
@@ -952,7 +991,13 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
 
     @Override
     public void error(int id, long errorTime, int errorCode, String errorMsg, String advancedOrderRejectJson) {
-        // 2104/2106/2158 etc. are "data farm connection OK" notices, not errors.
+        followLink(errorCode);
+        // Among the 2100s: 2103, 2105 and 2157 = a data server can't be reached, 2110 = no line to IBKR. The rest, such
+        // as 2104, 2106 and 2158, say that all is well.
+        if (errorCode == 2103 || errorCode == 2105 || errorCode == 2110 || errorCode == 2157) {
+            WireLog.LOG.warnf("<<< [ibkr#%d] code=%d: %s", id, errorCode, errorMsg);
+            return;
+        }
         if (errorCode >= 2100 && errorCode < 2200) {
             LOG.debugf("IB info %d: %s", errorCode, errorMsg);
             return;
