@@ -77,6 +77,35 @@ by someone who tested six versions of nearly our own strategy. The numbers are t
 **Verdict: no change, but a serious warning.** A high win rate proves nothing. Whether early exits help is what our
 [exit study](EXIT-STUDY.md) measures, on real prices. Idea 7 below comes from this.
 
+## 2026-12-25: are our fees bigger than the profit? (Reddit test on SPY option prices, 2018 to 2026)
+
+**Source:** a [post](https://www.reddit.com/r/options/comments/1ssfskz/i_priced_every_spy_put_credit_spread_20182026_18m/) that priced 18 million
+SPY put spreads and checked each against SPY's real closing price at expiry. The author sells option data. The numbers are theirs; we have not
+repeated them.
+
+**The line closest to our rules** (22 to 45 days, 30 delta, 5 wide): won 82% of the time, lost the full amount 14% of the time, and made
+**about USD 13 per spread on average, before fees**.
+
+| Average per spread | 5 wide (theirs) | 3 wide (ours; our own estimate, 3/5 of theirs) |
+|---|---|---|
+| Before fees | about +13 | about +8 |
+| Tiger fees, in and out | about -12 | about -12 |
+| **Left over** | **about +1** | **about -4** |
+
+**If their numbers are right, our spreads only break even at best.** It is a rough guide, not a verdict:
+
+- They held every spread to expiry and entered every day. We leave early and only enter above the 20-day average.
+- Their prices are middle prices from a model of the option market. Real fills are worse.
+- 18 million spreads sounds like a lot, but they all sit on the same eight years of SPY. A bad month hits thousands of them at once.
+
+**Calm markets were the worst time to sell.** On the same kind of spread, the average was positive when options expected big swings (+USD 54) and
+negative in normal (-10) and calm (-66) markets. Our 20-day filter may lean towards calm markets. That is a question for idea 2, not a reason
+to change the filter in the middle of the test.
+
+**A second post** ([strategies on SPY](https://www.reddit.com/r/options/comments/1xocxre/backtested_strategies_spy/)) reported 16% a year from weekly option selling
+with a longer hedge, tested on 2023 and 2024 only, two good years, with estimated option prices. In the comments the author concludes that holding SPY
+did best, and that the wheel did not beat it. Nothing to adopt.
+
 ## 2026-12-25: buying dips on SPY (hourly RSI)
 
 RSI is a 0 to 100 score of how hard a price has been falling or rising. **The rule:** on hourly bars, buy SPY when RSI(14) drops below 30 and
@@ -102,13 +131,14 @@ shares are sold before the close. It is also small: about 15 trades a year at +0
 | # | Idea | Why | Changes trades? | Work | Suggested time |
 |---|---|---|---|---|---|
 | 1 | **Premium against result** in the Friday message: premium collected, fees, what was really kept | Premium looks like income even while the account is losing | No, message only | Small | January |
-| 2 | **Was the premium worth it?** Save the price swing the option expected at entry, then the swing that really happened | Selling options only pays if the expected swing is usually bigger than the real one. This measures it on our own trades | No, log only | Medium | January; the sooner it starts, the more data |
+| 2 | **Was the premium worth it?** Save the price swing the option expected at entry, then the swing that really happened | Selling options only pays if the expected swing is usually bigger than the real one. This measures it on our own trades, and shows whether calm markets are worse for us too | No, log only | Medium | January; the sooner it starts, the more data |
 | 3 | **Clear message on early assignment**: "you were given shares", with what to do | See the note below | No, message only | Small | Before real money |
 | 4 | **Compare with the put-selling index**, beside "just holding SPY" | A fairer yardstick than SPY alone | No, message only | Small, if we find a free source for the index | After 10 counted trades |
 | 5 | **One limit across everything**: SPY, QQQ and IWM usually fall together, so three spreads are close to one big bet | Not needed while one monthly spread is open at a time | Yes, it can only block a trade | Medium | Before that limit is ever raised |
 | 6 | **Two more honesty checks in every backtest**: does the opposite trade do just as well, and does the result survive a small change to one rule? | Both exposed the weak spots in the gold trade. We already have results by year, luck checks and a random-entry test | No, report only | Medium | With the next backtest |
 | 7 | **Our exact spread rules through the bad years** (2008, 2020, 2022), with option prices worked out from the VIX | We have no old option prices, and our paper test may not meet a crash. Shows how bad a bad year could get | No, report only | Large | After the exit study has some data |
 | 8 | **One test of the hourly dip rule on 2005 to 2013**, years the post did not use, 2008 included | The best-tested idea found on Reddit so far, on years that can still prove it wrong | No, report only | Medium, if IBKR has hourly prices that far back | When there is time |
+| 9 | **Lower the options fees**: compare what the same spread costs at other brokers, and what width the fees need | At about USD 12 a round trip, fees may be bigger than the whole expected profit | No, a comparison on paper first | Small | January, before the real-money decision |
 
 **Note on 6.** The small changes are fixed before the run and only show whether a result is fragile. The best one is never picked.
 
