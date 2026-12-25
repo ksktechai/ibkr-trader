@@ -136,7 +136,19 @@ The same for `tiger-collector` and `tiger-trader`, with `--profile tiger` or `--
 backup stay; files with the same name are replaced. After restoring the IBKR bot it reads its last 7 days of trades from IBKR
 ([RECOVERY.md](RECOVERY.md)). The Tiger trader stops with a HALT if its records and the account disagree.
 
-**The restore hasn't been tried on a real installation yet.** To check what a backup holds: `gzip -dc FILE | tar -tf - | head`.
+### Practise it, without touching the real data
+
+Worth doing now and then; the bots can keep running. Download a `trader-DATE` file from Google Drive, then:
+
+```bash
+mkdir -p ~/restore-test
+tar -xf ~/Downloads/trader-2026-12-24-*.tar* -C ~/restore-test
+find ~/restore-test -type f | wc -l                    # the number of files in that day's backup message
+tail -3 ~/restore-test/data/journal.jsonl              # the last trades, readable
+```
+
+Done on 25 Dec 2026 with the copy of 24 Dec: every file was there and the day's trade was complete. Delete `~/restore-test`
+afterwards. **Not tried yet:** putting a copy back into a running installation with the commands above.
 
 ## Why not a database?
 

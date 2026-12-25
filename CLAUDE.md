@@ -176,7 +176,7 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    before the sample is complete, never add variants).
    Backup app (backup/, profile "backup", docs/BACKUP.md; backup/app, merged to main 2026-12-24, owner OK): separate Quarkus project, volumes read-only, no broker code or
    keys; daily after 18:00 NY to Google Drive with scope drive.file (never widen it), MD5 compared, old copies to the Drive bin (never a permanent delete).
-   Build/test: cd backup && mvn test. First real backups 2026-12-24 (OAuth app External, in production). scripts/backup.sh = the same by hand to a folder. A real restore still open.
+   Build/test: cd backup && mvn test. First real backups 2026-12-24 (OAuth app External, in production). scripts/backup.sh = the same by hand to a folder.
    Also copies reports/DATE.txt (the daily reports with the logs, nothing else from that folder): backup/reports, merged to main 2026-12-24, owner OK.
    No database for now: files are the source.
    First real-time session 2026-12-24 (fix/session-24dec, merged to main 2026-12-25, owner OK): RGP -59.94. Found: IBKR refuses the 3rd reqAccountSummary per
@@ -191,6 +191,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    sale before the buy ends gets its result later (0-share EXITED line, "..., result"); checkStops with the heartbeat only alerts, by design.
    chore/rename-ibkr-trader (merged to main 2026-12-25, owner OK): the compose service `trader` is now `ibkr-trader`; volume trader-data, backup file names (trader-DATE)
    and the Java package keep their names on purpose. Never bring back a service called `trader`: two bots on one account.
+   Drills 2026-12-25 (docs/restart-and-restore, merged to main 2026-12-25, owner OK): Mac restart OK once Docker Desktop's "start when you sign in" was ticked (five containers back,
+   journal kept; needs a sign-in, owner keeps the password); backup of 24 Dec downloaded and unpacked, all 13875 files. Open: restart while holding shares,
+   a copy put back into a running installation.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

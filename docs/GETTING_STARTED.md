@@ -137,15 +137,24 @@ log out everywhere and run it again. The script says so too.
 
 ## After a Docker update or a restart of the computer
 
-The containers normally start again by themselves, but after a Docker Desktop update they can stay stopped (seen
-24 Dec 2026). Always look, and start them if needed:
+**Once, on a Mac or Windows:** in Docker Desktop, Settings, General, tick **"Start Docker Desktop when you sign in"**.
+Without it nothing comes back after a restart, because Docker itself isn't running. It starts only the containers that
+were running; stopped ones from other projects stay off unless their restart rule is `always`.
+
+Then the containers start again by themselves once somebody has signed in (tried 25 Dec 2026: all five came back). If the
+computer asks for a password, a power cut leaves the bots off until someone types it. Turning that off means turning off
+the disk's encryption too, so keeping the password is the safer choice.
+
+After a Docker Desktop **update** they can stay stopped (seen 24 Dec 2026). Always look, and start them if needed:
 
 ```bash
 scripts/check.sh status          # every container should say "Up"
 docker compose --profile tiger --profile tiger-trader --profile backup up -d   # leave out what you don't use
 ```
 
-It is safe to run when everything is already up. Afterwards send `/status` to the bot: it should say "connected".
+It is safe to run when everything is already up. Afterwards send `/status` to the bot: it should say "connected". Right after a
+restart the check can say `FAIL health ... broker DOWN`: the bot was faster than IB Gateway's login. `/status` makes it
+connect at once; on trading days it also tries by itself every 5 minutes from 08:00 New York.
 Update Docker outside US market hours.
 
 ## The IBKR bot's new name

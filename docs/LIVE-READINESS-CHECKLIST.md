@@ -37,12 +37,12 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 |---|---|---|
 | Broker reconnection | ✅ | Reconnect + heartbeat alerts; tested on the simulated broker |
 | IB Gateway authentication / weekly re-login | ❌ | Plan needed (IBKR resets daily, asks for 2FA periodically) |
-| Mac mini restart recovery | ❌ | Drill: reboot, check Docker Desktop starts at login, containers restart, bots reconcile |
+| Mac mini restart recovery | 🟡 | Drill done 2026-12-25 with nothing held: Docker starts at sign-in, all five containers came back, the bot connected and kept its journal. Open: a restart while holding shares; after a power cut someone must sign in |
 | Network / power interruption | 🟡 | Energy setting "start up after power failure" (owner); network drop = reconnect path |
 | Independent heartbeat (outside the Mac) | ❌ | E.g. a dead-man's-switch ping service; alerts if the Mac goes quiet |
 | Emergency alerts | ✅ | Telegram + JobWatch / Watchdog "expected work missing" |
 | Daily broker reconciliation | 🟡 | IBKR paper vs backtest daily (16:20 NY); broker-statement reconciliation not yet |
-| Backup and recovery of data volumes | 🟡 | Backup app: daily to Google Drive, checksums compared ([BACKUP.md](BACKUP.md)). First real runs 2026-12-24. Open: try a restore |
+| Backup and recovery of data volumes | 🟡 | Backup app: daily to Google Drive, checksums compared ([BACKUP.md](BACKUP.md)). First real runs 2026-12-24. Copy downloaded, unpacked and checked 2026-12-25. Open: put one back into a running installation |
 | Disk-full protection | ✅ | Log caps, `scripts/free-disk.sh` |
 
 ## Evidence
