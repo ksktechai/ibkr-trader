@@ -62,7 +62,8 @@ public final class Main {
         }
         Collector collector = new Collector(source, new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY),
                 selection, NY, notifier);
-        Schedule schedule = new Schedule(LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:30")), NY);
+        Schedule schedule = new Schedule(LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:30")), NY,
+                EarlyClose.CLOSE.minusMinutes(30));   // half days: 12:30, still half an hour before the close
         List<String> sameDaySymbols = Arrays.stream(env("TIGER_SAMEDAY_SYMBOLS", "SPY,QQQ,IWM").split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
         String timesEnv = System.getenv("TIGER_SAMEDAY_TIMES");

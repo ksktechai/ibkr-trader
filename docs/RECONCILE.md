@@ -66,3 +66,5 @@ fill outcomes is a match; the CSV joins several symbols with `|`.
 - The backtest ignores the weekly loss limit on the day itself; if the bot was paused, expect "backtest traded,
   paper didn't".
 - Bars downloaded after the close can differ a little from what the bot saw live (late prints, corrections).
+
+IBKR reports the day's result in the account's own currency; the bot converts it to USD at the day's rate.

@@ -131,8 +131,9 @@ snapshot_ny,underlying,underlying_price,price_source,expiry,days,strike,right,bi
 
 **Don't use `iv`, `delta`, `gamma`, `theta` and `vega` from these files for anything during the day:** Tiger's greeks and
 volatility stay the same all day (found 24 Dec 2026). Work them out from bid/ask instead, as the trader does
-([TIGER-TRADER.md](TIGER-TRADER.md#delta-comes-from-live-prices-2026-12-24)). On half days the 13:00, 15:00 and 15:30
-snapshots show the last quotes before the early close.
+([TIGER-TRADER.md](TIGER-TRADER.md#delta-comes-from-live-prices-2026-12-24)). On half days (13:00 close) the daily
+snapshot runs at 12:30 and the 13:00 and 15:00 ones are skipped. Before 25 Dec 2026 they weren't: the 13:00, 15:00
+and 15:30 files of 24 Dec 2026 were saved after the market had closed.
 
 `price_source` says whether the underlying price was `realtime` or `delayed`.
 
@@ -155,7 +156,7 @@ they don't grab the quote permission up front, so they don't knock the paper tra
 | `TIGER_SYMBOLS` | the 13 above | Underlyings to save, comma-separated |
 | `TIGER_MAX_DAYS` | `45` | Furthest expiry, in days |
 | `TIGER_STRIKE_RANGE` | `0.10` | Strikes within ±10% of the price |
-| `TIGER_SNAPSHOT_TIME` | `15:30` | New York time of the daily snapshot |
+| `TIGER_SNAPSHOT_TIME` | `15:30` | New York time of the daily snapshot (always 12:30 on half days) |
 | `TIGER_SAMEDAY_SYMBOLS` | `SPY,QQQ,IWM` | Underlyings for the same-day snapshots |
 | `TIGER_SAMEDAY_TIMES` | `10:30,11:00,13:00,15:00` | New York times of the same-day snapshots; set it empty to turn them off |
 

@@ -54,7 +54,7 @@ public interface OrderGateway {
      */
     List<Fill> executions();
 
-    /** Realised P&amp;L for today's session in USD. */
+    /** Realised P&amp;L for today's session in USD, whatever the account's own currency. Throws if it isn't known. */
     BigDecimal realisedPnlToday();
 
     /** Receives fills, cancellations and rejections. Called on a broker thread: hand work off quickly. */

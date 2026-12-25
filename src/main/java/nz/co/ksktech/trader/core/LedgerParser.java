@@ -1,7 +1,9 @@
 package nz.co.ksktech.trader.core;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 /**
@@ -35,6 +37,21 @@ public final class LedgerParser {
         BigDecimal usdCash = number(usd.getOrDefault("CashBalance", "0"));
         BigDecimal usdNetLiq = number(usd.getOrDefault("NetLiquidationByCurrency", usdCash.toPlainString()));
         return new AccountState(usdCash, usdNetLiq, cash);
+    }
+
+    /**
+     * How much of the account's own (base) currency one US dollar is worth, e.g. 0.9 for a EUR account and 1 for a
+     * USD account. Empty when IBKR didn't send a usable rate: callers must not guess.
+     */
+    public static Optional<BigDecimal> usdRate(Map<String, String> raw) {
+        String v = raw.getOrDefault("USD:" + PREFIX + "ExchangeRate", raw.get("USD:ExchangeRate"));
+        BigDecimal rate = v == null ? BigDecimal.ZERO : number(v);
+        return rate.signum() > 0 ? Optional.of(rate) : Optional.empty();
+    }
+
+    /** An amount in the account's base currency, in USD. IBKR reports the day's P&amp;L in the base currency. */
+    public static BigDecimal toUsd(BigDecimal baseAmount, BigDecimal usdRate) {
+        return baseAmount.divide(usdRate, 2, RoundingMode.HALF_UP);
     }
 
     /** One short line per currency for the log: cash, net liquidation and exchange rate. */

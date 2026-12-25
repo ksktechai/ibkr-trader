@@ -40,4 +40,25 @@ class LedgerParserTest {
     void unprefixedTagsStillWork() {
         assertThat(LedgerParser.parse(Map.of("USD:CashBalance", "250")).settledCash()).isEqualByComparingTo("250");
     }
+
+    /** IBKR's day result comes in the account's own currency, not in USD. */
+    @Test
+    void baseCurrencyAmountsBecomeUsd() {
+        var rate = LedgerParser.usdRate(Map.of("EUR:$LEDGER-ExchangeRate", "1.00", "USD:$LEDGER-ExchangeRate", "1.8561698"));
+        assertThat(rate).isPresent();
+        assertThat(LedgerParser.toUsd(new BigDecimal("-111.07"), rate.get())).isEqualByComparingTo("-59.84");
+    }
+
+    @Test
+    void aUsdAccountNeedsNoConversion() {
+        assertThat(LedgerParser.toUsd(new BigDecimal("-59.94"),
+                LedgerParser.usdRate(Map.of("USD:ExchangeRate", "1.00")).orElseThrow())).isEqualByComparingTo("-59.94");
+    }
+
+    @Test
+    void noUsableRateIsNeverGuessed() {
+        assertThat(LedgerParser.usdRate(Map.of("EUR:ExchangeRate", "1.00"))).isEmpty();
+        assertThat(LedgerParser.usdRate(Map.of("USD:ExchangeRate", "0"))).isEmpty();
+        assertThat(LedgerParser.usdRate(Map.of("USD:ExchangeRate", "?"))).isEmpty();
+    }
 }

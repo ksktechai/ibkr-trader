@@ -49,7 +49,8 @@ Every minute from 09:31 to 10:30 New York time:
    - at most **20 orders** a day, filled or not (a backstop)
    - **one order per stock per day**: if it expires, that stock is done (no chasing)
    - no new order while the last entry is still waiting to fill
-   - **daily loss stop**: no new trades once the day's closed trades have lost **USD 120** (two full losses)
+   - **daily loss stop**: no new trades once the day's closed trades have lost two full losses. The limit is **USD 120**, and
+     the day ends once less than half a full loss (USD 30) of it is left, so 2 x 59.94 = 119.88 counts too
    - every order must fit in *settled* cash; in a cash account a sale only settles the next day, so with
      a small account expect 2-4 trades at most on a busy day
    - the weekly loss limit (USD 160) still applies on top

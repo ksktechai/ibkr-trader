@@ -427,7 +427,8 @@ public class TradingEngine {
             return "daily limit of " + sc.maxOrdersPerDay() + " orders reached";
         }
         BigDecimal realised = journal.realisedOn(day);
-        if (realised.negate().compareTo(sc.dailyLossLimitUsd()) >= 0) {
+        if (nz.co.ksktech.trader.risk.DailyLossStop.reached(realised, sc.dailyLossLimitUsd(),
+                cfg.risk().maxLossPerTradeUsd())) {
             return "daily loss stop (" + realised + " USD, limit -" + sc.dailyLossLimitUsd() + ")";
         }
         return null;
@@ -1017,13 +1018,23 @@ public class TradingEngine {
         if (!ensureConnected()) return;
         Instant now = clock.instant();
         int entries = journal.entriesOn(today());
-        BigDecimal pnl = broker.realisedPnlToday();
+        BigDecimal pnl;
+        String source = "";
+        try {
+            pnl = broker.realisedPnlToday();
+        } catch (RuntimeException e) {
+            // The loss must still count towards the weekly limit.
+            LOG.warnf("IBKR's result for the day is unavailable (%s): using the bot's own figure", e.getMessage());
+            pnl = journal.realisedOn(today());
+            source = " (the bot's own figure: IBKR gave none)";
+        }
         if (entries > 0 || pnl.signum() != 0) {
             journal.record(new JournalEvent(now, JournalEvent.Type.DAY_SUMMARY, null, null, null, null, null, pnl,
-                    "entries " + entries));
+                    "entries " + entries + source));
         }
         BigDecimal week = journal.weekRealised(now);
-        notifier.send("Day summary %s: trades %d, realised %s USD, week %s USD".formatted(today(), entries, pnl, week));
+        notifier.send("Day summary %s: trades %d, realised %s USD%s, week %s USD"
+                .formatted(today(), entries, pnl, source, week));
         if (week.negate().compareTo(cfg.risk().weeklyLossLimitUsd()) >= 0 && !killSwitch.isPaused()) {
             pause("weekly loss limit reached (" + week + " USD)");
         }

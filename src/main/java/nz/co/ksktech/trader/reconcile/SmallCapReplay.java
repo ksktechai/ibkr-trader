@@ -75,7 +75,8 @@ public final class SmallCapReplay {
             Instant now = day.atTime(t).atZone(zone).toInstant().plusSeconds(15);  // the live tick runs at :15
             if (now.isBefore(busyUntil)) continue;
             if (filled >= sc.maxTradesPerDay() || out.size() >= sc.maxOrdersPerDay()
-                    || realised.negate().compareTo(sc.dailyLossLimitUsd()) >= 0) {
+                    || nz.co.ksktech.trader.risk.DailyLossStop.reached(realised, sc.dailyLossLimitUsd(),
+                            cfg.risk().maxLossPerTradeUsd())) {
                 break;
             }
             for (Watched w : watched) {

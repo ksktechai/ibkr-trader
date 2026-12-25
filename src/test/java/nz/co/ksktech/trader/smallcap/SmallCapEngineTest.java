@@ -173,6 +173,23 @@ class SmallCapEngineTest {
         assertThat(broker.orders().get(1).instrument()).isEqualTo(NEXT);
     }
 
+    /** Two losses the size of the first real one (24 Dec 2026) add up to 119.88: a third trade must not follow. */
+    @Test
+    void twoFullLossesEndTheDay() {
+        var journal = new nz.co.ksktech.trader.journal.TradeJournal(dir.resolve("journal.jsonl"), ET);
+        for (String order : List.of("3", "6")) {
+            journal.record(new nz.co.ksktech.trader.journal.JournalEvent(at(DAY, 9, 31),
+                    nz.co.ksktech.trader.journal.JournalEvent.Type.EXITED, "AAA" + order, 461L, java.math.BigDecimal.ONE,
+                    null, null, new java.math.BigDecimal("-59.94"), "stop-loss order " + order));
+        }
+        var cfg = TestSupport.config("trader.data-dir", dir.toString(), "trader.strategy.kind", "smallcap",
+                "trader.risk.max-loss-per-trade-usd", "60.00", "trader.risk.weekly-loss-limit-usd", "160.00");
+        new TradingEngine(cfg, broker, messages::add, Clock.fixed(at(DAY, 9, 32).plusSeconds(15), ZoneOffset.UTC))
+                .smallCapTick();
+        assertThat(broker.orders()).isEmpty();
+        assertThat(messages).anyMatch(m -> m.startsWith("No more small-cap trades today: daily loss stop (-119.88 USD"));
+    }
+
     @Test
     void dailyLossStopEndsTradingForTheDay() {
         var journal = new nz.co.ksktech.trader.journal.TradeJournal(dir.resolve("journal.jsonl"), ET);

@@ -179,6 +179,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Build/test: cd backup && mvn test. First real backups 2026-12-24 (OAuth app External, in production). scripts/backup.sh = the same by hand to a folder. A real restore still open.
    Also copies reports/DATE.txt (the daily reports with the logs, nothing else from that folder): backup/reports, merged to main 2026-12-24, owner OK.
    No database for now: files are the source.
+   First real-time session 2026-12-24 (fix/session-24dec, merged to main 2026-12-25, owner OK): RGP -59.94. Found: IBKR refuses the 3rd reqAccountSummary per
+   connection even when cancelled, so only ONE buy a day was possible: account() now uses reqAccountUpdates (summary = fallback).
+   reqPnL is in the account's BASE currency: converted with USD:ExchangeRate, else the bot's own figure. DailyLossStop: day ends when
+   less than half a full loss is left (engine + SmallCapReplay). Collector: 12:30 snapshot on half days. Tried against a fake gateway only.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

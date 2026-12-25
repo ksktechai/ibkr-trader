@@ -135,6 +135,19 @@ trades, positions, scans, virtual trades and saved option chains) to `reports/<d
 If the IBKR check fails with error 162, the live account is logged in somewhere else (website, phone app, TWS):
 log out everywhere and run it again. The script says so too.
 
+## After a Docker update or a restart of the computer
+
+The containers normally start again by themselves, but after a Docker Desktop update they can stay stopped (seen
+24 Dec 2026). Always look, and start them if needed:
+
+```bash
+scripts/check.sh status          # every container should say "Up"
+docker compose --profile tiger --profile tiger-trader --profile backup up -d   # leave out what you don't use
+```
+
+It is safe to run when everything is already up. Afterwards send `/status` to the bot: it should say "connected".
+Update Docker outside US market hours.
+
 ## If Docker runs out of disk space
 
 Symptom: the trader restarts over and over with "data folder is not writable: /app/data (No space left on device)".

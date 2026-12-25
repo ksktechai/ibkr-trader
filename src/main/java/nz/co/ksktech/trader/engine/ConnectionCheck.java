@@ -49,6 +49,9 @@ public class ConnectionCheck {
             out("account check: " + (acct.ok() ? "OK, trades " + nz.co.ksktech.trader.core.WireLog.maskAccount(acct.account())
                     : "NO TRADES: " + acct.problem()));
             out("account (USD): " + b.account());
+            // The bot asks before every buy. IBKR used to refuse the third time on one connection (24 Dec 2026).
+            for (int k = 2; k <= ACCOUNT_READS; k++) b.account();
+            out("account read " + ACCOUNT_READS + " times in a row: OK");
             out("positions: " + b.positions());
             ZoneId ny = ZoneId.of(cfg.schedule().timeZone());
             try {
@@ -76,6 +79,8 @@ public class ConnectionCheck {
         }
         Quarkus.asyncExit(exit);
     }
+
+    private static final int ACCOUNT_READS = 5;
 
     static final Instrument SPY = new Instrument("SPY", "SMART", "ARCA", "USD");
 

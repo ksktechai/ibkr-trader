@@ -76,7 +76,7 @@ trader:
     allowed-stock-types: COMMON    # checked per pick: drops ETFs (e.g. 2x leveraged funds) and REITs
     max-trades-per-day: 10         # filled trades (owner's choice 2026-12-21); unfilled entries don't count
     max-orders-per-day: 20         # backstop: orders sent, filled or not
-    daily-loss-limit-usd: 120      # no new trades after two full losses in a day
+    daily-loss-limit-usd: 120      # no new trades once less than half a full loss is left: two full losses
   commission:                 # IBKR Pro Fixed. Kept until the account is switched to Tiered (more cautious sizing)
     per-share: 0.005
     minimum-per-order: 1.00

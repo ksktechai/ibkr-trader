@@ -74,6 +74,12 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private final Map<Integer, CompletableFuture<List<nz.co.ksktech.trader.broker.ScanHit>>> scanRequests =
             new ConcurrentHashMap<>();
     private final Map<Integer, List<nz.co.ksktech.trader.broker.ScanHit>> scanBuffers = new ConcurrentHashMap<>();
+    /** The account-updates request being answered, or null. IBKR allows one at a time. */
+    private volatile CompletableFuture<Map<String, String>> accountRequest;
+    private final Map<String, String> accountValues = new ConcurrentHashMap<>();
+    private static final long ACCOUNT_SECONDS = 10;
+    /** Base currency per USD from the last balance seen (1 for a USD account), or null before the first. */
+    private volatile BigDecimal usdRate;
     private final Map<Integer, CompletableFuture<Map<String, String>>> summaryRequests = new ConcurrentHashMap<>();
     private final Map<Integer, Map<String, String>> summaryBuffers = new ConcurrentHashMap<>();
     private final Map<Integer, CompletableFuture<Double>> pnlRequests = new ConcurrentHashMap<>();
@@ -162,11 +168,67 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     }
 
     /**
-     * One request at a time (IBKR allows only a couple of account-summary subscriptions open at once). If IBKR
-     * still answers 322 "maximum number of account summary requests exceeded", wait and try once more.
+     * The account's cash, asked for afresh. Uses IBKR's account updates, which can be asked for any number of times.
+     * The account summary can't: IBKR keeps each one open even after it is cancelled and refuses the third on a
+     * connection (error 322, seen 22 and 24 Dec 2026), and the bot asks before every buy. It is only the fallback.
      */
     @Override
     public synchronized AccountState account() {
+        try {
+            return accountFromUpdates();
+        } catch (IllegalStateException e) {
+            LOG.warnf("account updates failed (%s); trying the account summary", e.getMessage());
+            return accountFromSummary();
+        }
+    }
+
+    private AccountState accountFromUpdates() {
+        CompletableFuture<Map<String, String>> f = new CompletableFuture<>();
+        accountValues.clear();
+        accountRequest = f;
+        String wid = "ibkr#account" + reqIds.incrementAndGet();
+        long start = System.nanoTime();
+        WireLog.out(wid, endpoint + " reqAccountUpdates account=" + WireLog.maskAccount(account));
+        client.reqAccountUpdates(true, account == null ? "" : account);
+        try {
+            Map<String, String> v = f.get(ACCOUNT_SECONDS, TimeUnit.SECONDS);
+            if (v.keySet().stream().noneMatch(k -> k.endsWith(":CashBalance"))) {
+                throw new IllegalStateException("no cash balances in the answer");
+            }
+            WireLog.in(wid, start, "account " + LedgerParser.summary(v));
+            return remember(v);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted waiting for account updates", e);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            throw new IllegalStateException("IB request failed: account updates: " + e, e);
+        } finally {
+            accountRequest = null;
+            client.reqAccountUpdates(false, account == null ? "" : account);
+        }
+    }
+
+    /** Keeps the exchange rate that comes with every balance, for {@link #realisedPnlToday()}. */
+    private AccountState remember(Map<String, String> ledger) {
+        LedgerParser.usdRate(ledger).ifPresent(r -> usdRate = r);
+        return LedgerParser.parse(ledger);
+    }
+
+    @Override
+    public void updateAccountValue(String key, String value, String currency, String accountName) {
+        if (accountRequest == null || currency == null || currency.isEmpty()) return;
+        if (account != null && accountName != null && !accountName.equals(account)) return;  // another account's cash
+        accountValues.put(currency + ":" + key, value);
+    }
+
+    @Override
+    public void accountDownloadEnd(String accountName) {
+        CompletableFuture<Map<String, String>> f = accountRequest;
+        if (f != null && (account == null || account.equals(accountName))) f.complete(Map.copyOf(accountValues));
+    }
+
+    /** Works twice per connection. On error 322 "maximum number of account summary requests", waits and retries once. */
+    private AccountState accountFromSummary() {
         try {
             return accountOnce();
         } catch (IllegalStateException e) {
@@ -199,7 +261,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
             Map<String, String> v = await(f, "account summary");
             WireLog.in(wid, start, "account summary " + LedgerParser.summary(v));
             WireLog.inDebug(wid, start, "account summary (all fields) " + new java.util.TreeMap<>(v));
-            return LedgerParser.parse(v);
+            return remember(v);
         } finally {
             client.cancelAccountSummary(id);
             summaryRequests.remove(id);
@@ -656,8 +718,16 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         }
     }
 
+    /** IBKR reports it in the account's base currency, so it is converted at today's rate. */
     @Override
     public BigDecimal realisedPnlToday() {
+        try {
+            account();   // refreshes the exchange rate
+        } catch (IllegalStateException e) {
+            LOG.warnf("exchange rate not refreshed (%s)", e.getMessage());
+        }
+        BigDecimal rate = usdRate;
+        if (rate == null) throw new IllegalStateException("no USD exchange rate from IBKR: can't convert the day's result");
         int id = reqIds.incrementAndGet();
         CompletableFuture<Double> f = new CompletableFuture<>();
         pnlRequests.put(id, f);
@@ -666,8 +736,10 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         WireLog.out(wid, endpoint + " reqPnL account=" + WireLog.maskAccount(account));
         client.reqPnL(id, account, "");
         try {
-            BigDecimal pnl = BigDecimal.valueOf(await(f, "pnl")).setScale(2, java.math.RoundingMode.HALF_UP);
-            WireLog.in(wid, start, "realised P&L today " + pnl + " USD");
+            BigDecimal base = BigDecimal.valueOf(await(f, "pnl"));
+            BigDecimal pnl = LedgerParser.toUsd(base, rate);
+            WireLog.in(wid, start, "realised P&L today " + pnl + " USD (" + base.setScale(2, java.math.RoundingMode.HALF_UP)
+                    + " in the account's currency, rate " + rate + ")");
             return pnl;
         } finally {
             client.cancelPnL(id);
@@ -928,6 +1000,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         barRequests.values().forEach(f -> f.completeExceptionally(ex));
         scanRequests.values().forEach(f -> f.completeExceptionally(ex));
         summaryRequests.values().forEach(f -> f.completeExceptionally(ex));
+        CompletableFuture<Map<String, String>> ar = accountRequest;
+        if (ar != null) ar.completeExceptionally(ex);
         pnlRequests.values().forEach(f -> f.completeExceptionally(ex));
         detailsRequests.values().forEach(f -> f.completeExceptionally(ex));
         executionRequests.values().forEach(f -> f.completeExceptionally(ex));

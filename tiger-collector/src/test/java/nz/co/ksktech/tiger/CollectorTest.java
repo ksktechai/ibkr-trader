@@ -258,4 +258,22 @@ class CollectorTest {
         c.runSameDay(List.of("SPY"), at(DAY, 10, 30));
         assertThat(messages).singleElement().asString().startsWith("WARNING: collector same-day snapshot 1030 saved 0 of 1");
     }
+
+    /** 24 Dec 2026 closed at 13:00, but the daily snapshot ran at 15:30, long after the last trade. */
+    @Test
+    void halfDaySnapshotsRunBeforeTheEarlyClose() {
+        LocalDate half = LocalDate.of(2026, 12, 24);
+        Schedule daily = new Schedule(LocalTime.of(15, 30), NY, LocalTime.of(12, 30));
+        assertThat(daily.next(at(half, 9, 0))).isEqualTo(at(half, 12, 30));
+        assertThat(daily.next(at(half, 12, 30))).isEqualTo(at(LocalDate.of(2026, 12, 25), 15, 30));
+        assertThat(daily.next(at(LocalDate.of(2026, 12, 28), 9, 0))).isEqualTo(at(LocalDate.of(2026, 12, 28), 15, 30));
+    }
+
+    @Test
+    void snapshotTimesAfterTheEarlyCloseAreSkippedOnHalfDays() {
+        LocalDate half = LocalDate.of(2027, 11, 26);   // the day after Thanksgiving, a Friday
+        assertThat(new Schedule(LocalTime.of(11, 0), NY).next(at(half, 9, 0))).isEqualTo(at(half, 11, 0));
+        assertThat(new Schedule(LocalTime.of(13, 0), NY).next(at(half, 9, 0))).isEqualTo(at(LocalDate.of(2027, 11, 29), 13, 0));
+        assertThat(new Schedule(LocalTime.of(15, 0), NY).next(at(half, 9, 0))).isEqualTo(at(LocalDate.of(2027, 11, 29), 15, 0));
+    }
 }

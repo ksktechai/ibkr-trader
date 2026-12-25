@@ -108,6 +108,28 @@ class TradingEngineTest {
         assertThat(broker.orders()).isEmpty();
     }
 
+    /** Without IBKR's day result (no answer, or no exchange rate) the loss must still count for the week. */
+    @Test
+    void daySummaryUsesTheBotsOwnFigureWhenIbkrHasNone() {
+        SimulatedBroker silent = new SimulatedBroker() {
+            @Override
+            public BigDecimal realisedPnlToday() {
+                throw new IllegalStateException("no USD exchange rate");
+            }
+        };
+        silent.connect();
+        var journal = new nz.co.ksktech.trader.journal.TradeJournal(dir.resolve("journal.jsonl"), ET);
+        journal.record(new nz.co.ksktech.trader.journal.JournalEvent(at(DAY, 10, 0),
+                nz.co.ksktech.trader.journal.JournalEvent.Type.EXITED, "SOXL", 15L, BigDecimal.ONE, null, null,
+                new BigDecimal("-41.00"), "stop-loss order 3"));
+        var cfg = TestSupport.config("trader.data-dir", dir.toString());
+        new TradingEngine(cfg, silent, messages::add, java.time.Clock.fixed(at(DAY, 16, 10), java.time.ZoneOffset.UTC))
+                .dailySummary();
+        assertThat(messages).anyMatch(m -> m.startsWith("Day summary") && m.contains("realised -41.00 USD")
+                && m.contains("the bot's own figure"));
+        assertThat(messages).anyMatch(m -> m.startsWith("PAUSED: weekly loss limit"));
+    }
+
     @Test
     void skipsWhenCashIsTooLow() {
         broker.setAccount(new nz.co.ksktech.trader.core.AccountState(new BigDecimal("20"), new BigDecimal("20")));
