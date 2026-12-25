@@ -185,6 +185,7 @@ docker compose logs -f ibkr-trader                                   # everythin
 docker compose logs -f ibkr-trader | grep taihoro.wire              # only traffic to/from Telegram and IBKR
 docker compose logs -f ibkr-trader | grep taihoro.bot               # only the bot's Telegram messages
 ```
+The other apps, all together, and time zones: **[docs/LOGS.md](docs/LOGS.md)**.
 Logs are plain text by default; `LOG_JSON=true` in `.env` switches to JSON.
 IBKR is not HTTP: the bot talks to IB Gateway over IBKR's socket protocol, so IBKR lines show the API call
 (`reqHistoricalData`, `reqAccountSummary`, `placeOrder`, ...) and its answer rather than a URL.
