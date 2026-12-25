@@ -87,9 +87,9 @@ The **Fills** line is the one the article stresses: how much worse real fills we
 aimed for. Small amounts per trade add up, and they are the usual reason a backtest looks better than live trading.
 It arrives at about 3:10 am IST on Saturday, ready for the weekly review.
 
+A **gateway watchdog** like his (test the API every 60 s, restart the gateway after 5 failures) was added on 25 Dec 2026:
+[WATCHDOG.md](WATCHDOG.md).
+
 ## What isn't done yet
 
-- A **gateway watchdog** like his (test the API every 60 s, restart the gateway container after 5 failures). Today
-  the bot alerts on Telegram when the gateway stops answering, but nothing restarts it. That needs a small script on
-  the Mac itself, since the ibkr-trader container deliberately has no access to Docker.
 - A small-cap backtest that reads `data/history/`: once there are a couple of months of data.

@@ -20,6 +20,8 @@ jobs:
       # strategy, risk, engine, journal, Telegram, backtester (all against the simulated broker).
       - name: Unit tests
         run: mvn -B -ntp test
+      - name: Gateway watchdog tests
+        run: scripts/gateway/watchdog-test.sh
       - name: Backup app tests
         working-directory: backup
         run: mvn -B -ntp test

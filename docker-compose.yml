@@ -25,6 +25,15 @@ services:
       TIME_ZONE: America/New_York
       TZ: America/New_York
     secrets: [ib_password]
+    volumes: ["./scripts/gateway:/watchdog:ro"]
+    # The gateway's own watchdog: when it stops answering on a weekday, 07:00 to 17:00 New York, it stops itself and
+    # "restart:" above starts it again, at most 3 times a day (docs/WATCHDOG.md).
+    healthcheck:
+      test: ["CMD", "bash", "/watchdog/watchdog.sh"]
+      interval: 60s
+      timeout: 20s
+      retries: 5
+      start_period: 300s
     # No "ports:" on purpose: the API is reachable only from the ibkr-trader container
     # (inside the network: 4004 = paper relay, 4003 = live relay).
 

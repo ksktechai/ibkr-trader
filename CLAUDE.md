@@ -65,7 +65,6 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    small-cap rules and none of the daily limits (data/virtual/), in the weekly summary too. Works on delayed data:
    paper can't trade until a real-time US data subscription (US Securities Snapshot + US Equity and Options
    Add-On Streaming, non-professional) is active and shared with the paper account.
-   Not done: gateway watchdog (needs a host script; the trader has no Docker access).
    Tiger Brokers (2026-12-22): for options research on a Tiger account (no IBKR options permission needed). tiger-collector/ is a
    separate Java 21 project and container (profile "tiger"; Tiger's SDK clashes with Quarkus), read-only: daily
    15:30 NY option chains of a 13-symbol watchlist (SPY,QQQ,IWM,NVDA,TSLA,AAPL,MU,AMD,AMZN,MSFT,
@@ -196,6 +195,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    a copy put back into a running installation.
    Website of docs/ (docs/website, merged to main 2026-12-25, owner OK; docs/WEBSITE.md): zensical.toml + .github/workflows/website.yml, publishes only from the public repo.
    Lists in docs/ need a blank line before them and 4 spaces for nested ones, or the site shows them as text. New guides go in the menu too.
+   Gateway watchdog (feature/gateway-watchdog, merged to main 2026-12-25, owner OK; docs/WATCHDOG.md): health check inside the ib-gateway container (scripts/gateway/watchdog.sh),
+   5 failures -> stops PID 1, Docker restarts it. Limits (weekday 07-17 NY, 3 a day, paper only, answered before) protect the IBKR login: don't loosen them.
+   Never give a container the Docker socket for this. Tests: scripts/gateway/watchdog-test.sh; drill on the real gateway: scripts/test-watchdog.sh (still open).
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

@@ -21,6 +21,7 @@ nav = [
     { "A trading day, hour by hour" = "SCHEDULE.md" },
     { "Watching the logs" = "LOGS.md" },
     { "After a restart or lost connection" = "RECOVERY.md" },
+    { "The gateway watchdog" = "WATCHDOG.md" },
     { "Backup to Google Drive" = "BACKUP.md" },
   ] },
   { "Strategies" = [
