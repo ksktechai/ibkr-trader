@@ -34,6 +34,29 @@ second put as insurance, which costs part of the premium. So these figures say n
 | Practise first | Paper only, with a scorecard to pass |
 | Compare with buy and hold | The Friday scorecard compares with holding SPY, once there are counted trades |
 
+## 2026-12-25: the gold trade (Reddit, "Up $7.8k in December")
+
+The rule: after 6 pm New York, wait for the first 15-minute price gap on gold futures to be reversed, and trade in the direction of the
+reversal. Stop and target are the same distance away. One trade a day.
+
+**Source:** the [post](https://www.reddit.com/r/Daytrading/comments/1yq3deh/up_78k_in_december_as_a_full_time_trader_heres_my/)
+and the 83 of its 235 comments we could read. The poster reports three good months in a row and wins two trades in three.
+Other readers tested the rule. Their results are their own claims; we have not repeated them.
+
+| Tested by a reader on | Trades | Result |
+|---|---|---|
+| Gold, the last 12 months | 271 | 56.5% wins, made money. About 50% wins with random entries |
+| Gold, Sep 2024 to Dec 2026 | 577 | 54.8% wins, small profit, nearly all of it from 2026. Moving the stop a little turned it into a small loss |
+| Gold, 2010 to 2026 | not given | Made money only in 2025 and 2026 |
+| Gold, 15 years | not given | "Not good" |
+| Nasdaq futures, Jun 2024 to Dec 2026 | 573 | 49.4% wins, a small loss. The opposite trade did just as well |
+
+**Verdict: not adopted.** The poster's months look real, but the longer the test, the weaker the result. The profit seems to come from an unusual
+two years for gold. It also doesn't fit us: one reader measured an average stop of about USD 1,500 on a full gold contract, so about
+USD 150 on the small one, and we risk USD 60 per trade. The bot can't trade futures either.
+
+**What we take from it** is how the readers tested it: idea 6 below.
+
 ## Feature list
 
 | # | Idea | Why | Changes trades? | Work | Suggested time |
@@ -43,6 +66,9 @@ second put as insurance, which costs part of the premium. So these figures say n
 | 3 | **Clear message on early assignment**: "you were given shares", with what to do | See the note below | No, message only | Small | Before real money |
 | 4 | **Compare with the put-selling index**, beside "just holding SPY" | A fairer yardstick than SPY alone | No, message only | Small, if we find a free source for the index | After 10 counted trades |
 | 5 | **One limit across everything**: SPY, QQQ and IWM usually fall together, so three spreads are close to one big bet | Not needed while one monthly spread is open at a time | Yes, it can only block a trade | Medium | Before that limit is ever raised |
+| 6 | **Two more honesty checks in every backtest**: does the opposite trade do just as well, and does the result survive a small change to one rule? | Both exposed the weak spots in the gold trade. We already have results by year, luck checks and a random-entry test | No, report only | Medium | With the next backtest |
+
+**Note on 6.** The small changes are fixed before the run and only show whether a result is fragile. The best one is never picked.
 
 **Note on 3.** The buyer of a put can use it early, and then we receive 100 shares per contract. The daily comparison looks at option
 positions. Shares are looked at only for same-day spreads. The missing put stops the bot (HALT), but the message does not say why.
