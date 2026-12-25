@@ -36,7 +36,7 @@ Mac mini resilience 15% · monitoring and reporting 10%.
 | Jan | D: fills persisted, restart reconciliation, durable journal; outside heartbeat | Restart scenarios pass |
 | Early Feb | Small-cap paper verdict (4-6 weeks of real-time data) | docs/SMALLCAP.md |
 | Feb | If A or B passed: nightly shadow record. Live-readiness checklist worked through | docs/LIVE-READINESS-CHECKLIST.md |
-| Mid/late Mar | Tiger scorecards (same-day: 60 days; monthly: 30 spreads + 12 weeks, at live size if T done) | Scorecard gates |
+| Mid/late Mar | Tiger scorecards (same-day: 60 days; monthly: 30 spreads + 12 weeks, at live size if T done). **Found 2026-12-25: with one spread open at a time, 30 spreads take well over a year; owner decision open ([IDEAS.md](IDEAS.md), idea 16)** | Scorecard gates |
 | Late Mar | **Readiness assessment.** Live only for strategies that passed, at minimum size, IBKR cash account + separate bot user | All checklist items green, owner decision |
 
 ## Not before March

@@ -145,7 +145,127 @@ Each complaint was checked against our own code.
 | Real accounts need a login approved on the phone about once a week | Open, already on the [checklist](LIVE-READINESS-CHECKLIST.md) |
 | Using the same login elsewhere can cut off the bot's prices | Open: a separate user for the bot, already on the checklist |
 
-In the first gap the shares stay protected: the stop-loss is held at IBKR, not on our side. The risk is not being told.
+**A second batch** ([live trouble](https://www.reddit.com/r/algotrading/comments/1t7ashk/ibkr_api_is_a_fucking_joke/),
+[paper account](https://www.reddit.com/r/algotrading/comments/1vi7087/ibkr_paper_api_unreliable_and_inconsistent/),
+[late price bars](https://www.reddit.com/r/algotrading/comments/1sd3kl2/ibkr_client_gateway_api_vs_ibkr_tws_api/)):
+
+| What others ran into | Our bot |
+|---|---|
+| A finished 1-minute bar is only ready about 5 seconds later; ask sooner and you get the old one | Covered: it asks 15 seconds after the minute, 10 seconds for 5-minute bars |
+| IBKR's newer web connection logs people out | Covered: the bot uses the older, steadier IB Gateway |
+| **Paper fills are not like real ones** | Open: idea 12 |
+| **Ready-made gateway images could steal logins**; one reader's claim, no proof given | Open: idea 11. Ours is a well-known image, fixed to a version name, but a name can be pointed at new contents |
+| The gateway crashes when it runs out of memory | Open: idea 11. We use the default amount |
+| IBKR's live order list was wrong; only its own statements could be trusted | Open, already on the checklist: compare with IBKR's statements |
+
+In the first gap (idea 10) the shares stay protected: the stop-loss is held at IBKR, not on our side. The risk is not being told.
+
+## 2026-12-25: paper fills against real fills
+
+**Source:** five Reddit threads; the useful ones are [is paper slippage like live?](https://www.reddit.com/r/algotrading/comments/jt2uf9/is_slippage_when_paper_trading_comparable_to/)
+and [live slippage hits different](https://www.reddit.com/r/Trading/comments/1y5wnv9/live_slippage_hits_different_than_clean_backtests/).
+Slippage is getting a slightly worse price than you expected. Readers agree that paper hides it, but nobody gives a reliable number.
+
+**Our one real-time trade shows it.** On 24 December the stop for 461 RGP was at 2.71, and paper sold all 461 at exactly 2.71. A real stop
+on a small, fast stock often sells a few cents lower. What that would do to this trade:
+
+| Stop sells lower by | Loss | Wins needed to break even |
+|---|---|---|
+| 0 cents (paper) | USD 60 | 36% |
+| 2 cents | USD 69 | 40% |
+| 5 cents | USD 83 | 44% |
+
+This is arithmetic on one trade, with its fees and its target, not a measurement. Buying is safer: the bot never pays more than its limit price.
+
+The options bot already counts extra costs in its scorecard. **The small-cap test doesn't**: idea 13.
+
+## 2026-12-25: stop-loss or no stop on put spreads?
+
+**Source:** nine Reddit threads. Most are opinions, and they disagree. Two readers brought numbers. The numbers are theirs; we have not repeated them.
+
+| Who tested what | Result |
+|---|---|
+| [QQQ put spreads since 2017](https://www.reddit.com/r/optionstrading/comments/1yqn830/qqq_credit_put_spreads_strategy/): 42 days, trend filter, profit target, stop. **Very close to our rules** | 149 trades, 70% won, about -3% in total over nine years. Profits +14,500, stops -17,400 |
+| [QQQ and a leveraged fund since 2022](https://www.reddit.com/r/options/comments/1xt1rlo/defining_exits_for_losing_credit_spreads/), on real prices at the end of each day | Holding to expiry beat every early exit. The big losses were overnight jumps, which a stop can't catch |
+
+**What it suggests:**
+
+- Our stop may cost more than it saves. That is exactly what the [exit study](EXIT-STUDY.md) measures, and its rules stay as written.
+- The trend filter did its job in the first test: it stayed out of the 2020 crash and most of 2022.
+- An early exit raises the win rate, even when it lowers the profit. Another reason not to judge by wins.
+- Size matters more than the stop. The second reader found that risking 10% of the account per spread never led to a 20% drop within a year; at 30% it did in about four years of ten. Ours
+  risks about 12% (USD 250 of 2,000).
+
+**Verdict: no new idea and no change.** This is the third outside test in which spreads like ours end up around zero, which makes ideas 7 and 9 more
+urgent.
+
+**Also checked:** one reader's stop never sold because it had a price limit attached. Ours for shares has none, so it sells at the next price. For
+options the bot watches the price itself; if the computer is off, there is no stop, and the insurance put is what limits the loss.
+
+## 2026-12-25: do small stocks that jump keep going?
+
+**Source:** five Reddit threads. The one that matters: [3,000 small-stock jumps since 2022](https://www.reddit.com/r/Trading/comments/1ti52ak/systematically_trading_and_backtesting_small_cap/),
+all up more than 45% before the open. The author trades the other side (he bets on falls) and runs a data website. The numbers are his; we have not repeated them.
+
+| What happened that day | Share |
+|---|---|
+| Closed below the opening price | 64% |
+| Went above the premarket high at some point (our buy signal) | 43% |
+| Made the day's high before 10:30 New York | 79% |
+| Made the day's high in the first 15 minutes | about half |
+
+**What it means for us:** most of these stocks fade, and we buy them. We buy only the ones that break the premarket high, after a jump of 20% or
+more, and we take profit at twice the risk, so his numbers don't settle it. But they are a warning, above all about holding for hours. No
+rule changes: the [exit test](SMALLCAP-EXIT-TEST.md) and the [random-entry test](RANDOM-ENTRY-TEST.md) already ask the right questions.
+
+**Betting on falls instead: not adopted.** It needs borrowed shares and a different kind of account, and the loss has no limit when a stock jumps.
+
+**A good lesson from another thread** ([weekly system since 1995](https://www.reddit.com/r/swingtrading/comments/1yh7c9o/i_backtested_a_slow_weekly_swing_system_on_large/)):
+it claimed 15.9% a year against 10.8% for SPY. A reader pointed out that it only used companies that are big today. Tested again with the companies
+that were really in the index at the time, 2017 to 2026, it made 8.1% against 14.1%. Old tests must include the companies that failed.
+
+**The practical idea** came from a thread about tools: pay for one month of price history, download what you need, then cancel (idea 14).
+
+## 2026-12-25: does a breakout mean anything?
+
+**Source:** fifteen Reddit threads; four brought numbers. The numbers are the readers' own; we have not repeated them.
+
+| Tested | Result |
+|---|---|
+| [Opening-range breakouts on 30 US stocks](https://www.reddit.com/r/Daytrading/comments/1wyj2tn/), 2024 to June 2026, 5,830 signals | +0.05% each before costs, gone after costs. Similar stocks that had not broken out did almost as well |
+| [Breaking yesterday's high, 30 futures since 2010](https://www.reddit.com/r/Trading/comments/1wz5qhv/) | "70% of days close higher" sounds great. Measured from the breakout itself, it adds almost nothing over a random entry |
+| [About 70 popular chart ideas and 10 full systems, up to 20 years](https://www.reddit.com/r/Daytrading/comments/1ys3ld7/) | About zero after costs. All 10 systems did worse than random entries |
+| [Bitcoin breakouts bought with a waiting limit order](https://www.reddit.com/r/algotrading/comments/1ypk0qm/) | The order filled mostly on the breakouts that failed. The ones that ran away never came back to it |
+
+**What it means for us:**
+
+- It agrees with our own opening-range result: no reliable edge.
+- None of them tested small stocks jumping before the open, so they don't settle that one. They do make our
+  [random-entry test](RANDOM-ENTRY-TEST.md) the most important check: if random buying does as well, the signal adds nothing.
+- Our small-cap order pays up to 0.5% above the signal price, so it doesn't wait for the price to come back. But a stock that runs away faster is still
+  missed. Idea 13 now counts those too.
+- A [small-stock trader](https://www.reddit.com/r/Daytrading/comments/txaeua/) reports his stop selling more than 15 cents too low on a stock of about 6 dollars. So
+  the 2 and 5 cents in idea 13 are not exaggerated.
+
+**Verdict: no new idea, no rule change.**
+
+## 2026-12-25: how do you know a strategy has stopped working?
+
+**Source:** twelve Reddit threads, mostly opinions. The best advice came from
+[this one](https://www.reddit.com/r/Trading/comments/1v8ao3w/when_a_strategy_stops_working_how_do_you_tell_its/) and
+[this one](https://www.reddit.com/r/Trading/comments/1y6vpy9/how_do_you_tell_a_strategy_has_stopped_working/): **write down what will make you stop before
+you start**, because in a losing run every rule looks negotiable. Common marks: a loss of 1.5 times the worst one in testing, a change in how often
+it trades, and costs higher than planned.
+
+**Checked against our own plans, three things don't fit:**
+
+| What we have | The problem |
+|---|---|
+| The options scorecard needs 30 closed spreads, and the roadmap expects its verdict in March 2027 | Since 23 December only one spread is open at a time, and each lasts up to about 3 weeks. That makes roughly 15 to 20 a year, so **30 take well over a year** |
+| Small caps stop for good at a loss of USD 1,000 | Written when up to USD 5,000 was planned. The account is now USD 1,000, so **the stop is the whole account** |
+| Small caps are judged after 4 to 6 weeks | Good for finding out that something is broken, too short to prove a profit. A small real edge needs several hundred trades to show (our own estimate) |
+
+Paper trading already has pass marks. What is missing is the same for real money: idea 16.
 
 ## Feature list
 
@@ -161,12 +281,23 @@ In the first gap the shares stay protected: the stop-loss is held at IBKR, not o
 | 8 | **One test of the hourly dip rule on 2005 to 2013**, years the post did not use, 2008 included | The best-tested idea found on Reddit so far, on years that can still prove it wrong | No, report only | Medium, if IBKR has hourly prices that far back | When there is time |
 | 9 | **Lower the options fees**: compare what the same spread costs at other brokers, and what width the fees need | At about USD 12 a round trip, fees may be bigger than the whole expected profit | No, a comparison on paper first | Small | January, before the real-money decision |
 | 10 | **Say so when the gateway has lost IBKR**, show it in `/status`, and ignore price bars with a zero in them | Today `/status` can say "connected" while IBKR is out of reach | It can only block a buy | Small to medium | Before real money, ideally January |
+| 11 | **Lock the gateway image** to its exact contents, and give it more memory | The gateway holds the IBKR login, so its contents must never change unnoticed | No | Small | Before real money |
+| 12 | **A tiny real-money step**: one share per trade, to measure real fills against paper | Paper can't show real fills. Several readers did exactly this | Yes, real orders: the owner's decision, after the go-live checklist | Medium | After a strategy has passed on paper |
+| 13 | **Show small-cap results with worse fills**: the same trades with stops selling 2 and 5 cents lower, the average profit beside the average cost, and what the stocks did that we tried to buy but missed | Paper fills look too good on small, fast stocks | No, report only | Small | January, before the small-cap verdict |
+| 14 | **Test the small-cap rules on past years**, with one month of bought price history, including companies that no longer exist | We have no old small-cap prices, so our verdict rests on a few weeks of paper. This could show within days whether the rules ever worked | No, report only | Medium to large. Costs money: price first, then the owner decides | January |
+| 15 | **How do our own scanned stocks behave?** A weekly line: how many closed below the open, and when the day's high came | Checks the table above on our own data | No, message only | Small | After 4 weeks of saved history |
+| 16 | **Written stop rules for real money**, one page per strategy: when to halve the size, when to go back to paper, when to end it. Fix the three points above at the same time | Decided calmly, before any money is at risk | No new trades. Later the bot can enforce it, which only blocks trades | Small to write, medium to enforce | Before real money |
 
 **Note on 6.** The small changes are fixed before the run and only show whether a result is fragile. The best one is never picked.
 
-**Note on 7.** The prices would be estimates, so the result is a range for the losses, never proof of a profit.
+**Note on 7.** The prices would be estimates, so the result is a range for the losses, never proof of a profit. Real old option prices
+would be better: first look at what they cost, or whether a testing website can run our exact rules without any account of ours.
 
 **Note on 8.** One rule, exactly as posted, with the pass mark written down first. If it fails, it is dropped.
+
+**Note on 14.** The rules exactly as they are, with the pass mark written down first. The paper test and the two registered tests carry on unchanged.
+
+**Note on 15.** It describes the stocks, never how the bot's trades would have ended. That would spoil the two registered tests.
 
 **Note on 3.** The buyer of a put can use it early, and then we receive 100 shares per contract. The daily comparison looks at option
 positions. Shares are looked at only for same-day spreads. The missing put stops the bot (HALT), but the message does not say why.
