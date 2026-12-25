@@ -1,6 +1,6 @@
 # Ideas to review later
 
-A parking list, so good ideas aren't lost and nothing is built in a hurry. **Only idea 10 is built. Nothing here
+A parking list, so good ideas aren't lost and nothing is built in a hurry. **Only ideas 9 and 10 are done. Nothing here
 changes a trade.** Each idea needs the owner's yes first. A rule being tested on paper is not changed in the middle of its
 test: that would restart the count from zero.
 
@@ -279,7 +279,7 @@ Paper trading already has pass marks. What is missing is the same for real money
 | 6 | **Two more honesty checks in every backtest**: does the opposite trade do just as well, and does the result survive a small change to one rule? | Both exposed the weak spots in the gold trade. We already have results by year, luck checks and a random-entry test | No, report only | Medium | With the next backtest |
 | 7 | **Our exact spread rules through the bad years** (2008, 2020, 2022), with option prices worked out from the VIX | We have no old option prices, and our paper test may not meet a crash. Shows how bad a bad year could get | No, report only | Large | After the exit study has some data |
 | 8 | **One test of the hourly dip rule on 2005 to 2013**, years the post did not use, 2008 included | The best-tested idea found on Reddit so far, on years that can still prove it wrong | No, report only | Medium, if IBKR has hourly prices that far back | When there is time |
-| 9 | **Lower the options fees**: compare what the same spread costs at other brokers, and what width the fees need | At about USD 12 a round trip, fees may be bigger than the whole expected profit | No, a comparison on paper first | Small | January, before the real-money decision |
+| 9 | **Lower the options fees**: compare what the same spread costs at other brokers, and what width the fees need | At about USD 12 a round trip, fees may be bigger than the whole expected profit | No, a comparison on paper first | Small | ✅ **Done 25 Dec 2026** ([OPTIONS-FEES.md](OPTIONS-FEES.md)): cheaper brokers exist, but fees alone don't make it pay |
 | 10 | **Say so when the gateway has lost IBKR**, show it in `/status`, and ignore price bars with a zero in them | Today `/status` can say "connected" while IBKR is out of reach | It can only block a buy | Small to medium | ✅ **Built 25 Dec 2026** ([RECOVERY.md](RECOVERY.md#when-the-gateway-loses-ibkr)) |
 | 11 | **Lock the gateway image** to its exact contents, and give it more memory | The gateway holds the IBKR login, so its contents must never change unnoticed | No | Small | Before real money |
 | 12 | **A tiny real-money step**: one share per trade, to measure real fills against paper | Paper can't show real fills. Several readers did exactly this | Yes, real orders: the owner's decision, after the go-live checklist | Medium | After a strategy has passed on paper |

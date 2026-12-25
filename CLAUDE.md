@@ -198,11 +198,13 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Gateway watchdog (feature/gateway-watchdog, merged to main 2026-12-25, owner OK; docs/WATCHDOG.md): health check inside the ib-gateway container (scripts/gateway/watchdog.sh),
    5 failures -> stops PID 1, Docker restarts it. Limits (weekday 07-17 NY, 3 a day, paper only, answered before) protect the IBKR login: don't loosen them.
    Never give a container the Docker socket for this. Tests: scripts/gateway/watchdog-test.sh; drill on the real gateway: scripts/test-watchdog.sh (passed 2026-12-25, needed the hard-kill fallback).
-   Ideas list (docs/ideas, merged to main 2026-12-25, owner OK): docs/IDEAS.md, sixteen ideas parked, ranked (10, 9, 16, 2, 13, 14 first), 10 built. When the owner says "open the ideas list",
+   Ideas list (docs/ideas, merged to main 2026-12-25, owner OK): docs/IDEAS.md, sixteen ideas parked, ranked (10, 9, 16, 2, 13, 14 first), 9 and 10 done. When the owner says "open the ideas list",
    go through it with them; build an item only after their yes to that item. The wheel was looked at and not adopted.
    Idea 10 (feature/ibkr-link-lost, merged to main 2026-12-25, owner OK; docs/RECOVERY.md): MarketData.linkLostSince/linkBreaks from codes 1100/2110 (lost) and 1101/1102 (back);
    linkUp() guards buying only, NEVER the sale before the close; 1101 = subscriptions gone, so account() starts a new connection; PriceBars drops bars
    with a price <= 0 (a bad yesterday = error). Not yet seen on the real gateway.
+   Idea 9 (feature/options-fees, merged to main 2026-12-25, owner OK; docs/OPTIONS-FEES.md): a comparison only. Tiger ~12 a spread = its minimum per ORDER (2.99) x 4; elsewhere ~2-4,
+   but only ~5 left per spread on an unchecked estimate. Stay on the paper test; owner may ask Tiger for a plan without the minimum.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
