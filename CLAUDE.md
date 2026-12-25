@@ -198,7 +198,7 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Gateway watchdog (feature/gateway-watchdog, merged to main 2026-12-25, owner OK; docs/WATCHDOG.md): health check inside the ib-gateway container (scripts/gateway/watchdog.sh),
    5 failures -> stops PID 1, Docker restarts it. Limits (weekday 07-17 NY, 3 a day, paper only, answered before) protect the IBKR login: don't loosen them.
    Never give a container the Docker socket for this. Tests: scripts/gateway/watchdog-test.sh; drill on the real gateway: scripts/test-watchdog.sh (passed 2026-12-25, needed the hard-kill fallback).
-   Ideas list (docs/ideas, merged to main 2026-12-25, owner OK): docs/IDEAS.md, nine ideas parked, none built. When the owner says "open the ideas list",
+   Ideas list (docs/ideas, merged to main 2026-12-25, owner OK): docs/IDEAS.md, ten ideas parked, none built. When the owner says "open the ideas list",
    go through it with them; build an item only after their yes to that item. The wheel was looked at and not adopted.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.

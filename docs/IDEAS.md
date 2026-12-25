@@ -126,6 +126,27 @@ the cautious estimate was below zero.
 **Verdict: not adopted, but worth one fair test** (idea 8). It could not trade as it is: every stock purchase of ours has a stop, and
 shares are sold before the close. It is also small: about 15 trades a year at +0.34% is roughly USD 50 a year on USD 1,000.
 
+## 2026-12-25: lessons from people who run bots on IBKR
+
+**Source:** four Reddit threads ([how painful is it](https://www.reddit.com/r/interactivebrokers/comments/1vfj06i/for_people_using_ibkr_api_for_automated_trading/),
+[using their data](https://www.reddit.com/r/algotrading/comments/1wf7at8/for_those_who_use_ibkr_as_their_broker_how_do_you/),
+[running it on a server](https://www.reddit.com/r/algotrading/comments/1q9fquy/ibkr_api_hosted_current_best_practice/),
+[undocumented quirks](https://www.reddit.com/r/interactivebrokers/comments/1uaz57j/i_opensourced_our_ibkr_api_wrapper_after_6_months/)).
+Each complaint was checked against our own code.
+
+| What others ran into | Our bot |
+|---|---|
+| The gateway logs out and has to be started again | Covered: automatic login and nightly restart, reconnect, and the [watchdog](WATCHDOG.md) |
+| After a reconnect the bot doesn't know what was bought or sold | Covered: it asks IBKR before any new buy ([recovery](RECOVERY.md)) |
+| Prices built from the live stream don't match the real history | Covered: the bot only uses IBKR's own finished price bars |
+| Prices are delayed or old, and nothing says so | Covered: it refuses to buy and sends a message |
+| **The gateway is up, but its line to IBKR is down** | **Gap.** The bot only notices when the gateway itself is gone. IBKR's warnings are only written to the log, some of them not even that |
+| **A price of zero** | **Gap, small.** Seen by others on live quotes, which we don't trade on. But price bars aren't checked for it |
+| Real accounts need a login approved on the phone about once a week | Open, already on the [checklist](LIVE-READINESS-CHECKLIST.md) |
+| Using the same login elsewhere can cut off the bot's prices | Open: a separate user for the bot, already on the checklist |
+
+In the first gap the shares stay protected: the stop-loss is held at IBKR, not on our side. The risk is not being told.
+
 ## Feature list
 
 | # | Idea | Why | Changes trades? | Work | Suggested time |
@@ -139,6 +160,7 @@ shares are sold before the close. It is also small: about 15 trades a year at +0
 | 7 | **Our exact spread rules through the bad years** (2008, 2020, 2022), with option prices worked out from the VIX | We have no old option prices, and our paper test may not meet a crash. Shows how bad a bad year could get | No, report only | Large | After the exit study has some data |
 | 8 | **One test of the hourly dip rule on 2005 to 2013**, years the post did not use, 2008 included | The best-tested idea found on Reddit so far, on years that can still prove it wrong | No, report only | Medium, if IBKR has hourly prices that far back | When there is time |
 | 9 | **Lower the options fees**: compare what the same spread costs at other brokers, and what width the fees need | At about USD 12 a round trip, fees may be bigger than the whole expected profit | No, a comparison on paper first | Small | January, before the real-money decision |
+| 10 | **Say so when the gateway has lost IBKR**, show it in `/status`, and ignore price bars with a zero in them | Today `/status` can say "connected" while IBKR is out of reach | It can only block a buy | Small to medium | Before real money, ideally January |
 
 **Note on 6.** The small changes are fixed before the run and only show whether a result is fragile. The best one is never picked.
 
