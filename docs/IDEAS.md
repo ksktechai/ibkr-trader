@@ -57,6 +57,46 @@ USD 150 on the small one, and we risk USD 60 per trade. The bot can't trade futu
 
 **What we take from it** is how the readers tested it: idea 6 below.
 
+## 2026-12-25: does selling put spreads on SPY pay? (Reddit test, 2005 to 2026)
+
+**Source:** a [post](https://www.reddit.com/r/optionstrading/comments/1xzon7n/spy_put_credit_spreads_8395_win_rates_but_none_of/)
+by someone who tested six versions of nearly our own strategy. The numbers are theirs; we have not repeated them.
+
+- **Won 83% to 95% of the time, and still showed no reliable profit.** The average result was between -0.8% and +0.9% of the money at
+  risk per trade.
+- **A few bad weeks did the damage:** the worst 5% of trades made up 61% to 100% of everything paid out.
+- **Old option prices were worked out from the VIX**, not real. The author checked them against 306 real spreads from 2026 and says the
+  error is big enough to turn four of the six results around. So it proves neither a profit nor a loss.
+
+| | Their test | Our monthly spreads |
+|---|---|---|
+| Time to expiry | 1 or 2 weeks | 30 to 45 days |
+| New spread | Every day | One open at a time, only above the 20-day average |
+| Way out | None: held to expiry | Half the credit, a stop, or 21 days before expiry |
+
+**Verdict: no change, but a serious warning.** A high win rate proves nothing. Whether early exits help is what our
+[exit study](EXIT-STUDY.md) measures, on real prices. Idea 7 below comes from this.
+
+## 2026-12-25: buying dips on SPY (hourly RSI)
+
+RSI is a 0 to 100 score of how hard a price has been falling or rising. **The rule:** on hourly bars, buy SPY when RSI(14) drops below 30 and
+sell when it is back above 50. No stop, held overnight.
+
+**Source:** a [post](https://www.reddit.com/r/Daytrading/comments/1yq51kj/finally_found_a_simple_setup_that_held_up_hourly/) and its comments.
+The numbers are the readers' own.
+
+- **Better tested than most:** 188 trades since 2014, 75% won, +0.34% per trade after costs against about 0.03% for random entries. It stayed
+  positive on the last three years, which had been kept aside.
+- **A second reader** got similar results, also with nearby settings.
+- **The weak spots:** it made far less than holding SPY (about +19% against +135% up to 2023). With no stop, readers saw single trades fall
+  11% to 15% in March 2020. The author tried many other ideas first, so one good result can be luck.
+
+**We tested a close relative:** buying daily dips on SPY, 2001 to 2021 ([research B](STRATEGY-RESEARCH.md)). It made +0.16% per trade and failed, because
+the cautious estimate was below zero.
+
+**Verdict: not adopted, but worth one fair test** (idea 8). It could not trade as it is: every stock purchase of ours has a stop, and
+shares are sold before the close. It is also small: about 15 trades a year at +0.34% is roughly USD 50 a year on USD 1,000.
+
 ## Feature list
 
 | # | Idea | Why | Changes trades? | Work | Suggested time |
@@ -67,8 +107,14 @@ USD 150 on the small one, and we risk USD 60 per trade. The bot can't trade futu
 | 4 | **Compare with the put-selling index**, beside "just holding SPY" | A fairer yardstick than SPY alone | No, message only | Small, if we find a free source for the index | After 10 counted trades |
 | 5 | **One limit across everything**: SPY, QQQ and IWM usually fall together, so three spreads are close to one big bet | Not needed while one monthly spread is open at a time | Yes, it can only block a trade | Medium | Before that limit is ever raised |
 | 6 | **Two more honesty checks in every backtest**: does the opposite trade do just as well, and does the result survive a small change to one rule? | Both exposed the weak spots in the gold trade. We already have results by year, luck checks and a random-entry test | No, report only | Medium | With the next backtest |
+| 7 | **Our exact spread rules through the bad years** (2008, 2020, 2022), with option prices worked out from the VIX | We have no old option prices, and our paper test may not meet a crash. Shows how bad a bad year could get | No, report only | Large | After the exit study has some data |
+| 8 | **One test of the hourly dip rule on 2005 to 2013**, years the post did not use, 2008 included | The best-tested idea found on Reddit so far, on years that can still prove it wrong | No, report only | Medium, if IBKR has hourly prices that far back | When there is time |
 
 **Note on 6.** The small changes are fixed before the run and only show whether a result is fragile. The best one is never picked.
+
+**Note on 7.** The prices would be estimates, so the result is a range for the losses, never proof of a profit.
+
+**Note on 8.** One rule, exactly as posted, with the pass mark written down first. If it fails, it is dropped.
 
 **Note on 3.** The buyer of a put can use it early, and then we receive 100 shares per contract. The daily comparison looks at option
 positions. Shares are looked at only for same-day spreads. The missing put stops the bot (HALT), but the message does not say why.
