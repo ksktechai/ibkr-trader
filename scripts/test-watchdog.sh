@@ -14,10 +14,16 @@ fi
 
 in_gateway() { docker compose exec -T "$@"; }
 check() { in_gateway ib-gateway bash /watchdog/watchdog.sh; }
+# The same check with its own notes: Docker runs the real one every minute, and the two must not mix up their counts.
+practice() {
+  in_gateway -e WATCHDOG_DIR=/tmp/watchdog-practice -e WATCHDOG_ANYTIME=true -e WATCHDOG_GRACE=0 -e WATCHDOG_GAP=0 \
+    ib-gateway bash /watchdog/watchdog.sh
+}
 restarts() { docker inspect -f '{{.RestartCount}}' "$(docker compose ps -q ib-gateway)"; }
 
 echo "1. Is it healthy now?"
-if ! check; then
+in_gateway ib-gateway rm -rf /tmp/watchdog-practice || true
+if ! practice; then
   echo "FAIL IB Gateway doesn't answer the watchdog. Nothing was changed. If it was started less than 2 minutes ago, wait and try again."
   exit 1
 fi
@@ -28,16 +34,25 @@ trap 'in_gateway ib-gateway pkill -CONT java >/dev/null 2>&1 || true' EXIT
 in_gateway ib-gateway pkill -STOP java
 
 echo "3. The watchdog's checks (normally one a minute):"
-for _ in 1 2 3 4 5 6 7; do
-  in_gateway -e WATCHDOG_ANYTIME=true -e WATCHDOG_GRACE=0 -e WATCHDOG_GAP=0 ib-gateway bash /watchdog/watchdog.sh || true
-  sleep 3
-  if [ "$(restarts)" != "$before" ]; then break; fi
+for _ in 1 2 3 4 5; do
+  practice || true
+  sleep 2
 done
+# Ending takes a few seconds. Should the main process refuse to stop, the next check ends it.
+for n in $(seq 1 20); do
+  if [ "$(restarts)" != "$before" ]; then break; fi
+  if [ "$n" -eq 10 ]; then practice || true; fi
+  sleep 2
+done
+if [ "$(restarts)" = "$before" ]; then
+  echo "FAIL The watchdog didn't restart the container. Unfreezing IB Gateway again; send /status to the bot in a minute."
+  exit 1
+fi
 
+trap - EXIT
 echo "4. Waiting for the new login (up to 4 minutes) ..."
 for _ in $(seq 1 48); do
-  if [ "$(restarts)" != "$before" ] && check >/dev/null 2>&1; then
-    trap - EXIT
+  if check >/dev/null 2>&1; then
     echo "OK   The watchdog restarted IB Gateway and it answers again. Now send /status to the bot: it should say connected."
     exit 0
   fi

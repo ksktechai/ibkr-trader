@@ -27,7 +27,7 @@ if [ "${TRADING_MODE:-paper}" = live ]; then PORT="${WATCHDOG_PORT:-4001}"; else
 mkdir -p "$DIR" 2>/dev/null
 ny() { TZ="$ZONE" date -d "@$NOW" "+$1"; }
 # Also to the container's own log, so "docker compose logs ib-gateway" and the daily report show it.
-say() { echo "[watchdog] $*"; { echo "$(ny '%F %T') WARN [watchdog] $*" >"/proc/$MAIN/fd/1"; } 2>/dev/null; true; }
+say() { echo "[watchdog] $*"; { echo "$(ny '%F %T') WARN [watchdog] $*" >>"/proc/$MAIN/fd/1"; } 2>/dev/null; true; }
 number() { local n; n="$(cat "$1" 2>/dev/null)"; case "$n" in '' | *[!0-9]*) echo 0 ;; *) echo "$n" ;; esac; }
 
 # How long the main process has been running, and when it started (tells one run of the container from the next).
