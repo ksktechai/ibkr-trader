@@ -127,9 +127,9 @@ and says so once. **No line after a trading day means it isn't running:** `docke
 Download the copy from Google Drive first. With the bot **stopped**, so nothing writes at the same time. The files are unpacked by the bot's own image, so they get the right owner:
 
 ```bash
-docker compose stop trader
-docker compose run --rm --no-deps -T --entrypoint tar trader -xzf - -C /app < ~/Downloads/trader-2026-12-24-1801.tar.gz
-docker compose start trader
+docker compose stop ibkr-trader
+docker compose run --rm --no-deps -T --entrypoint tar ibkr-trader -xzf - -C /app < ~/Downloads/trader-2026-12-24-1801.tar.gz
+docker compose start ibkr-trader
 ```
 
 The same for `tiger-collector` and `tiger-trader`, with `--profile tiger` or `--profile tiger-trader` after `docker compose`. Files saved after the

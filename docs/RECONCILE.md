@@ -23,7 +23,7 @@ So far (5 days): 4 agree, 1 differ | paper +180.50 vs backtest +210.00 (gap -29.
 And one row per day in `data/reconcile/reconcile.csv`. Copy it out with:
 
 ```bash
-docker compose cp trader:/app/data/reconcile ./reconcile-log
+docker compose cp ibkr-trader:/app/data/reconcile ./reconcile-log
 ```
 
 Send `/compare` in Telegram to run it any time (during the day it compares the morning so far). Running it again

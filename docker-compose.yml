@@ -25,10 +25,11 @@ services:
       TIME_ZONE: America/New_York
       TZ: America/New_York
     secrets: [ib_password]
-    # No "ports:" on purpose: the API is reachable only from the trader container
+    # No "ports:" on purpose: the API is reachable only from the ibkr-trader container
     # (inside the network: 4004 = paper relay, 4003 = live relay).
 
-  trader:
+  # The IBKR paper bot. Called "trader" until 25 Dec 2026; its data volume keeps the old name (trader-data).
+  ibkr-trader:
     logging: *logging
     build: .
     restart: unless-stopped
@@ -47,7 +48,7 @@ services:
     secrets: [telegram_token]
     volumes:
       # Named volume: Docker creates it owned by the container's user, so it is writable on Mac and Linux alike.
-      # Read the journal with: docker compose exec trader cat /app/data/journal.jsonl
+      # Read the journal with: docker compose exec ibkr-trader cat /app/data/journal.jsonl
       - trader-data:/app/data
     ports:
       - "127.0.0.1:8080:8080"   # health: curl localhost:8080/q/health

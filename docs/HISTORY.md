@@ -91,5 +91,5 @@ It arrives at about 3:10 am IST on Saturday, ready for the weekly review.
 
 - A **gateway watchdog** like his (test the API every 60 s, restart the gateway container after 5 failures). Today
   the bot alerts on Telegram when the gateway stops answering, but nothing restarts it. That needs a small script on
-  the Mac itself, since the trader container deliberately has no access to Docker.
+  the Mac itself, since the ibkr-trader container deliberately has no access to Docker.
 - A small-cap backtest that reads `data/history/`: once there are a couple of months of data.

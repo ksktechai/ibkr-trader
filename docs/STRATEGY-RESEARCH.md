@@ -135,7 +135,7 @@ March path remains the Tiger strategies at live size and the small-cap paper tes
 ```bash
 docker compose run --rm -e RESEARCH=true -e RESEARCH_STUDY=etf -e TRADER_GATEWAY_CLIENT_ID=21 \
   -e QUARKUS_SCHEDULER_ENABLED=false trader
-docker compose run --rm --entrypoint sh trader -c 'cat /app/data/research/etf-study-*.txt'
+docker compose run --rm --entrypoint sh ibkr-trader -c 'cat /app/data/research/etf-study-*.txt'
 ```
 
 It downloads about 29 years of adjusted daily bars for 13 ETFs into `data/research-cache-long/` (separate from the

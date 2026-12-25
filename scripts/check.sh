@@ -53,6 +53,12 @@ check_status() {
   docker compose "${PROFILES[@]}" ps --format 'table {{.Service}}\t{{.Status}}'
   local states
   states="$(docker compose "${PROFILES[@]}" ps --format '{{.Status}}')"
+  # The IBKR bot's container was called "trader" until 25 Dec 2026. An old one must not stay next to the new one.
+  if [ -n "$(docker ps -aq --filter label=com.docker.compose.service=trader --filter label=com.docker.compose.oneoff=False \
+      --filter "label=com.docker.compose.project.working_dir=$PWD")" ]; then
+    fail "the old container \"trader\" is still there. Two bots must not run on one account."
+    warn "Remove it (the data stays), see docs/GETTING_STARTED.md, \"The IBKR bot's new name\""
+  fi
   if grep -qi 'restarting' <<<"$states"; then
     fail "a container keeps restarting: scripts/check.sh logs"
   fi
@@ -79,7 +85,7 @@ check_status() {
 check_ibkr() {
   bold "IBKR connection check (read-only, client ID $CHECK_CLIENT_ID)"
   run_check "IBKR" '\[check\] CHECK OK' \
-    docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID="$CHECK_CLIENT_ID" trader
+    docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID="$CHECK_CLIENT_ID" ibkr-trader
 }
 
 check_tiger() {
@@ -109,7 +115,7 @@ check_collector() {
 check_data() {
   bold "IBKR market data: real-time or delayed?"
   local out bars
-  out="$(docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID=23 trader 2>&1 | grep -E '\[check\] (market data|live quote)' || true)"
+  out="$(docker compose run --rm -e CHECK_ONLY=true -e TRADER_GATEWAY_CLIENT_ID=23 ibkr-trader 2>&1 | grep -E '\[check\] (market data|live quote)' || true)"
   if [ -z "$out" ]; then
     warn "no answer from the read-only check (is ib-gateway running? try: scripts/check.sh ibkr)"
     return 1

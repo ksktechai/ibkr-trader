@@ -14,7 +14,7 @@ point of the paper test is to find out whether the simple, automatic part of the
 ```bash
 cd ~/path/to/taihoro-trader
 git pull
-docker compose build trader
+docker compose build ibkr-trader
 TRADER_STRATEGY_KIND=smallcap docker compose up -d
 ```
 
@@ -116,12 +116,12 @@ than the trading scan (1-100 USD, 100,000+ shares, market cap under 10 billion),
 decision) or why not (price outside 2-20 USD, or not in the morning scan's top 5). Telegram gets one line:
 "the bot watched 3 of today's 25 biggest gainers; biggest not watched: ...". This is Dave Mabe's daily review of
 big movers, automated: it shows whether our filters skip the real runners. Copy it out with
-`docker compose cp trader:/app/data/review ./review-log`.
+`docker compose cp ibkr-trader:/app/data/review ./review-log`.
 
 Nothing is filtered on them yet. A filter (for example: skip KY / VG / HK / CN) would be the owner's decision,
 made from this data.
 
-Copy it out with `docker compose cp trader:/app/data/smallcap ./smallcap-log`.
+Copy it out with `docker compose cp ibkr-trader:/app/data/smallcap ./smallcap-log`.
 The log covers the stocks the bot *didn't* trade, too. That is what lets us test the rules honestly after a few
 weeks, instead of judging by the trades alone.
 

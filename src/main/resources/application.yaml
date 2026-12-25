@@ -120,7 +120,7 @@ quarkus:
       # Override without rebuilding: QUARKUS_LOG_CATEGORY__TAIHORO_WIRE__LEVEL=DEBUG
       "taihoro.wire":
         level: INFO
-      # Every Telegram message, one line each: docker compose logs -f trader | grep taihoro.bot
+      # Every Telegram message, one line each: docker compose logs -f ibkr-trader | grep taihoro.bot
       "taihoro.bot":
         level: INFO
   banner:

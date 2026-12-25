@@ -51,7 +51,7 @@ that lists your subscriptions. The bars line still decides, because the bot trad
 The same lines are in every `CHECK_ONLY=true` run. Manual way, from the trading bot's own log:
 
 ```bash
-docker compose logs --no-log-prefix trader | grep -A1 "incl. premarket" | grep "<<<" | tail -2
+docker compose logs --no-log-prefix ibkr-trader | grep -A1 "incl. premarket" | grep "<<<" | tail -2
 ```
 
 During market hours, the `last Candle[start=...]` time (UTC) should be one or two minutes before the log line's

@@ -7,7 +7,7 @@ then the result is checked once on years that were never looked at.
 ## Run it
 
 ```bash
-docker compose run --rm -e RESEARCH=true -e TRADER_GATEWAY_CLIENT_ID=18 -e QUARKUS_SCHEDULER_ENABLED=false trader
+docker compose run --rm -e RESEARCH=true -e TRADER_GATEWAY_CLIENT_ID=18 -e QUARKUS_SCHEDULER_ENABLED=false ibkr-trader
 ```
 
 Read-only: it never places an order. About 24 ETFs, one IBKR request each for 6 years of dividend-adjusted daily

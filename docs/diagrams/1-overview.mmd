@@ -7,7 +7,7 @@ config:
 flowchart TB
     subgraph lab["<b>Home lab</b> · Mac mini · Docker Compose"]
         direction LR
-        subgraph trader["<b>trader container</b> · Quarkus, Java 21"]
+        subgraph trader["<b>ibkr-trader</b> · Quarkus, Java 21"]
             direction TB
             engine["<b>Engine + strategy</b><br/>clock, rules, sizing,<br/>warns if a job stops"]:::logic
             ibkr["<b>IBKR adapter</b><br/>TWS API client"]:::io

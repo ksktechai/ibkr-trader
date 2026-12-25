@@ -76,7 +76,7 @@ There are two kinds, and both replay history through the **same rule code** the 
 | | 3-year backtest | Daily comparison |
 |---|---|---|
 | Started by | **you, by hand**: `docker compose run ... BACKTEST=true` | **the schedule**: 16:20 NY Mon-Fri, or `/compare` |
-| Runs in | a one-off trader container (own client id, scheduler off) that exits when done | the running paper bot |
+| Runs in | a one-off ibkr-trader container (own client id, scheduler off) that exits when done | the running paper bot |
 | Data | about 3 years of 5-min bars per stock, cached in `data/backtest-cache` | today's bars only |
 | Output | `data/backtest/report-*.txt`, `trades-*.csv`, Telegram summary | a row in `data/reconcile/reconcile.csv`, Telegram line |
 | Orders | none, ever | none, ever |

@@ -189,6 +189,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    adapter change (every Docker build runs them; GitHub CI can't, no IBKR jar). Put every surprise of the real gateway in FakeGateway first.
    Found by it: after a quick reconnect the old reader threads broke the new connection (stopReader). Part fills (PartFillTest, docs/RECOVERY.md):
    sale before the buy ends gets its result later (0-share EXITED line, "..., result"); checkStops with the heartbeat only alerts, by design.
+   chore/rename-ibkr-trader (merged to main 2026-12-25, owner OK): the compose service `trader` is now `ibkr-trader`; volume trader-data, backup file names (trader-DATE)
+   and the Java package keep their names on purpose. Never bring back a service called `trader`: two bots on one account.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

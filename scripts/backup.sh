@@ -54,11 +54,13 @@ STAMP="$(date +%F-%H%M)"
 failed=0
 
 backup() {
-  local service="$1" final part files
+  local service="$1" container="$1" final part files
+  # The IBKR bot's container is ibkr-trader; its copies keep the name "trader", so old and new ones stay one series.
+  if [ "$service" = trader ]; then container=ibkr-trader; fi
   final="$BACKUP_DIR/$service-$STAMP.tar.gz"
   part="$final.part"
   # A ".part" file until it has been read back completely, so a half copy never looks like a backup.
-  if ! docker compose "${PROFILES[@]}" cp "$service:/app/data" - | gzip > "$part"; then
+  if ! docker compose "${PROFILES[@]}" cp "$container:/app/data" - | gzip > "$part"; then
     echo "FAIL $service: could not copy (is the container there? scripts/check.sh status)"
     rm -f "$part"
     failed=1

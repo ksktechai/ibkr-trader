@@ -64,9 +64,9 @@ You can skip this at first: the scanner log, minute-bar history and virtual trad
 ## Step 5: connection check (read-only)
 
 ```bash
-docker compose build trader
+docker compose build ibkr-trader
 docker compose up -d ib-gateway        # approve the 2FA prompt in the IBKR Mobile app
-CHECK_ONLY=true docker compose run --rm trader
+CHECK_ONLY=true docker compose run --rm ibkr-trader
 ```
 **Check:** `[check] connected: true`, a USD cash figure that matches Client Portal, the account check passes (paper
 account IDs start with "D"), recent bars, and `CHECK OK`. This step never places, changes or cancels an order.
@@ -77,10 +77,10 @@ Pick a strategy in `.env`: `TRADER_STRATEGY_KIND=smallcap` (scanner gappers, [SM
 out for the opening-range strategy ([STRATEGY.md](STRATEGY.md)).
 ```bash
 docker compose up -d
-docker compose logs -f trader
+docker compose logs -f ibkr-trader
 ```
 **Check:** a "started" and, at 09:20 New York time, a "Ready for ..." message on Telegram. Times of every job:
-[SCHEDULE.md](SCHEDULE.md). Stop any time with `/pause` on Telegram or `docker compose stop trader`.
+[SCHEDULE.md](SCHEDULE.md). Stop any time with `/pause` on Telegram or `docker compose stop ibkr-trader`.
 
 ## Optional: options data from Tiger Brokers
 
@@ -147,6 +147,20 @@ docker compose --profile tiger --profile tiger-trader --profile backup up -d   #
 
 It is safe to run when everything is already up. Afterwards send `/status` to the bot: it should say "connected".
 Update Docker outside US market hours.
+
+## The IBKR bot's new name
+
+Its container was called `trader` until 25 Dec 2026 and is now `ibkr-trader`. Only for copies set up before that date.
+The data is in the volume `trader-data`, which keeps its name and isn't touched. Remove the old container **before**
+`git pull`, while Docker Compose still knows it:
+
+```bash
+docker compose rm -sf trader                  # stops and removes the old container, not the data
+git pull
+docker compose up -d --build ibkr-trader
+```
+
+Pulled already? Then remove it with `docker rm -f taihoro-trader-trader-1` (the name `docker ps` shows), and start the new one.
 
 ## If Docker runs out of disk space
 

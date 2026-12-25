@@ -166,7 +166,7 @@ Telegram (token and chat ID): follow **[docs/TELEGRAM.md](docs/TELEGRAM.md)**, s
 ### 3. Connection check (read-only, places no orders)
 ```bash
 docker compose up -d ib-gateway
-CHECK_ONLY=true docker compose run --rm trader
+CHECK_ONLY=true docker compose run --rm ibkr-trader
 ```
 Expect `[check] connected: true`, a USD cash figure that matches Client Portal, and recent SOXL/SOXS bars ending
 `CHECK OK`.
@@ -174,16 +174,16 @@ Expect `[check] connected: true`, a USD cash figure that matches Client Portal, 
 ### 4. Run on paper
 ```bash
 docker compose up -d
-docker compose logs -f trader
+docker compose logs -f ibkr-trader
 curl -s localhost:8080/q/health
 ```
 Telegram: `/status`, `/cash`, `/pause`, `/resume`, `/compare`, `/week` (see [docs/TELEGRAM.md](docs/TELEGRAM.md)).
 
 ### Reading the logs
 ```bash
-docker compose logs -f trader                                   # everything, live
-docker compose logs -f trader | grep taihoro.wire              # only traffic to/from Telegram and IBKR
-docker compose logs -f trader | grep taihoro.bot               # only the bot's Telegram messages
+docker compose logs -f ibkr-trader                                   # everything, live
+docker compose logs -f ibkr-trader | grep taihoro.wire              # only traffic to/from Telegram and IBKR
+docker compose logs -f ibkr-trader | grep taihoro.bot               # only the bot's Telegram messages
 ```
 Logs are plain text by default; `LOG_JSON=true` in `.env` switches to JSON.
 IBKR is not HTTP: the bot talks to IB Gateway over IBKR's socket protocol, so IBKR lines show the API call
@@ -198,14 +198,14 @@ To see the empty 15-second Telegram polls too, add `QUARKUS_LOG_CATEGORY__TAIHOR
 ### Where the bot keeps its records
 The journal and pause flag live in the Docker volume `trader-data` (it survives restarts and rebuilds):
 ```bash
-docker compose exec trader cat /app/data/journal.jsonl     # trade journal
-docker compose exec trader ls -la /app/data                # PAUSED appears here when paused
+docker compose exec ibkr-trader cat /app/data/journal.jsonl     # trade journal
+docker compose exec ibkr-trader ls -la /app/data                # PAUSED appears here when paused
 ```
 `docker compose down -v` would delete it; plain `down`/`up` keeps it.
 The backup app copies it to Google Drive every trading day ([docs/BACKUP.md](docs/BACKUP.md)).
 
 ### Emergency stop
-`/pause` on Telegram, or `docker compose stop trader`. Open positions keep their stop and target at IBKR.
+`/pause` on Telegram, or `docker compose stop ibkr-trader`. Open positions keep their stop and target at IBKR.
 To close everything immediately, use the IBKR app.
 
 ### Keep the Mac mini running during US hours (20:00-03:00 IST)
@@ -251,7 +251,7 @@ docker compose run --rm -e BACKTEST=true -e BACKTEST_DAYS=250 \
   advance, train/test split): [STRATEGY.md](docs/STRATEGY.md#range-breakout-study-research-only-pre-registered-23-dec-2026).
 - Results: printed at the end, sent to Telegram, and saved in the data volume:
   ```bash
-  docker compose run --rm --entrypoint sh trader -c 'ls /app/data/backtest; cat /app/data/backtest/report-*.txt'
+  docker compose run --rm --entrypoint sh ibkr-trader -c 'ls /app/data/backtest; cat /app/data/backtest/report-*.txt'
   ```
 - Fill rules are deliberately cautious: stop before target when a bar touches both, slippage on stops and market
   closes, entries only fill if the price comes back to the limit, one trade a day, weekly loss limit applied.
@@ -259,7 +259,7 @@ docker compose run --rm -e BACKTEST=true -e BACKTEST_DAYS=250 \
   partial fills or gaps between bars. Paper trading is the next check.
 
 ## Health and versions
-- `docker compose ps` shows the trader as healthy or unhealthy (checked every 60 s).
+- `docker compose ps` shows the ibkr-trader as healthy or unhealthy (checked every 60 s).
 - IB Gateway is pinned to `ghcr.io/gnzsnz/ib-gateway:10.50.1l`. If that tag cannot be pulled, set
   `IB_GATEWAY_IMAGE=ghcr.io/gnzsnz/ib-gateway:stable` in `.env`.
 - Every push to GitHub runs the unit tests (`.github/workflows/ci.yml`).

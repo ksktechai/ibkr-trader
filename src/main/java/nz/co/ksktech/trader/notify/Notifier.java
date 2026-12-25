@@ -5,7 +5,7 @@ public interface Notifier {
 
     /**
      * Every message the bot sends, also written to the log on one line under the "taihoro.bot" category,
-     * so it can be followed with: docker compose logs -f trader | grep taihoro.bot
+     * so it can be followed with: docker compose logs -f ibkr-trader | grep taihoro.bot
      */
     org.jboss.logging.Logger MESSAGES = org.jboss.logging.Logger.getLogger("taihoro.bot");
 

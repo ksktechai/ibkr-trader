@@ -227,7 +227,7 @@ also compared with just holding SPY over the test years (every trade risking 1% 
 ```bash
 docker compose run --rm -e BACKTEST=true -e BACKTEST_STUDY=range -e BACKTEST_DAYS=1250 \
   -e TRADER_GATEWAY_CLIENT_ID=19 -e QUARKUS_SCHEDULER_ENABLED=false trader
-docker compose run --rm --entrypoint sh trader -c 'cat /app/data/backtest/range-study-*.txt'
+docker compose run --rm --entrypoint sh ibkr-trader -c 'cat /app/data/backtest/range-study-*.txt'
 ```
 **Result (run 23 Dec 2026, Dec 2021 - Dec 2026): 1 of 12 passed, and that one is probably the bull market.**
 - His rules on IWM: no edge in either period (avg -0.011R train, -0.006R test, 57% wins, not the post's 78%).

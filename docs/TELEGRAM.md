@@ -136,8 +136,8 @@ There is deliberately **no command that places a trade**.
 
 | Problem | Fix |
 |---|---|
-| No "started" message | `docker compose logs trader | grep -i telegram`. Check the token file is not empty and `TELEGRAM_CHAT_ID` is set. |
-| Log says `telegram sendMessage HTTP 401` | Token is wrong or was revoked. Replace `secrets/telegram_token.txt`, then `docker compose restart trader`. |
+| No "started" message | `docker compose logs ibkr-trader | grep -i telegram`. Check the token file is not empty and `TELEGRAM_CHAT_ID` is set. |
+| Log says `telegram sendMessage HTTP 401` | Token is wrong or was revoked. Replace `secrets/telegram_token.txt`, then `docker compose restart ibkr-trader`. |
 | Log says `HTTP 400` | Chat ID is wrong, or you never pressed **Start** on the bot. |
 | Bot ignores your commands | The chat ID in `.env` is not yours. Repeat Step 2. |
 | Messages appear only in the log | No token file configured: the bot falls back to logging. |
