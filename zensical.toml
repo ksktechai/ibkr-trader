@@ -39,6 +39,7 @@ nav = [
     { "Test: small-cap exits" = "SMALLCAP-EXIT-TEST.md" },
     { "Test: random entries" = "RANDOM-ENTRY-TEST.md" },
     { "Test: options exits" = "EXIT-STUDY.md" },
+    { "Ideas to review later" = "IDEAS.md" },
   ] },
   { "How it's built" = [
     { "Architecture and diagrams" = "ARCHITECTURE.md" },
