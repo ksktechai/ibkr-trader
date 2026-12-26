@@ -103,6 +103,19 @@ class ForwardRecordTest {
         assertThat(rec.record(winner(ForwardRecord.FIRST_DAY))).isPresent();
     }
 
+    /** 25 December 2026: asked for a holiday, IBKR answered with the day before, and it was counted twice. */
+    @Test
+    void barsOfAnotherDayAreNeverRecorded(@TempDir Path dir) {
+        var rec = new ForwardRecord(dir.resolve("f.csv"), NY);
+        LocalDate eve = LocalDate.of(2026, 12, 24), holiday = eve.plusDays(1);
+        assertThat(rec.record(new Session(holiday, winner(eve).bars()))).isEmpty();
+        List<Candle> mixed = new ArrayList<>(winner(eve).bars().subList(70, 78));
+        mixed.addAll(winner(holiday).bars());
+        assertThat(rec.record(new Session(holiday, mixed))).as("one bar of another day is enough").isEmpty();
+        assertThat(rec.rows()).isEmpty();
+        assertThat(rec.record(winner(eve))).isPresent();
+    }
+
     @Test
     void rowsOfAnOlderVersionDoNotCount(@TempDir Path dir) throws Exception {
         Path f = dir.resolve("f.csv");

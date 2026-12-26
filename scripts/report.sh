@@ -82,7 +82,8 @@ logs() {
   inside ibkr-trader "for d in smallcap virtual review weekly; do for f in /app/data/\$d/*$DAY* /app/data/\$d/*$COMPACT*; do [ -f \"\$f\" ] && { echo \"--- \$f\"; cat \"\$f\"; }; done; done; true"
   inside ibkr-trader "echo '--- reconcile rows'; grep -e '$DAY' /app/data/reconcile/reconcile.csv 2>/dev/null || echo '(none)'"
   inside ibkr-trader "echo '--- scans'; ls -la /app/data/scans 2>/dev/null | grep -e '$DAY' -e '$COMPACT' || echo '(no scans)'"
-  inside ibkr-trader "echo '--- history'; ls /app/data/history 2>/dev/null | grep -c . || true"
+  inside ibkr-trader "echo '--- history: stocks with 1-minute bars for $DAY'; ls /app/data/history/$DAY 2>/dev/null | grep -c '[.]csv\$' || true"
+  show ibkr-trader /app/data/forward/spy-chart-exit.csv
   inside ibkr-trader "echo '--- journal entries'; grep -e '$DAY' /app/data/journal.jsonl 2>/dev/null || echo '(none)'"
 
   section "IBKR trader: log"

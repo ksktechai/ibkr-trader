@@ -216,6 +216,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    expected swing at entry (at the price, from live option prices) vs real swing to expiry, for the exit study's spreads (ExitStudy.Listener), premium/spreads.csv, Friday message,
    check.sh premium. Judged once at 60 spreads/30 entry weeks. Never move the pass marks. REVISION stays. Tiger's dated closes (closesFrom) not yet tried on the real API.
    CI runs the tiger-trader and tiger-collector tests too since 2026-12-26.
+   Holiday bug in the SPY forward record (fix/forward-holiday, merged to main 2026-12-26, owner OK): asked for a holiday, IBKR's intradayBars answers with the day before, so 24 Dec was
+   counted again as 25 Dec. ForwardRecord.ownBars: every bar must be from the day asked for; today also needs IBKR's hours. Any new reader of intradayBars must check the dates too.
+   scripts/remove-holiday-row.sh (backup first) takes the 25 Dec row out, only after the fixed bot runs. Minute history, virtual trades and the backtest cache were not affected.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

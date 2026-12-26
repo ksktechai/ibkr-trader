@@ -385,6 +385,71 @@ class TradingEngineTest {
         assertThat(after.forwardRecordLine()).contains("1 trade(s)");
     }
 
+    private static final nz.co.ksktech.trader.core.Instrument SPY = nz.co.ksktech.trader.backtest.BacktestRunner.etf("SPY");
+    private static final LocalDate EVE = LocalDate.of(2026, 12, 24), HOLIDAY = LocalDate.of(2026, 12, 25);
+
+    /** A quiet day, 9:30 to 13:00. */
+    private static List<Candle> quietDay(LocalDate d) {
+        List<Candle> bars = new ArrayList<>();
+        for (java.time.LocalTime t = java.time.LocalTime.of(9, 30); t.isBefore(java.time.LocalTime.of(13, 0)); t = t.plusMinutes(5)) {
+            bars.add(bar(at(d, t.getHour(), t.getMinute()), "100", "101", "99", "100", 1000));
+        }
+        return bars;
+    }
+
+    private String forwardRows() throws Exception {
+        Path csv = dir.resolve("forward").resolve("spy-chart-exit.csv");
+        return java.nio.file.Files.exists(csv) ? java.nio.file.Files.readString(csv) : "";
+    }
+
+    /** What the real gateway did on 25 December 2026: the day before's bars, whatever holiday it is asked for. */
+    @Test
+    void forwardRecordSkipsAHolidayAndLaterDaysAreStillRecorded() throws Exception {
+        broker.setIntraday(SPY, EVE, quietDay(EVE));
+        broker.setIntraday(SPY, HOLIDAY, quietDay(EVE));
+        broker.setClose(HOLIDAY, null);
+        assertThat(engineAt(at(HOLIDAY, 16, 25)).recordForward()).as("a holiday is not a failure").isTrue();
+        assertThat(forwardRows()).contains(EVE + ",").doesNotContain(HOLIDAY + ",");
+
+        LocalDate monday = LocalDate.of(2026, 12, 28);   // IBKR no longer lists the holiday's hours: the bars' dates decide
+        broker.setIntraday(SPY, monday, quietDay(monday));
+        assertThat(engineAt(at(monday, 16, 25)).recordForward()).isTrue();
+        assertThat(forwardRows()).contains(monday + ",").doesNotContain(HOLIDAY + ",");
+        assertThat(messages).noneMatch(m -> m.startsWith("ERROR"));
+    }
+
+    /** Closed means closed, even if bars with that date turn up. */
+    @Test
+    void forwardRecordTrustsIbkrsHoursForToday() throws Exception {
+        broker.setIntraday(SPY, HOLIDAY, quietDay(HOLIDAY));
+        broker.setClose(HOLIDAY, null);
+        assertThat(engineAt(at(HOLIDAY, 16, 25)).recordForward()).isTrue();
+        assertThat(forwardRows()).doesNotContain(HOLIDAY + ",");
+    }
+
+    @Test
+    void forwardRecordWorksWithoutTradingHours() throws Exception {
+        broker.closeLookupFails(true);
+        broker.setIntraday(SPY, EVE, quietDay(EVE));
+        assertThat(engineAt(at(EVE, 16, 25)).recordForward()).isTrue();
+        assertThat(forwardRows()).contains(EVE + ",");
+        broker.setIntraday(SPY, HOLIDAY, quietDay(EVE));
+        assertThat(engineAt(at(HOLIDAY, 16, 25)).recordForward()).isTrue();
+        assertThat(forwardRows()).doesNotContain(HOLIDAY + ",");
+    }
+
+    /** The market was open but the answer is another day's: say so, write nothing, and try again at the next run. */
+    @Test
+    void forwardRecordReportsWrongBarsOnAnOpenDay() throws Exception {
+        broker.setIntraday(SPY, EVE, quietDay(EVE.minusDays(1)));
+        assertThat(engineAt(at(EVE, 16, 25)).recordForward()).isFalse();
+        assertThat(forwardRows()).doesNotContain(EVE + ",");
+        assertThat(messages).anyMatch(m -> m.contains("forward record " + EVE) && m.contains("another day"));
+        broker.setIntraday(SPY, EVE, quietDay(EVE));
+        assertThat(engineAt(at(HOLIDAY, 8, 5)).recordForward()).isTrue();
+        assertThat(forwardRows()).contains(EVE + ",");
+    }
+
     /** Characterisation (2026-12-23, before the BrokerGateway split): the exact ORB bracket and expiry. */
     @Test
     void characterisationOrbBracketIsUnchanged() {

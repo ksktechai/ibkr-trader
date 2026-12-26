@@ -1683,8 +1683,9 @@ public class TradingEngine {
     /**
      * Forward record (docs/STRATEGY.md): runs finished SPY sessions of the last 7 days through the unchanged
      * range-study chart-exit rules and writes one row per day to data/forward/. Reads bars only; places no orders.
-     * Days already recorded are skipped, so a missed evening is filled in by the next run. Returns false if the
-     * broker was unreachable or a day failed.
+     * Days already recorded are skipped, so a missed evening is filled in by the next run. Days the market was closed
+     * are skipped too: today by IBKR's hours, an earlier day (IBKR no longer lists its hours) by the bars' own dates.
+     * Returns false if the broker was unreachable or a day failed.
      */
     public synchronized boolean recordForward() {
         if (!ensureConnected()) return false;
@@ -1700,8 +1701,26 @@ public class TradingEngine {
         for (LocalDate d = last.minusDays(6); !d.isAfter(last); d = d.plusDays(1)) {
             if (d.getDayOfWeek().getValue() >= 6 || forwardRecord.has(d)) continue;
             try {
-                List<Candle> bars = broker.intradayBars(spy, d);
-                forwardRecord.record(new nz.co.ksktech.trader.backtest.Session(d, bars))
+                boolean open = false;   // known to be a trading day
+                if (d.equals(now.toLocalDate())) {
+                    try {
+                        if (broker.sessionClose(spy, d).isEmpty()) {
+                            LOG.infof("forward record %s: market closed, no row", d);
+                            continue;
+                        }
+                        open = true;
+                    } catch (RuntimeException e) {
+                        LOG.warnf("forward record %s: trading hours unknown (%s), the bars' dates decide", d, e.getMessage());
+                    }
+                }
+                var session = new nz.co.ksktech.trader.backtest.Session(d, broker.intradayBars(spy, d));
+                if (!nz.co.ksktech.trader.backtest.ForwardRecord.ownBars(session, zone)) {
+                    boolean some = session.bars().stream().anyMatch(b -> b.start().atZone(zone).toLocalDate().equals(session.date()));
+                    if (open || some) throw new IllegalStateException("IBKR sent bars of another day, nothing recorded");
+                    LOG.infof("forward record %s: IBKR only has another day's bars (market closed?), no row", d);
+                    continue;
+                }
+                forwardRecord.record(session)
                         .ifPresent(r -> LOG.infof("forward record %s: %s %s r=%.3f", r.date(),
                                 r.direction() == 0 ? "no trade" : r.direction() > 0 ? "long" : "short", r.reason(), r.r()));
             } catch (RuntimeException e) {

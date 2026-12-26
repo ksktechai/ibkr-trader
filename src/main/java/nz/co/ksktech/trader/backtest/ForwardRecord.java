@@ -65,10 +65,18 @@ public final class ForwardRecord {
         this.zone = zone;
     }
 
-    /** Runs the rules on one finished session; returns the row, written unless the day is already there. */
+    /** True when every bar is from the session's own day. Asked for a holiday, IBKR answers with the day before. */
+    public static boolean ownBars(Session s, ZoneId zone) {
+        return s.bars().stream().allMatch(b -> b.start().atZone(zone).toLocalDate().equals(s.date()));
+    }
+
+    /**
+     * Runs the rules on one finished session; returns the row, written unless the day is already there. Bars of any
+     * other day are never accepted, not even one.
+     */
     public synchronized Optional<Row> record(Session s) {
         if (s.bars().isEmpty() || s.date().isBefore(FIRST_DAY)) return Optional.empty();
-        if (has(s.date())) return Optional.empty();
+        if (!ownBars(s, zone) || has(s.date())) return Optional.empty();
         Row row = compute(s, zone);
         append(row);
         return Optional.of(row);
