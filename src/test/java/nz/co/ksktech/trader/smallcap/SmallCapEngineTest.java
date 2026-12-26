@@ -67,6 +67,17 @@ class SmallCapEngineTest {
         assertThat(log.get(1)).contains("GAPR", "NASDAQ", "32.0", "600000", "SIGNAL");
     }
 
+    /** The live bot, with night minutes in IBKR's answer: the same order and the same log line as without them. */
+    @Test
+    void nightMinutesChangeNothingForTheLiveBot() throws Exception {
+        broker.setExtended(GAPR, DAY, SmallCapFixture.withNight(SmallCapFixture.breakout()));
+        engine("smallcap", at(DAY, 9, 32).plusSeconds(15)).smallCapTick();
+        assertThat(broker.orders()).hasSize(1);
+        assertThat(broker.orders().getFirst().entryLimit()).isEqualByComparingTo("6.64");
+        assertThat(Files.readAllLines(dir.resolve("smallcap").resolve(DAY + ".csv")).get(1))
+                .contains(",32.0,600000,6.50,08:00,").contains(",0.81,").contains("SIGNAL");   // 730,000 of an average 900,000 shares
+    }
+
     @Test
     void ordinaryOpeningRangeModeIgnoresTheScanner() {
         TradingEngine e = engine("orb", at(DAY, 9, 32).plusSeconds(15));

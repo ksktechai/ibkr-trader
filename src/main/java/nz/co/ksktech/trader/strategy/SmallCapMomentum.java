@@ -16,13 +16,15 @@ import java.util.Optional;
  * A rule-based, long-only version of the small-cap momentum setups in YC's interview (docs/SMALLCAP.md):
  * <ol>
  *   <li>The stock is a gapper: up at least {@code minGapPct} since yesterday's close, priced between
- *       {@code minPrice} and {@code maxPrice}, with at least {@code minPremarketVolume} shares traded before 09:30.</li>
+ *       {@code minPrice} and {@code maxPrice}, with at least {@code minPremarketVolume} shares traded from 04:00 to 09:30.</li>
  *   <li>The premarket high is the level where short sellers who faded the gap have their stops.</li>
  *   <li>Signal: the first regular-hours 1-minute bar that closes above the premarket high, on at least average
  *       volume. If an earlier bar already closed above it, the move is gone: no chasing.</li>
  *   <li>Stop under the last three 1-minute lows, never more than {@code maxStopPct} below the entry.
  *       Target {@code rewardToRisk} x the risk.</li>
  * </ol>
+ * Premarket is 04:00 to 09:30 New York. US shares also trade from 21:00 to 04:00 since 6 December 2026; those minutes may be in
+ * {@code bars}, but nothing here uses them.
  * Pure: no I/O, no clock. Every evaluation returns a plain-English decision for the candidate log.
  */
 public final class SmallCapMomentum {
@@ -41,6 +43,7 @@ public final class SmallCapMomentum {
         }
     }
 
+    public static final LocalTime PREMARKET_START = LocalTime.of(4, 0);
     private static final LocalTime OPEN = LocalTime.of(9, 30);
     private final TraderConfig.SmallCap cfg;
     private final ZoneId zone;
@@ -50,7 +53,14 @@ public final class SmallCapMomentum {
         this.zone = zone;
     }
 
-    public Evaluation evaluate(Instrument i, BigDecimal prevClose, List<Candle> bars, Instant now) {
+    /** That day's bars from 04:00 on: without the night session, and without the evening before. */
+    public static List<Candle> withoutNight(List<Candle> bars, java.time.LocalDate day, ZoneId zone) {
+        Instant from = day.atTime(PREMARKET_START).atZone(zone).toInstant();
+        return bars.stream().filter(b -> !b.start().isBefore(from)).toList();
+    }
+
+    public Evaluation evaluate(Instrument i, BigDecimal prevClose, List<Candle> allBars, Instant now) {
+        List<Candle> bars = withoutNight(allBars, now.atZone(zone).toLocalDate(), zone);
         Evaluation ev = decide(i, prevClose, bars, now);
         if (ev.premarketHigh() == null) return ev;
         Instant open = now.atZone(zone).toLocalDate().atTime(OPEN).atZone(zone).toInstant();

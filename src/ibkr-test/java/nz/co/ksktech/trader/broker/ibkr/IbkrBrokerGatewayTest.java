@@ -194,6 +194,26 @@ class IbkrBrokerGatewayTest {
         assertThat(ib.summariesPerConnection).containsExactly(1, 1, 1, 1, 1);
     }
 
+    /** As on 24 December 2026: IBKR's answer starts at 21:00 the evening before. Night minutes are kept, and the rules don't use them. */
+    @Test
+    void nightMinutesArriveAndTheRuleLeavesThemOut() {
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 24);
+        var ny = java.time.ZoneId.of("America/New_York");
+        java.util.function.BiFunction<java.time.LocalDate, String, String> time = (d, t) -> "" + d.atTime(java.time.LocalTime.parse(t)).atZone(ny).toEpochSecond();
+        ib.bars = new String[][]{{time.apply(day.minusDays(1), "21:00"), "2.00", "9.00", "2.00", "3.00", "700000"},
+                {time.apply(day, "03:59"), "3.00", "4.00", "2.40", "2.50", "700000"},
+                {time.apply(day, "04:00"), "2.50", "2.60", "2.40", "2.50", "300000"},
+                {time.apply(day, "09:29"), "2.50", "2.75", "2.50", "2.70", "300000"},
+                {time.apply(day, "09:30"), "2.70", "2.82", "2.68", "2.81", "90000"}};
+        var bars = bot.intradayBarsExtended(RGP, day);
+        assertThat(bars).as("kept from midnight on").hasSize(4);
+        var ev = new nz.co.ksktech.trader.strategy.SmallCapMomentum(TestSupport.config().smallcap(), ny)
+                .evaluate(RGP, new java.math.BigDecimal("2.02"), bars, day.atTime(9, 31, 15).atZone(ny).toInstant());
+        assertThat(ev.premarketHigh()).isEqualByComparingTo("2.75");
+        assertThat(ev.premarketVolume()).isEqualTo(600_000);
+        assertThat(ev.signal()).isPresent();
+    }
+
     @Test
     void barsWithAZeroPriceNeverReachTheRules() {
         java.time.LocalDate day = java.time.LocalDate.of(2026, 12, 24);

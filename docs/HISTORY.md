@@ -24,7 +24,7 @@ Rows past the first five watched stocks are recorded without looking up their st
 
 ## 2. Minute-bar history: `data/history/YYYY-MM-DD/SYMBOL.csv`
 
-At **16:30 NY** (3:00 am IST) the bot saves 1-minute bars, premarket included, for every US-listed stock in that
+At **16:30 NY** (3:00 am IST) the bot saves 1-minute bars, premarket and night minutes from midnight included (the rules use 04:00 on), for every US-listed stock in that
 day's scanner log, dropped ETFs too (useful to compare). Foreign and OTC listings are skipped: the bot could never
 trade them.
 

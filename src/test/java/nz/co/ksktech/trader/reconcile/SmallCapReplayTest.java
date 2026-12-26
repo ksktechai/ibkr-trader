@@ -35,6 +35,20 @@ class SmallCapReplayTest {
         assertThat(r.trade().pnl()).isPositive();
     }
 
+    /** The daily comparison and every later replay of saved prices use the same premarket: 04:00 to 09:30. */
+    @Test
+    void nightMinutesChangeNoReplay() {
+        var bars = new java.util.ArrayList<>(List.of(bar(at(DAY, 0, 0), "9.00", "9.50", "7.00", "8.00", 700_000)));
+        bars.addAll(ReplayFixture.day());
+        var seen = List.of(new SmallCapReplay.Watched(GAPR, LocalTime.of(9, 31, 15)));
+        var prev = Map.of(GAPR.key(), new BigDecimal("5.00"));
+        var cash = new BigDecimal("1000");
+        assertThat(replay.replay(DAY, seen, Map.of(GAPR.key(), bars), prev, cash, LocalTime.of(16, 0)))
+                .isEqualTo(replay.replay(DAY, seen, Map.of(GAPR.key(), ReplayFixture.day()), prev, cash, LocalTime.of(16, 0)));
+        assertThat(replay.virtualTrades(DAY, seen, java.util.Set.of(), Map.of(GAPR.key(), bars), prev, cash, LocalTime.of(16, 0)))
+                .isEqualTo(replay.virtualTrades(DAY, seen, java.util.Set.of(), Map.of(GAPR.key(), ReplayFixture.day()), prev, cash, LocalTime.of(16, 0)));
+    }
+
     @Test
     void aStockIsOnlyReplayedFromWhenTheBotFirstSawIt() {
         // Seen first at 09:40: by then the high was broken long ago, so no chasing, as live.

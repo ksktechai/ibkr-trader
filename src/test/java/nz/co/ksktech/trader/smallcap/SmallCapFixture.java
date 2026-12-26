@@ -32,6 +32,16 @@ final class SmallCapFixture {
         return bars;
     }
 
+    /** The night session (21:00 to 04:00, since 6 Dec 2026): higher and busier than the whole premarket. */
+    static List<Candle> withNight(List<Candle> day) {
+        List<Candle> bars = new ArrayList<>();
+        bars.add(bar(at(DAY.minusDays(1), 21, 0), "5.00", "9.50", "4.90", "9.00", 700_000));
+        bars.add(bar(at(DAY, 0, 0), "9.00", "9.00", "7.00", "8.00", 700_000));
+        bars.add(bar(at(DAY, 3, 59), "8.00", "8.50", "5.50", "5.60", 700_000));
+        bars.addAll(day);
+        return bars;
+    }
+
     private SmallCapFixture() {
     }
 }

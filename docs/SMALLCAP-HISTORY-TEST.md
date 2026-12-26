@@ -132,7 +132,7 @@ also shown without the marked stocks, for information. The effect should be smal
 | We need +10% at the scan. IBKR may list a stock below that on a quiet morning, and it may reach 20% later | We miss a few |
 | A restart or a slow answer shifts the bot's real scan times | Either way |
 | IBKR's price bars and Massive's can differ by a cent or in volume | A signal close to a limit may appear or vanish |
-| Since 6 December 2026 IBKR's volume and gain may include the night session, and the bot's own premarket starts at midnight, not at 04:00 (26 December 2026) | Only our December check. A bot stock can have a higher premarket high than ours |
+| Since 6 December 2026 IBKR's scanner may count the night session in its volume and gain. The bot's own premarket starts at 04:00 like ours (corrected on 26 December 2026; before that at midnight) | Only our December check |
 | Trading halts show only as missing minutes | Real losses can be bigger than shown |
 | The bot's order may not fill although the minute's low reached the limit | Our result is a little too good |
 

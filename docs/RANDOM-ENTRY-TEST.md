@@ -8,6 +8,10 @@ a random minute, with the same stop, target and costs?
 
 Left out: 21 to 23 December, whose results were already known. The test starts with 24 December 2026.
 
+**Note of 26 December 2026, before any result: "premarket" means 04:00 to 09:30 New York, from this test's first day (24 December 2026).** US shares also trade from 21:00 to 04:00
+since 6 December 2026, and IBKR sends those minutes too. They stay in the saved files, but neither the premarket high nor the premarket volume uses them. The pass marks, versions and
+dates of this test are unchanged.
+
 ## The two sides
 
 | | Real signal | Random entry |

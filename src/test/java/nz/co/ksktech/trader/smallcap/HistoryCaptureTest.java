@@ -108,6 +108,17 @@ class HistoryCaptureTest {
         assertThat(messages).isEmpty();
     }
 
+    /** Night minutes are kept in our history, and the virtual trades don't use them. */
+    @Test
+    void nightMinutesAreSavedButNotUsed() throws Exception {
+        broker.setExtended(GAPR, DAY, SmallCapFixture.withNight(SmallCapFixture.breakout()));
+        engine(at(DAY, 9, 32).plusSeconds(15)).smallCapTick();
+        engine(at(DAY, 16, 30)).captureHistory();
+        BarHistory h = new BarHistory(dir.resolve("history"), ZoneId.of("America/New_York"));
+        assertThat(h.load(DAY, "GAPR")).isEqualTo(SmallCapFixture.withNight(SmallCapFixture.breakout()));
+        assertThat(Files.readAllLines(dir.resolve("virtual").resolve(DAY + ".csv")).get(1)).startsWith("GAPR,NASDAQ,09:32:15,yes,09:32,6.64,6.30,7.32,");
+    }
+
     @Test
     void theWeeklySummaryIsFollowedByTheWorseFillsReport() throws Exception {
         engine(at(DAY, 9, 32).plusSeconds(15)).smallCapTick();

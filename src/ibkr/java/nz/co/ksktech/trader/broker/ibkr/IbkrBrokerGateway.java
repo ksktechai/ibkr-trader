@@ -348,7 +348,10 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         return byDay;
     }
 
-    /** Today's 1-minute bars from 04:00 New York, premarket included; the still-forming bar is dropped. */
+    /**
+     * That day's 1-minute bars from midnight New York, premarket included; the still-forming bar is dropped. Since 6 December 2026
+     * IBKR's answer starts at 21:00 the evening before. The night minutes are kept for our history; the rules use 04:00 on.
+     */
     @Override
     public List<Candle> intradayBarsExtended(Instrument instrument, LocalDate session) {
         Instant now = clock.instant();

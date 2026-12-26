@@ -527,7 +527,8 @@ public class TradingEngine {
             Path f = smallCapLogDir.resolve(today() + ".csv");
             boolean fresh = !java.nio.file.Files.exists(f);
             String isin = isinBySymbol.getOrDefault(i.symbol(), "");
-            BigDecimal relVol = nz.co.ksktech.trader.strategy.CandidateLabels.volumeVsAverageDay(bars,
+            BigDecimal relVol = nz.co.ksktech.trader.strategy.CandidateLabels.volumeVsAverageDay(
+                    nz.co.ksktech.trader.strategy.SmallCapMomentum.withoutNight(bars, today(), zone),
                     avgDayVolume.getOrDefault(i.key(), 0L), now);
             var halts = nz.co.ksktech.trader.strategy.CandidateLabels.likelyHalts(bars, now, zone);
             String line = String.join(",", now.atZone(zone).toLocalTime().withNano(0).toString(), i.symbol(),

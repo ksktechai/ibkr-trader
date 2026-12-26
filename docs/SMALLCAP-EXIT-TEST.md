@@ -6,6 +6,10 @@ Mabe (lesson 2): targets of 3 to 4 times the risk can beat closer ones. Nothing 
 What was known when this was written: three sessions of the current rules, with two trades, both of which won about 2R (21 and 23
 December). **Those three sessions are therefore left out.** The test starts with 24 December 2026.
 
+**Note of 26 December 2026, before any result: "premarket" means 04:00 to 09:30 New York, from this test's first day (24 December 2026).** US shares also trade from 21:00 to 04:00
+since 6 December 2026, and IBKR sends those minutes too. They stay in the saved files, but neither the premarket high nor the premarket volume uses them. The pass marks, versions and
+dates of this test are unchanged.
+
 ## The three versions
 
 Same signal, entry, stop and size. Only the target differs:

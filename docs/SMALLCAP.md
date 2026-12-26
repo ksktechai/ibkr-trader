@@ -33,9 +33,9 @@ Every minute from 09:31 to 10:30 New York time:
    and listed in the Telegram message.
 2. **Filter** each watched stock:
     - up at least 20% since yesterday's close
-    - at least 500,000 shares traded before 09:30
+    - at least 500,000 shares traded in the premarket: **04:00 to 09:30**
     - price still between 2 and 20 USD
-3. **Signal**: the first 1-minute bar after the open that *closes* above the premarket high, on at least the
+3. **Signal**: the first 1-minute bar after the open that *closes* above the premarket high (04:00 to 09:30), on at least the
    average volume of the bars before it. If an earlier bar already closed above it, the stock is skipped for the
    day: no chasing.
 4. **Order**: a bracket, like every order this bot sends.
@@ -54,6 +54,10 @@ Every minute from 09:31 to 10:30 New York time:
     - every order must fit in *settled* cash; in a cash account a sale only settles the next day, so with
       a small account expect 2-4 trades at most on a busy day
     - the weekly loss limit (USD 160) still applies on top
+
+**Night trading doesn't count.** Since 6 December 2026 US shares also trade from 21:00 to 04:00 New York, and IBKR sends those minutes to the bot.
+Until 26 December the bot also used the ones from midnight on. From then on only 04:00 to 09:30 counts, in the live bot, the virtual trades, the daily comparison and
+every replay of saved prices. In the bot's logs of 22 to 24 December no premarket high came from the night. The night minutes are still saved in `data/history/`.
 
 ### Worked example (from the tests)
 

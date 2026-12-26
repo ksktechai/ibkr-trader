@@ -121,6 +121,54 @@ class SmallCapMomentumTest {
                 .decision()).startsWith("SIGNAL");
     }
 
+    /** Since 6 December 2026 shares also trade from 21:00 to 04:00, and IBKR sends those minutes too. */
+    @Test
+    void aNightPriceNeverSetsThePremarketHigh() {
+        var ev = rules().evaluate(GAPR, PREV, SmallCapFixture.withNight(SmallCapFixture.breakout()), at(DAY, 9, 32));
+        assertThat(ev.premarketHigh()).isEqualByComparingTo("6.50");
+        assertThat(ev.premarketHighAt()).isEqualTo(java.time.LocalTime.of(8, 0));
+        assertThat(ev).as("night minutes change nothing at all")
+                .isEqualTo(rules().evaluate(GAPR, PREV, SmallCapFixture.breakout(), at(DAY, 9, 32)));
+        assertThat(ev.signal()).isPresent();
+    }
+
+    @Test
+    void nightVolumeNeverCountsTowardsTheMinimum() {
+        var ev = rules("trader.smallcap.min-premarket-volume", "600001")
+                .evaluate(GAPR, PREV, SmallCapFixture.withNight(SmallCapFixture.breakout()), at(DAY, 9, 32));
+        assertThat(ev.premarketVolume()).isEqualTo(600_000);
+        assertThat(ev.signal()).isEmpty();
+        assertThat(ev.decision()).contains("premarket volume 600000 < 600001");
+    }
+
+    @Test
+    void thePremarketStartsWithTheMinuteOfFourOClock() {
+        List<Candle> bars = SmallCapFixture.breakout();
+        bars.addFirst(bar(at(DAY, 4, 0), "5.50", "6.55", "5.40", "5.60", 50_000));
+        var ev = rules().evaluate(GAPR, PREV, SmallCapFixture.withNight(bars), at(DAY, 9, 32));
+        assertThat(ev.premarketHigh()).isEqualByComparingTo("6.55");
+        assertThat(ev.premarketHighAt()).isEqualTo(java.time.LocalTime.of(4, 0));
+        assertThat(ev.premarketVolume()).isEqualTo(650_000);
+    }
+
+    @Test
+    void onlyNightTradingIsNoPremarketTrading() {
+        List<Candle> open = new ArrayList<>(SmallCapFixture.breakout().subList(3, 5));
+        assertThat(rules().evaluate(GAPR, PREV, SmallCapFixture.withNight(open), at(DAY, 9, 32)).decision()).contains("no premarket");
+        assertThat(rules().evaluate(GAPR, PREV, SmallCapFixture.withNight(List.of()), at(DAY, 9, 32)).decision()).contains("no premarket");
+    }
+
+    /** Four o'clock in New York, summer and winter. */
+    @Test
+    void theClockIsNewYorksInSummerToo() {
+        java.time.LocalDate july = java.time.LocalDate.of(2027, 7, 6);
+        List<Candle> bars = List.of(bar(at(july, 3, 59), "5", "9", "5", "5", 900_000), bar(at(july, 4, 0), "5", "6.10", "5", "6", 600_000),
+                bar(at(july, 9, 30), "6", "6.20", "6", "6.20", 80_000));
+        var ev = rules().evaluate(GAPR, PREV, bars, at(july, 9, 31));
+        assertThat(ev.premarketHigh()).isEqualByComparingTo("6.10");
+        assertThat(ev.premarketVolume()).isEqualTo(600_000);
+    }
+
     @Test
     void recordsWhenThePremarketHighWasSet() {
         var ev = rules().evaluate(GAPR, PREV, SmallCapFixture.breakout(), at(DAY, 9, 32));
