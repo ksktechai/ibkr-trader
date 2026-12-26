@@ -13,7 +13,7 @@ The **backup app** copies it to your own Google Drive after every trading day. I
 |---|---|
 | Can it change the bots or trade? | No. It sees their data read-only and has no broker keys. The bots don't have the Google key |
 | Can it see my other Drive files? | No. Its permission (`drive.file`) covers only files it made itself |
-| Can it delete backups? | It keeps the newest 14 per bot and moves older ones to the Drive bin, where they stay 30 days |
+| Can it delete backups? | It keeps the newest 14 per bot and moves older ones, and a day's folder that has become empty, to the Drive bin, where they stay 30 days |
 | Are passwords in the backup? | No. `secrets/` and `.env` are left out: keep those in a password manager |
 | Are the logs in it? | Through the daily reports: `scripts/report.sh` saves each day's logs of every bot to `reports/DATE.txt`, and those files are copied. A report made in the morning goes with the next backup. Without a report, Docker deletes the logs when a bot is rebuilt |
 | What does it cost? | Nothing. No billing card is needed. About 20 MB a day, and only the newest 14 days are kept: about 280 MB in all, growing slowly. A free Google account has 15 GB |
@@ -90,7 +90,7 @@ It prints a Google link and waits 5 minutes. Open it in a browser **on the same 
 docker compose --profile backup run --rm backup now
 ```
 
-*Check:* `Backup to Google Drive (now) saved: ...`, and on drive.google.com a folder `taihoro-backup-app` with one file per bot you use.
+*Check:* `Backup to Google Drive (now) saved: ...`, and on drive.google.com a folder `taihoro-backup-app`, in it a folder for the day, and in that one file per bot you use.
 
 **8. Leave it running**
 
@@ -104,6 +104,22 @@ It starts again by itself whenever Docker does. It may first catch up on the las
 
 Telegram gets one line per trading day, soon after 18:00 New York (4:30 am IST in winter): `Backup to Google Drive (2026-12-24) saved: ...`. After a failure it tries again every hour
 and says so once. **No line after a trading day means it isn't running:** `docker compose --profile backup logs --tail 20 backup`.
+
+In Google Drive there is **one folder per trading day**:
+
+```text
+taihoro-backup-app
+├── 2026-12-24
+│   ├── trader-2026-12-24-1801.tar.gz
+│   ├── tiger-collector-2026-12-24-1801.tar.gz
+│   ├── tiger-trader-2026-12-24-1801.tar.gz
+│   └── reports-2026-12-24-1801.tar.gz
+└── 2026-12-28
+    └── ...
+```
+
+Copies from before 26 December 2026 lay loose in the main folder; the next backup moves them into the folder of their day. **Don't put files of your own into
+a day's folder:** the app can't see them, and they would go to the bin with the folder when that day is 14 backups old.
 
 | Message | What to do |
 |---|---|
@@ -126,7 +142,7 @@ and says so once. **No line after a trading day means it isn't running:** `docke
 
 ## Getting it back
 
-Download the copy from Google Drive first. With the bot **stopped**, so nothing writes at the same time. The files are unpacked by the bot's own image, so they get the right owner:
+Open the day's folder in Google Drive and download the bot's file first. With the bot **stopped**, so nothing writes at the same time. The files are unpacked by the bot's own image, so they get the right owner:
 
 ```bash
 docker compose stop ibkr-trader
@@ -140,7 +156,7 @@ backup stay; files with the same name are replaced. After restoring the IBKR bot
 
 ### Practise it, without touching the real data
 
-Worth doing now and then; the bots can keep running. Download a `trader-DATE` file from Google Drive, then:
+Worth doing now and then; the bots can keep running. Download a `trader-DATE` file from its day's folder in Google Drive, then:
 
 ```bash
 mkdir -p ~/restore-test

@@ -17,7 +17,7 @@ import java.util.Map;
 @ApplicationScoped
 public class Drive {
 
-    record Item(String id, String name) {
+    record Item(String id, String name, boolean isFolder) {
     }
 
     private static final String FOLDER = "application/vnd.google-apps.folder";
@@ -30,14 +30,27 @@ public class Drive {
     /** This app's own folder in My Drive; made the first time. */
     String folder(String token) throws IOException {
         List<Item> found = find(token, "name = '" + cfg.folder() + "' and mimeType = '" + FOLDER + "' and trashed = false");
-        if (!found.isEmpty()) return found.getFirst().id();
-        return Http.json(Http.send("creating the Drive folder", request(token, "/drive/v3/files?fields=id")
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(Http.JSON.writeValueAsString(
-                        Map.of("name", cfg.folder(), "mimeType", FOLDER)))))).path("id").asText();
+        return found.isEmpty() ? newFolder(token, Map.of("name", cfg.folder(), "mimeType", FOLDER)) : found.getFirst().id();
     }
 
-    List<Item> files(String token, String folder) throws IOException {
+    /** The folder of one day inside this app's folder; made when it isn't there. */
+    String dayFolder(String token, String parent, String day) throws IOException {
+        List<Item> found = find(token, "'" + parent + "' in parents and name = '" + day + "' and mimeType = '" + FOLDER
+                + "' and trashed = false");
+        return found.isEmpty() ? newFolder(token, Map.of("name", day, "mimeType", FOLDER, "parents", List.of(parent)))
+                : found.getFirst().id();
+    }
+
+    private String newFolder(String token, Map<String, Object> what) throws IOException {
+        String id = Http.json(Http.send("creating the Drive folder", request(token, "/drive/v3/files?fields=id")
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(Http.JSON.writeValueAsString(what))))).path("id").asText();
+        if (id.isBlank()) throw new IOException("creating the Drive folder: no answer about it");
+        return id;
+    }
+
+    /** What this app made in there: files and folders. */
+    List<Item> inside(String token, String folder) throws IOException {
         return find(token, "'" + folder + "' in parents and trashed = false");
     }
 
@@ -46,9 +59,10 @@ public class Drive {
         String page = "";
         do {
             JsonNode n = Http.json(Http.send("looking in Drive", request(token, "/drive/v3/files?pageSize=1000"
-                    + "&fields=" + Http.enc("nextPageToken,files(id,name)") + "&q=" + Http.enc(query)
+                    + "&fields=" + Http.enc("nextPageToken,files(id,name,mimeType)") + "&q=" + Http.enc(query)
                     + (page.isEmpty() ? "" : "&pageToken=" + Http.enc(page))).GET()));
-            n.path("files").forEach(f -> out.add(new Item(f.path("id").asText(), f.path("name").asText())));
+            n.path("files").forEach(f -> out.add(new Item(f.path("id").asText(), f.path("name").asText(),
+                    FOLDER.equals(f.path("mimeType").asText()))));
             page = n.path("nextPageToken").asText("");
         } while (!page.isEmpty());
         return out;
@@ -72,6 +86,13 @@ public class Drive {
             if (!n.path("id").asText().isBlank()) bin(token, n.path("id").asText());
             throw new IOException("Google's copy of " + name + " differs from ours");
         }
+    }
+
+    /** Into another folder; the file itself stays as it is. */
+    void move(String token, String id, String from, String to) throws IOException {
+        Http.send("moving a copy into its day's folder", request(token, "/drive/v3/files/" + Http.enc(id)
+                + "?fields=id&addParents=" + Http.enc(to) + "&removeParents=" + Http.enc(from))
+                .header("Content-Type", "application/json").method("PATCH", HttpRequest.BodyPublishers.ofString("{}")));
     }
 
     /** Google empties the bin after 30 days; until then a copy can be put back. */

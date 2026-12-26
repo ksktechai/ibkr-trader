@@ -177,6 +177,7 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    keys; daily after 18:00 NY to Google Drive with scope drive.file (never widen it), MD5 compared, old copies to the Drive bin (never a permanent delete).
    Build/test: cd backup && mvn test. First real backups 2026-12-24 (OAuth app External, in production). scripts/backup.sh = the same by hand to a folder.
    Also copies reports/DATE.txt (the daily reports with the logs, nothing else from that folder): backup/reports, merged to main 2026-12-24, owner OK.
+   One Drive folder per trading day (backup/day-folders, merged to main 2026-12-26, owner OK): loose older copies are moved in, empty day folders go to the bin; keep = newest 14 per bot across folders.
    No database for now: files are the source.
    First real-time session 2026-12-24 (fix/session-24dec, merged to main 2026-12-25, owner OK): RGP -59.94. Found: IBKR refuses the 3rd reqAccountSummary per
    connection even when cancelled, so only ONE buy a day was possible: first fix (reqAccountUpdates) failed on the

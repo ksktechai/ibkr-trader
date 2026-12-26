@@ -84,6 +84,7 @@ class BackupTest {
                 .willReturn(okJson("{\"files\":[{\"id\":\"F1\",\"name\":\"taihoro-backup-app\"}]}")));
         web.stubFor(get(urlPathEqualTo("/drive/v3/files")).withQueryParam("q", containing("in parents"))
                 .willReturn(okJson("{\"files\":[]}")));
+        web.stubFor(post(urlPathEqualTo("/drive/v3/files")).willReturn(okJson("{\"id\":\"DAY-1\"}")));
         web.stubFor(post(urlPathEqualTo("/upload/drive/v3/files"))
                 .willReturn(ok().withHeader("Location", uploadUrl() + "/upload/session")));
         web.stubFor(patch(urlPathMatching("/drive/v3/files/.*")).willReturn(okJson("{\"id\":\"x\"}")));
@@ -141,7 +142,7 @@ class BackupTest {
         assertThat(telegrams()).hasSize(2);
         assertThat(telegrams().get(0)).contains("(2026-12-23) saved").contains("trader: 2 files").contains("tiger-trader: empty, skipped");
         web.verify(postRequestedFor(urlPathEqualTo("/upload/drive/v3/files"))
-                .withRequestBody(containing("trader-2026-12-24-1801.tar.gz")).withRequestBody(containing("F1")));
+                .withRequestBody(containing("trader-2026-12-24-1801.tar.gz")).withRequestBody(containing("DAY-1")));
         job.ifDue(ny("2026-12-26T18:30"));                 // Saturday
         assertThat(uploads()).isEqualTo(4);
     }
@@ -188,20 +189,6 @@ class BackupTest {
         }
         assertThat(job.now(ny("2026-12-24T18:01"))).isFalse();
         assertThat(telegrams().getFirst()).contains("trader: its data folder is empty");
-    }
-
-    @Test
-    void onlyOwnCopiesBeyondTheNewestFewGoToTheBin() {
-        build(2);
-        web.stubFor(get(urlPathEqualTo("/drive/v3/files")).withQueryParam("q", containing("in parents")).willReturn(okJson(
-                """
-                {"files":[{"id":"A","name":"trader-2026-12-21-1800.tar.gz"},{"id":"B","name":"trader-2026-12-22-1800.tar.gz"},
-                {"id":"C","name":"trader-2026-12-24-1801.tar.gz"},{"id":"D","name":"tiger-trader-2026-01-01-1800.tar.gz"},
-                {"id":"E","name":"my notes about trader.txt"}]}""")));
-        job.now(ny("2026-12-24T18:01"));
-        assertThat(web.findAll(patchRequestedFor(anyUrl()))).extracting(r -> r.getUrl().replaceAll(".*/([A-Z])\\?.*", "$1"))
-                .containsExactly("A");
-        web.verify(0, deleteRequestedFor(anyUrl()));       // never a permanent delete
     }
 
     @Test

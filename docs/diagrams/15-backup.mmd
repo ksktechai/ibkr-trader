@@ -7,7 +7,7 @@ flowchart LR
         tidy["<b>3. Tidy up</b><br/>keep the newest 14,<br/>older ones to the bin"]:::logic
         pack --> up --> tidy
     end
-    drive["<b>Google Drive</b><br/>taihoro-backup-app<br/>the app sees only files<br/>it made itself"]:::ext
+    drive["<b>Google Drive</b><br/>taihoro-backup-app<br/>one folder per day<br/>the app sees only files<br/>it made itself"]:::ext
     tg["<b>Telegram</b><br/>one line a day:<br/>saved or FAILED"]:::ext
     bots == "read-only" ==> app
     app == "HTTPS" ==> drive
