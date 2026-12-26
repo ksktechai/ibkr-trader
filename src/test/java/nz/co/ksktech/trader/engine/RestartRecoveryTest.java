@@ -309,4 +309,127 @@ class RestartRecoveryTest {
         assertThat(journal().filledEntriesOn(DAY)).isEqualTo(1);
         assertThat(journal().filledEntriesOn(next)).isZero();
     }
+
+    // ---- the bot comes back on a later day: IB Gateway only has that day's trades
+
+    private static final LocalDate NEXT = DAY.plusDays(1);
+
+    private void startNextDay() {
+        broker.recordsFrom(NEXT.atStartOfDay(ET).toInstant());
+        clock.set(at(NEXT, 9, 20));
+        messages.clear();
+        start();
+    }
+
+    private long pauses() {
+        return events(JournalEvent.Type.PAUSED).size();
+    }
+
+    @Test
+    void aPurchaseNobodyCanTellTheBotAboutStopsBuyingUntilTheOwnerHasLooked() {
+        buy();
+        broker.addFill(fill("e1", "41", true, 15, "31.22", at(DAY, 9, 51)));
+        startNextDay();
+        assertThat(messages).anyMatch(m -> m.startsWith("CHECK " + DAY) && m.contains("SOXL: IBKR shows 15 shares now, the bot knows of 0"));
+        assertThat(pauses()).isEqualTo(1);
+        assertThat(engine.status()).contains("PAUSED");
+        start();                                    // again: said once
+        assertThat(pauses()).isEqualTo(1);
+        engine.resume();
+        messages.clear();
+        start();                                    // the owner has looked: not again
+        assertThat(messages).noneMatch(m -> m.startsWith("CHECK"));
+        assertThat(pauses()).isEqualTo(1);
+        assertThat(engine.status()).doesNotContain("PAUSED");
+    }
+
+    /** The day it is found is a day like any other for buying: it must not slip through in the same minute. */
+    @Test
+    void noBuyInTheMinuteItIsFound() {
+        buy();
+        broker.setPosition(SOXL, 0);                // nothing in the way of a new buy but the open question
+        broker.setWorking("SOXL", 0);
+        broker.setIntraday(SOXL, NEXT, session(NEXT, "30.10",
+                List.<String[]>of(new String[]{"30.85", "31.30", "30.80", "31.20", "120000"})));
+        broker.executionsFail(true);
+        startNextDay();
+        clock.set(at(NEXT, 9, 50));
+        broker.executionsFail(false);
+        engine.tick();
+        assertThat(pauses()).isEqualTo(1);
+        assertThat(broker.orders()).hasSize(1);     // yesterday's
+        assertThat(messages).noneMatch(m -> m.startsWith("Skipped"));   // it didn't even get as far as an order
+        engine.resume();
+        engine.tick();
+        assertThat(broker.orders()).hasSize(2);     // there was something to buy
+    }
+
+    @Test
+    void aSaleOnTheDayItWasOffStopsBuying() {
+        buy();
+        emit(OrderUpdate.Role.ENTRY, "41", 15, "31.22");
+        broker.addFill(fill("e2", "43", false, 15, stop(), at(DAY, 11, 0)));
+        broker.stopFilled(SOXL, 15);
+        startNextDay();
+        assertThat(messages).filteredOn(m -> m.startsWith("CHECK")).singleElement()
+                .satisfies(m -> assertThat(m).contains("SOXL: IBKR shows 0 shares now, the bot knows of 15"));
+        assertThat(pauses()).isEqualTo(1);
+    }
+
+    /** Held overnight with a normal day result, sold by its stop on a day the bot was off. */
+    @Test
+    void aSaleOnALaterDayItWasOffStopsBuying() {
+        buy();
+        emit(OrderUpdate.Role.ENTRY, "41", 15, "31.22");
+        journal().record(new JournalEvent(at(DAY, 16, 10), JournalEvent.Type.DAY_SUMMARY, null, null, null, null, null,
+                BigDecimal.ZERO, "entries 1"));
+        broker.stopFilled(SOXL, 15);
+        startNextDay();
+        assertThat(messages).anyMatch(m -> m.startsWith("CHECK SOXL:"));
+        assertThat(pauses()).isEqualTo(1);
+        engine.resume();
+        start();
+        assertThat(pauses()).isEqualTo(1);
+    }
+
+    /** It bought and sold, then went off before the day's result: nothing is unknown, so nothing is paused. */
+    @Test
+    void aKnownTradeOnlyGetsItsMissingDayResult() {
+        buy();
+        emit(OrderUpdate.Role.ENTRY, "41", 15, "31.22");
+        emit(OrderUpdate.Role.STOP_LOSS, "43", 15, stop());
+        broker.stopFilled(SOXL, 15);
+        BigDecimal loss = journal().realisedOn(DAY);
+        startNextDay();
+        start();
+        assertThat(pauses()).isZero();
+        assertThat(events(JournalEvent.Type.DAY_SUMMARY)).singleElement()
+                .satisfies(e -> assertThat(e.pnl()).isEqualByComparingTo(loss).isNegative());
+        assertThat(journal().weekRealised(clock.instant())).isEqualByComparingTo(loss);
+    }
+
+    @Test
+    void anUnfilledOrderAndANormalDayNeedNoCheck() {
+        buy();
+        broker.emit(new OrderUpdate("41", OrderUpdate.Role.ENTRY, "SOXL", OrderUpdate.Status.CANCELLED, 0, BigDecimal.ZERO, ""));
+        broker.setWorking("SOXL", 0);
+        broker.setPosition(SOXL, 0);
+        startNextDay();
+        assertThat(pauses()).isZero();
+        assertThat(messages).noneMatch(m -> m.startsWith("CHECK"));
+        assertThat(events(JournalEvent.Type.DAY_SUMMARY)).isEmpty();
+    }
+
+    /** The process died between writing down the closing order and sending it, and came back a day later. */
+    @Test
+    void aCloseOrderWithoutAKnownEndStopsBuying() {
+        buy();
+        emit(OrderUpdate.Role.ENTRY, "41", 15, "31.22");
+        broker.setWorking("SOXL", 0);
+        journal().record(new JournalEvent(at(DAY, 15, 51), JournalEvent.Type.FLATTENED, "SOXL", 15L, null, null, null,
+                null, "close order sent before the bell"));
+        startNextDay();
+        assertThat(messages).anyMatch(m -> m.startsWith("CHECK") && m.contains("IBKR shows 15 shares now, the bot knows of 0"));
+        assertThat(pauses()).isEqualTo(1);
+    }
 }

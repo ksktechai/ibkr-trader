@@ -8,7 +8,7 @@ while it was running. IBKR knows what really happened. So the bot asks, and book
 **What it does**
 
 1. Reads its open orders from IBKR. An order the bot thought was open but IBKR no longer lists is not working any more.
-2. Reads its own executions of the last 7 days (`reqExecutions`, only orders with the tag `taihoro` on the account in use).
+2. Reads its own executions of **today** (`reqExecutions`; IB Gateway keeps nothing older, only orders with the tag `taihoro` on the account in use).
 3. Adds them up per order and writes what the journal doesn't have, with the time it happened: `Found in IBKR's records: Filled: bought ...`.
    Each fill counts once, however often and in whatever order the reports arrive. An order that can still fill is left to its normal report.
 4. After a (re)connect, compares the account with the journal and warns if they differ (`CHECK SOXL: ...`).
@@ -31,7 +31,25 @@ Every line is a test in `RestartRecoveryTest` (simulated broker) or `TradeJourna
 | after the closing order filled | Booked, never sold twice, your own shares of the same stock untouched |
 | in the middle of writing a journal line | The half line goes to `journal.jsonl.torn`; everything else stays readable |
 
-Also: several executions of one order, IBKR's corrections, partly filled exits, and a fill from yesterday counted for yesterday.
+Also: several executions of one order, IBKR's corrections, partly filled exits, and a fill counted for the day it happened.
+
+## Back on a later day
+
+IB Gateway only gives the trades since midnight in New York (10:30 am in India in winter). Until 26 December 2026 this page said 7 days; that is only
+true for IBKR's desktop program. The real gateway showed it: a trade of 24 December was gone on the 25th.
+
+So when the bot was off as a day with orders ended, and comes back on a later day:
+
+| What the bot's own records say | What it does |
+|---|---|
+| Everything was bought and sold, or never filled | Nothing to check. It adds that day's result to the weekly limit |
+| An order, a purchase or a sale has no known end | `CHECK 2026-12-28 in the IBKR app: ...`, says what IBKR shows now, and **pauses buying** until `/resume` |
+| Shares from an earlier day are gone and no sale is known | `CHECK SOXL: ...`, and pauses buying in the same way |
+
+Selling before the close goes on during a pause, but only for shares the bot knows it bought. **Shares it doesn't know of are not sold: sell those by
+hand.** Their stop and target should still be at IBKR; check that too. After `/resume` the same thing doesn't pause the bot again.
+
+**If the computer goes down in the evening, start it again before 10:30 am (India).** Then nothing is lost.
 
 ## When the gateway loses IBKR
 
@@ -51,17 +69,17 @@ The bot also ignores a price bar with a price of 0 or below. If that is yesterda
 wrong.
 
 **Can't be seen:** a gateway that has lost IBKR and doesn't say so. The bot still refuses old price bars, so it doesn't buy on old prices.
-Tested against a stand-in gateway (`LinkLostTest`, `IbkrBrokerGatewayTest`), not yet seen on the real one.
+Tested against a stand-in gateway (`LinkLostTest`, `IbkrBrokerGatewayTest`). On 25 December 2026 the real gateway lost IBKR twice, for 47 and 5 seconds:
+the bot saw both, and read IBKR's records afterwards. Not seen yet: a buy being held back, because the market was closed.
 
 ## Limits
 
 - **Tried on the simulated broker and against a small fake gateway, not yet against the real IB Gateway.** To do on paper: restart the trader while it
   holds shares, and once while an entry is waiting.
-- IBKR gives a week at most. After a longer outage, check the holdings by hand.
 - Results are still estimates (IBKR's real commissions aren't read yet, part of P1-01). The day summary and the weekly limit use IBKR's own number.
 - A stop, target or closing order that fills partly and keeps working is booked when it ends, not piece by piece.
 - Shares sold by hand are reported, not booked: the bot doesn't know that price.
-- The journal is one file. The optional backup app copies it once a day ([BACKUP.md](BACKUP.md)); trades of the last 7 days come back from IBKR.
+- The journal is one file. The optional backup app copies it once a day ([BACKUP.md](BACKUP.md)); from IBKR only today's trades come back.
 
 ## Orders bought in parts
 

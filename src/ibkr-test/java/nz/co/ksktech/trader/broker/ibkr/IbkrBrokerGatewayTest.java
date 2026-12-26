@@ -211,4 +211,18 @@ class IbkrBrokerGatewayTest {
                 {"20261223", "3.05", "3.10", "0.0", "3.06", "100"}};
         assertThatThrownBy(() -> bot.dailyBars(RGP, 2)).hasMessageContaining("without a price");
     }
+
+    /** Asked for a week, IB Gateway gives today's trades only: why the engine has to notice a day it never read. */
+    @Test
+    void theGatewayOnlyKnowsTodaysTrades() {
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("America/New_York"));
+        ib.trades.add(new FakeGateway.Trade(today.minusDays(1).toString().replace("-", ""), 1, "BOT", "461", "2.83"));
+        assertThat(bot.executions()).isEmpty();
+        ib.trades.add(new FakeGateway.Trade(today.toString().replace("-", ""), 4, "BOT", "100", "3.10"));
+        assertThat(bot.executions()).singleElement().satisfies(f -> {
+            assertThat(f.orderId()).isEqualTo("4");
+            assertThat(f.buy()).isTrue();
+            assertThat(f.quantity()).isEqualTo(100);
+        });
+    }
 }

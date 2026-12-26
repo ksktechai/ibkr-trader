@@ -110,7 +110,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private final Map<Integer, List<Raw>> executionBuffers = new ConcurrentHashMap<>();
     /** One execution of a bot order as IBKR sent it. */
     private record Raw(String id, int orderId, String symbol, boolean buy, long quantity, BigDecimal price, String time) { }
-    /** How far back to ask; IBKR keeps at most a week. */
+    /** How far back to ask. Only TWS can answer that; IB Gateway gives the current day (seen 25 Dec 2026, and in IBKR's docs). */
     private static final int EXECUTION_DAYS = 7;
     /** Shares each order can still trade, as IBKR last said. IBKR sizes a bracket's stop to the shares bought so far. */
     private final Map<Integer, Long> remaining = new ConcurrentHashMap<>();
@@ -625,7 +625,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     }
 
     /**
-     * The bot's executions of the last {@value #EXECUTION_DAYS} days. The open orders are read first, so an order
+     * The bot's executions: since midnight from IB Gateway, up to {@value #EXECUTION_DAYS} days from TWS. The open orders are read first, so an order
      * that isn't open then has all its executions in the answer that follows.
      */
     @Override
@@ -657,7 +657,7 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         if (days > 0) filter.lastNDays(days);
         String wid = "ibkr#req" + id;
         long start = System.nanoTime();
-        WireLog.out(wid, endpoint + " reqExecutions " + (days > 0 ? "last " + days + " days" : "today"));
+        WireLog.out(wid, endpoint + " reqExecutions (IB Gateway: today's only)");
         client.reqExecutions(id, filter);
         try {
             List<Raw> all = await(f, "executions");

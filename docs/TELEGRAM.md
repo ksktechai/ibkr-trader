@@ -109,6 +109,7 @@ The first time it starts, it may also answer the `hello` you sent in Step 2 with
 | `ALERT NO STOP: the bot holds 300 RGP, but IBKR has a stop-loss for 0 ...` | Shares without protection (checked every 5 minutes). The bot only reports it and sells before the close as always; look in IBKR |
 | `ALERT WRONG STOP: the bot holds 300 RGP, but its stop-loss would sell 461` | The stop doesn't match the shares held; look in IBKR |
 | `CHECK SOXL: the bot's journal says it holds 15, IBKR shows 0 ...` | Account and journal differ, e.g. you sold by hand |
+| `CHECK 2026-12-28 in the IBKR app: ...` | The bot was off when that day ended and can't find out what happened. No buying until you've looked and sent `/resume` ([RECOVERY.md](RECOVERY.md#back-on-a-later-day)) |
 | `Backup to Google Drive (2026-12-24) saved: ...` / `BACKUP FAILED ...` | The backup app, if switched on ([BACKUP.md](BACKUP.md)) |
 | `The sale of 15 SOXL before the close never happened ...` | The bot stopped before sending it; the shares are sold at the next close-out |
 | `Market closed today ...` | US market holiday |
@@ -117,7 +118,7 @@ The first time it starts, it may also answer the `hello` you sent in Step 2 with
 | `History: saved 1-min bars for ...` | 16:30 NY and 08:00 NY catch-up, when bars were saved ([HISTORY.md](HISTORY.md)) |
 | `Virtual trades ...` | After the history capture: what the rules would have traded on every scanned stock, no limits |
 | `Week ... to ...` | Fridays 16:40 NY: the week in one message |
-| `PAUSED: ...` | When you pause it, or the weekly loss limit is hit |
+| `PAUSED: ...` | When you pause it, the weekly loss limit is hit, or an earlier day has to be checked first |
 | `ERROR ...` / `WARNING ...` | When something needs your attention |
 
 ## Commands you can send

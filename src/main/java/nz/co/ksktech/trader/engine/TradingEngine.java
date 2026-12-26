@@ -784,19 +784,68 @@ public class TradingEngine {
             notifier.send("The sale of %d %s before the close never happened (the bot stopped in between). It will be sold at the next close-out."
                     .formatted(unsold, c.symbol()));
         }
+        java.util.Set<String> unread = checkUnreadDays(from, today, held);
+        Map<String, Long> earlier = botShares(from, today.minusDays(1));
         botShares(from, today).forEach((sym, mine) -> {
+            if (unread.contains(sym)) return;   // said already
             long have = held.getOrDefault(sym, 0L);
             if (have < mine && broker.workingOrders(sym) == 0) {
                 notifier.send(("CHECK %s: the bot's journal says it holds %d, IBKR shows %d and no sale by the bot. Sold by "
                         + "hand? The bot sells no more than IBKR shows, but its result for today leaves this sale out.")
                         .formatted(sym, mine, have));
+                // Bought before today: the sale may be from an earlier day too, and then nobody can tell the bot any more.
+                if (earlier.getOrDefault(sym, 0L) > have) {
+                    pauseOnce("where %d %s from an earlier day went isn't known".formatted(mine - have, sym));
+                }
             }
         });
     }
 
+    /**
+     * IB Gateway gives the executions of the current day only. So if the bot was off when a day with orders ended,
+     * what it missed then can't be read any more. It says what it doesn't know and buys nothing until the owner has
+     * looked. If every order of that day has a known end, only the day's result is written, for the weekly limit.
+     * Returns the stocks it reported.
+     */
+    private java.util.Set<String> checkUnreadDays(LocalDate from, LocalDate today, Map<String, Long> held) {
+        java.util.Set<String> reported = new java.util.TreeSet<>();
+        Map<String, Long> known = botShares(from, today);
+        for (var d : nz.co.ksktech.trader.journal.UnreadDays.find(journal.readAll(), from, today, zone)) {
+            if (d.open().isEmpty()) {
+                BigDecimal pnl = journal.realisedOn(d.date());
+                journal.record(new JournalEvent(d.date().atTime(16, 10).atZone(zone).toInstant(),
+                        JournalEvent.Type.DAY_SUMMARY, null, null, null, null, null, pnl,
+                        "entries " + journal.entriesOn(d.date()) + " (the bot's own figure, written later: it was off)"));
+                notifier.send("The bot was off when %s ended. Its own result for that day, %s USD, now counts for the weekly limit."
+                        .formatted(d.date(), pnl));
+                continue;
+            }
+            reported.addAll(d.open());
+            String reason = "what happened on " + d.date() + " isn't fully known";
+            if (pausedBefore(reason)) continue;
+            String stocks = d.open().stream().map(s -> "%s: IBKR shows %d shares now, the bot knows of %d, its orders still working: %d"
+                    .formatted(s, held.getOrDefault(s, 0L), known.getOrDefault(s, 0L), broker.workingOrders(s)))
+                    .collect(java.util.stream.Collectors.joining("; "));
+            notifier.send(("CHECK %s in the IBKR app: the bot was off when that day ended, and IBKR's gateway only tells it about "
+                    + "trades of the same day. %s. Shares the bot doesn't know of are not sold before the close: sell them by hand. "
+                    + "That day's result is missing from the weekly limit.").formatted(d.date(), stocks));
+            pauseOnce(reason);
+        }
+        return reported;
+    }
+
+    /** Pauses for something only the owner can settle. After /resume the same thing doesn't pause the bot again. */
+    private void pauseOnce(String reason) {
+        if (!pausedBefore(reason)) pause(reason);
+    }
+
+    private boolean pausedBefore(String reason) {
+        return journal.readAll().stream().anyMatch(e -> e.type() == JournalEvent.Type.PAUSED && reason.equals(e.detail()));
+    }
+
     /** The gate for new entries. */
     private boolean recoveredOrBlocked(LocalDate today) {
-        if (recovered || recover()) return true;
+        if (recovered || recover()) return !killSwitch.isPaused();   // reading them can find something to check first
         notifyOnce("not-recovered|" + today, "NO NEW TRADES yet: IBKR's records of the bot's orders can't be read, so its "
                 + "trade count and losses may be out of date. Trying again every minute.");
         return false;

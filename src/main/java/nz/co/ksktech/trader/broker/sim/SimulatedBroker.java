@@ -243,7 +243,14 @@ public class SimulatedBroker implements BrokerGateway {
     public List<nz.co.ksktech.trader.broker.Fill> executions() {
         executionCalls++;
         if (executionsFail || !connected) throw new IllegalStateException("executions timed out (simulated)");
-        return List.copyOf(fills);
+        return fills.stream().filter(f -> f.time() == null || !f.time().isBefore(recordsFrom)).toList();
+    }
+
+    private volatile Instant recordsFrom = Instant.MIN;
+
+    /** As the real IB Gateway: it only gives the executions since midnight. */
+    public void recordsFrom(Instant midnight) {
+        recordsFrom = midnight;
     }
 
     /** Test helper: an execution in the broker's own records, whether or not the bot was told about it. */
@@ -371,6 +378,7 @@ public class SimulatedBroker implements BrokerGateway {
         closeOrders.clear();
         fills.clear();
         executionsFail = false;
+        recordsFrom = Instant.MIN;
         realisedToday = BigDecimal.ZERO;
         flattenCalls = 0;
         connectCalls = 0;

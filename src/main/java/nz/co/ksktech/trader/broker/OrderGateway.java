@@ -51,8 +51,8 @@ public interface OrderGateway {
     String closePosition(Instrument instrument, long quantity);
 
     /**
-     * What the bot's own orders really did, from the broker's records: every execution of the last few days that the
-     * broker still has. Read-only. Used after a restart or a lost connection, to find fills the bot didn't see.
+     * What the bot's own orders really did, from the broker's records: every execution the
+     * broker still has. IB Gateway: only those of the current day. Read-only. Used after a restart or a lost connection, to find fills the bot didn't see.
      * Throws if the broker can't answer: an empty list always means "nothing was traded".
      */
     List<Fill> executions();

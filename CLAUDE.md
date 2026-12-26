@@ -167,7 +167,7 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Exit study (tiger/exit-study, merged to main 2026-12-24, owner OK): ExitStudy, log only, price-only Feed (no order methods), docs/EXIT-STUDY.md
    registered before any result: current vs no stop vs hold to expiry day; weekly practice spreads per symbol are judged, the bot's own only
    shown. Judged once at 60 spreads/30 entry weeks/10 stops in 3 weeks (~9 months). Never add variants or move pass marks. REVISION stays.
-   Restart recovery, P0-02 (safety/restart-recovery, merged to main 2026-12-24, owner OK; docs/RECOVERY.md): OrderGateway.executions() (reqExecutions, 7 days, tag + account),
+   Restart recovery, P0-02 (safety/restart-recovery, merged to main 2026-12-24, owner OK; docs/RECOVERY.md): OrderGateway.executions() (reqExecutions, TODAY only from IB Gateway, tag + account),
    FillRecovery (pure), TradingEngine.recover() after every (re)connect, before the close-out and with the heartbeat; each order booked once by its
    number in the journal detail ("order 41": keep that prefix); no new entry until recovered. Torn last journal line set aside. Adapter tried only against
    a fake gateway: paper drill still open. Small-cap exit test registered 2026-12-24 (docs/SMALLCAP-EXIT-TEST.md; 2R/3R/none, never add variants).
@@ -205,6 +205,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    with a price <= 0 (a bad yesterday = error). Not yet seen on the real gateway.
    Idea 9 (feature/options-fees, merged to main 2026-12-25, owner OK; docs/OPTIONS-FEES.md): a comparison only. Tiger ~12 a spread = its minimum per ORDER (2.99) x 4; elsewhere ~2-4,
    but only ~5 left per spread on an unchecked estimate. Stay on the paper test; owner may ask Tiger for a plan without the minimum.
+   Today-only records (safety/today-only-executions, merged to main 2026-12-26, owner OK; docs/RECOVERY.md): the real gateway forgot the 24 Dec trade on the 25th. UnreadDays (pure) finds
+   earlier days with orders and no DAY_SUMMARY; an open question = CHECK message + pause until /resume (once per case), else the day's own result is written.
+   Idea 10 seen on the real gateway 2026-12-25 (1100/1102 twice); a held-back buy not yet.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

@@ -21,7 +21,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Persistent risk limits across restarts | 🟡 | Journal-derived; half-written lines survive; daily backup (P1-02: single writer open) |
 | Delayed / stale market data rejected | ✅ | Small caps refuse delayed bars (docs/MARKETDATA.md); ORB: to verify the same check applies |
 | Duplicate order prevention | 🟡 | One order per stock per day, bot tags; no idempotency key across restarts |
-| Startup reconciliation | 🟡 | Open orders and executions read after every (re)connect, missed fills booked once, no new entry before that ([RECOVERY.md](RECOVERY.md)). Open: drill on the real paper gateway |
+| Startup reconciliation | 🟡 | Open orders and executions read after every (re)connect, missed fills of the same day booked once, an earlier day it can't account for pauses buying, no new entry before that ([RECOVERY.md](RECOVERY.md)). Open: drill on the real paper gateway |
 | Order lifecycle recovery | 🟡 | Entry expiry, cancel-stale backup; crashes mid-order tested on the simulated broker (`RestartRecoveryTest`), not yet on paper |
 | Partial fill protection | 🟡 | Final partial entries and exits booked, a stop that sells before the buy ends counted, missing or wrong-sized stops reported (RECOVERY.md); real commissions not read yet (P1-01) |
 | Tiger aggregate risk | 🟡 | 1 spread open at a time; weekly limit counts open spreads (2026-12-23). Open: scorecard drawdown gate (8% = USD 160) is smaller than one spread's worst case (~USD 250): owner decision |

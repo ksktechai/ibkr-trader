@@ -105,10 +105,29 @@ final class FakeGateway implements AutoCloseable {
                 }
                 case "62" -> summary(f[2]);
                 case "20" -> bars(f[1]);
+                case "7" -> executions(f[2]);
                 case "92" -> send("94", f[1], basePnl, "0", basePnl);
                 default -> { }
             }
         }
+    }
+
+    /** A trade in IBKR's records: day (yyyymmdd), order number, BOT or SLD, shares, price. */
+    record Trade(String day, int order, String side, String shares, String price) {
+    }
+
+    final List<Trade> trades = new CopyOnWriteArrayList<>();
+
+    /** The real IB Gateway answers with the current day only, whatever number of days is asked for (25 Dec 2026). */
+    private void executions(String id) throws IOException {
+        String today = java.time.LocalDate.now(java.time.ZoneId.of("America/New_York")).toString().replace("-", "");
+        for (Trade t : trades) {
+            if (!t.day().equals(today)) continue;
+            send("11", id, "" + t.order(), "1", "RGP", "STK", "", "0", "", "", "SMART", "USD", "RGP", "NMS",
+                    "0001." + t.order() + ".01.01", t.day() + " 09:31:36 US/Eastern", ACCOUNT, "NASDAQ", t.side(), t.shares(),
+                    t.price(), "1", "17", "0", t.shares(), t.price(), "taihoro", "", "", "", "1");
+        }
+        send("55", "1", id);
     }
 
     /** The answer to every request for bars: time, open, high, low, close, volume. */

@@ -135,7 +135,7 @@ docker compose start ibkr-trader
 ```
 
 The same for `tiger-collector` and `tiger-trader`, with `--profile tiger` or `--profile tiger-trader` after `docker compose`. Files saved after the
-backup stay; files with the same name are replaced. After restoring the IBKR bot it reads its last 7 days of trades from IBKR
+backup stay; files with the same name are replaced. After restoring the IBKR bot it reads today's trades from IBKR, and asks you to check any earlier day it can't account for
 ([RECOVERY.md](RECOVERY.md)). The Tiger trader stops with a HALT if its records and the account disagree.
 
 ### Practise it, without touching the real data
