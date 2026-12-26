@@ -14,11 +14,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
-/** count | go | status | delete (docs/PRICE-DOWNLOAD.md). Started by scripts/prices.sh. */
+/** count | go | details | status | delete (docs/PRICE-DOWNLOAD.md). Started by scripts/prices.sh. */
 public final class Main {
 
     /** Fixed on purpose: the key can't be sent anywhere else. */
     private static final URI MASSIVE = URI.create("https://api.massive.com");
+
+    /** The US regulator's free files: no key, at most 10 requests a second. We ask twice a second. */
+    private static final URI SEC = URI.create("https://data.sec.gov");
 
     private Main() {
     }
@@ -30,8 +33,8 @@ public final class Main {
     static int run(String[] args, Path folder, Path keyFile, BufferedReader in) {
         String what = args.length == 1 ? args[0] : "";
         try {
-            if (!List.of("count", "go", "status", "delete").contains(what)) {
-                Log.say("use: count | go | status | delete");
+            if (!List.of("count", "go", "details", "status", "delete").contains(what)) {
+                Log.say("use: count | go | details | status | delete");
                 return 2;
             }
             Store store = new Store(folder);
@@ -45,7 +48,10 @@ public final class Main {
                 if (what.equals("delete")) return delete(store, in);
                 Gate gate = new Gate(store.root.resolve("last-request.txt"), Clock.systemUTC(), d -> Thread.sleep(d));
                 Massive massive = new Massive(MASSIVE, key(keyFile), gate, Duration.ofMinutes(2));
-                return new Download(store, massive, gate, Clock.systemUTC()).run(what.equals("go")) ? 0 : 1;
+                Download d = new Download(store, massive, gate, Clock.systemUTC());
+                if (!what.equals("details")) return d.run(what.equals("go")) ? 0 : 1;
+                Gate slow = new Gate(store.root.resolve("last-request-sec.txt"), Clock.systemUTC(), x -> Thread.sleep(x), Duration.ofMillis(500));
+                return new Details(store, d, Massive.sec(SEC, contact(keyFile.resolveSibling("sec_contact.txt")), slow, Duration.ofMinutes(1)), slow).run() ? 0 : 1;
             }
         } catch (InterruptedException e) {
             Log.say("Stopped. The same command goes on from here.");
@@ -60,6 +66,15 @@ public final class Main {
         String key = Files.isRegularFile(file) ? Files.readString(file).strip() : "";
         if (!key.matches("[A-Za-z0-9_\\-]{16,128}")) throw new IllegalStateException("secrets/massive_api_key.txt must hold the key and nothing else");
         return key;
+    }
+
+    /** The SEC asks every program for a name and an e-mail address. */
+    static String contact(Path file) throws IOException {
+        String c = Files.isRegularFile(file) ? Files.readString(file).strip() : "";
+        if (!c.matches("[\\x20-\\x7e]*[A-Za-z0-9._+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}") || c.length() > 120) {
+            throw new IllegalStateException("secrets/sec_contact.txt must hold your name and e-mail address on one line (docs/PRICE-DOWNLOAD.md)");
+        }
+        return c;
     }
 
     private static int status(Store store) throws IOException {
@@ -87,10 +102,10 @@ public final class Main {
         }
     }
 
-    /** Shows what would go, and deletes only after the word "delete". Only our own four folders. */
+    /** Shows what would go, and deletes only after the word "delete". Only our own folders. */
     private static int delete(Store store, BufferedReader in) throws IOException {
         status(store);
-        Log.say("This deletes the four folders above in " + store.root + ". It can't be undone. Type delete to go on:");
+        Log.say("This deletes the folders above in " + store.root + ". It can't be undone. Type delete to go on:");
         String answer = in.readLine();
         if (answer == null || !answer.strip().equals("delete")) {
             Log.say("Nothing deleted.");

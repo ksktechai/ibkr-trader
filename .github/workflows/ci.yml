@@ -32,6 +32,8 @@ jobs:
         run: mvn -B -ntp test
       - name: Price download script tests
         run: scripts/prices-test.sh
+      - name: Code check script tests
+        run: scripts/past-test.sh
       - name: Tiger trader tests
         working-directory: tiger-trader
         run: mvn -B -ntp test

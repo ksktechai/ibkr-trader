@@ -35,8 +35,8 @@ final class Download {
     }
 
     private final Store store;
-    private final Massive massive;
-    private final Gate gate;
+    private Massive massive;
+    private Gate gate;
     private final Clock clock;
     private final List<String> failed = new ArrayList<>();
     private int failedInARow;
@@ -142,9 +142,25 @@ final class Download {
         return missing == 0;
     }
 
+    Massive massive() {
+        return massive;
+    }
+
+    Gate gate() {
+        return gate;
+    }
+
+    /** Jobs for {@link Details}: the same tries, waits and stops. */
+    boolean extra(String what, List<Job> jobs, Massive from, Gate pace) throws IOException, InterruptedException {
+        massive = from;
+        gate = pace;
+        failed.clear();
+        return all(what, jobs) & report(jobs);
+    }
+
     private boolean all(String what, List<Job> jobs) throws IOException, InterruptedException {
         List<Job> todo = jobs.stream().filter(j -> !Files.exists(j.file())).toList();
-        Log.say(what + ": " + (jobs.size() - todo.size()) + " there, " + todo.size() + " to do, about " + time(todo.size()));
+        Log.say(what + ": " + (jobs.size() - todo.size()) + " there, " + todo.size() + " to do, about " + (gate.paced() ? time(todo.size()) : "a few minutes"));
         int n = 0;
         for (Job j : todo) {
             if (j.oldest().isBefore(Market.reach(today()))) throw new OutOfReach(j.oldest());
@@ -181,6 +197,13 @@ final class Download {
                 if (++tooMany > 10) throw new Massive.Refused("Massive keeps saying \"too many requests\". Is the key used somewhere else?");
                 Log.say(e.getMessage());
                 gate.waitFor(e.wait);
+            } catch (Massive.NotThere e) {
+                if (job.mayBeMissing()) {
+                    Store.save(job.file(), List.of(Massive.JSON.createObjectNode().put("status", "NOT_FOUND")));
+                    return true;
+                }
+                why = e.getMessage();
+                Log.say("try " + ++tries + " of " + TRIES + ", " + job.name() + ": " + why);
             } catch (Massive.Failed e) {
                 why = e.getMessage();
                 Log.say("try " + ++tries + " of " + TRIES + ", " + job.name() + ": " + why);

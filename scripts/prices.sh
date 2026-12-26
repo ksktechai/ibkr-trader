@@ -4,6 +4,7 @@
 #
 #   scripts/prices.sh count      first steps, then the exact number of requests; waits for your go (about 3 hours)
 #   scripts/prices.sh go         the minutes (days); the same command goes on after a stop or a restart
+#   scripts/prices.sh details    what scripts/past.sh check asked for: share types on the exact day, company sizes
 #   scripts/prices.sh logs       what it is doing (Ctrl+C leaves the download running)
 #   scripts/prices.sh status     what is there
 #   scripts/prices.sh stop       stop for now
@@ -23,8 +24,8 @@ running() { [ -n "$(docker ps -q --filter "name=^/$name\$")" ]; }
 case "$what" in
   logs) exec docker logs --tail 40 -f "$name" ;;
   stop) if running; then docker stop "$name" >/dev/null; echo "Stopped. The same command goes on from here."; else echo "It isn't running."; fi; exit 0 ;;
-  count|go|status|delete) ;;
-  *) sed -n '5,10s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  count|go|details|status|delete) ;;
+  *) sed -n '5,11s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 
 case "$dir" in
@@ -40,7 +41,13 @@ while :; do
   [ "$up" = / ] && break
   up="$(dirname "$up")"
 done
-if [ "$what" = count ] || [ "$what" = go ]; then
+extra=()
+if [ "$what" = details ]; then
+  contact="$PWD/secrets/sec_contact.txt"
+  [ -s "$contact" ] || { echo "STOP: put your name and e-mail address in secrets/sec_contact.txt first (docs/PRICE-DOWNLOAD.md)" >&2; exit 1; }
+  extra=(-v "$contact:/run/keys/sec_contact.txt:ro")
+fi
+if [ "$what" = count ] || [ "$what" = go ] || [ "$what" = details ]; then
   [ -s "$key" ] || { echo "STOP: put your Massive key in secrets/massive_api_key.txt first (docs/PRICE-DOWNLOAD.md)" >&2; exit 1; }
   if running; then echo "It is already running. See: scripts/prices.sh logs"; exit 1; fi
 fi
@@ -57,5 +64,5 @@ case "$what" in
 esac
 docker rm "$name" >/dev/null 2>&1 || true   # the last, finished run
 docker run -d --name "$name" --log-opt max-size=10m --log-opt max-file=3 "${common[@]}" \
-  -v "$key:/run/keys/massive_api_key.txt:ro" "$name" "$what" >/dev/null
+  -v "$key:/run/keys/massive_api_key.txt:ro" ${extra[@]+"${extra[@]}"} "$name" "$what" >/dev/null
 echo "Started. See what it does: scripts/prices.sh logs"

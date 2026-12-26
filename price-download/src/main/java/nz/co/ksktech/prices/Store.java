@@ -28,7 +28,7 @@ import java.util.zip.GZIPOutputStream;
 final class Store {
 
     /** Only these are ever deleted by the delete command. */
-    static final List<String> PRICE_FOLDERS = List.of("grouped", "splits", "tickers", "minutes");
+    static final List<String> PRICE_FOLDERS = List.of("grouped", "splits", "tickers", "minutes", "details", "sec");
 
     final Path root;
 
@@ -54,6 +54,20 @@ final class Store {
 
     Path minutes(YearMonth m, String ticker) {
         return root.resolve("minutes").resolve(m.toString()).resolve(fileName(ticker) + ".json.gz");
+    }
+
+    /** What a stock was on one day. */
+    Path details(LocalDate day, String ticker) {
+        return root.resolve("details").resolve(day.toString()).resolve(fileName(ticker) + ".json.gz");
+    }
+
+    Path delisted() {
+        return root.resolve("tickers").resolve("delisted.json.gz");
+    }
+
+    /** Share counts from a company's filings at the SEC. */
+    Path sec(String cik) {
+        return root.resolve("sec").resolve(cik + ".json.gz");
     }
 
     /** Small letters mean something ("BCpA" isn't "BCPA"), but a Mac's disk treats them as the same name. */

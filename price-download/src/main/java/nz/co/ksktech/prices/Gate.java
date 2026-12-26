@@ -23,7 +23,14 @@ final class Gate {
     private final Clock clock;
     private final Sleeper sleeper;
 
+    private final Duration gap;
+
     Gate(Path file, Clock clock, Sleeper sleeper) {
+        this(file, clock, sleeper, GAP);
+    }
+
+    Gate(Path file, Clock clock, Sleeper sleeper, Duration gap) {
+        this.gap = gap;
         this.file = file;
         this.clock = clock;
         this.sleeper = sleeper;
@@ -34,14 +41,19 @@ final class Gate {
         if (!saved.isEmpty()) {
             Duration wait;
             try {
-                wait = GAP.minus(Duration.between(Instant.parse(saved), clock.instant()));
+                wait = gap.minus(Duration.between(Instant.parse(saved), clock.instant()));
             } catch (java.time.format.DateTimeParseException e) {
-                wait = GAP;
+                wait = gap;
             }
-            if (wait.compareTo(GAP) > 0) wait = GAP;   // the clock was set back
+            if (wait.compareTo(gap) > 0) wait = gap;   // the clock was set back
             if (wait.isPositive()) sleeper.sleep(wait);
         }
         Store.write(file, clock.instant().toString());
+    }
+
+    /** Slow enough that the time to go is worth saying. */
+    boolean paced() {
+        return gap.compareTo(Duration.ofSeconds(5)) > 0;
     }
 
     void waitFor(Duration d) throws InterruptedException {

@@ -13,7 +13,11 @@ import java.util.List;
 import java.util.Set;
 
 /** One question to Massive, where its answer goes, and what a good answer looks like. {@code oldest}: the oldest day it asks for. */
-record Job(String name, LocalDate oldest, Path file, String address, Check check) {
+record Job(String name, LocalDate oldest, Path file, String address, Check check, boolean mayBeMissing) {
+
+    Job(String name, LocalDate oldest, Path file, String address, Check check) {
+        this(name, oldest, file, address, check, false);
+    }
 
     /** Looks at all pages together. Returns what is wrong, or null. */
     interface Check {
@@ -92,6 +96,40 @@ record Job(String name, LocalDate oldest, Path file, String address, Check check
         });
     }
 
+    /** All stocks that no longer trade, with their last day. One list, about 30 pages. */
+    static Job delisted(Store s) {
+        return new Job("list of delisted stocks", LocalDate.MAX, s.delisted(), "/v3/reference/tickers?market=stocks&active=false&limit=1000&sort=ticker&order=asc", pages -> {
+            String p = answers(pages);
+            if (p != null) return p;
+            int n = 0;
+            for (JsonNode page : pages) n += page.path("results").size();
+            return n < LEAST_STOCKS_A_DAY ? "only " + n + " stocks in the list" : null;
+        });
+    }
+
+    /** What a stock was on exactly that day. If Massive knows nothing, that is an answer too. */
+    static Job details(Store s, LocalDate day, String ticker) {
+        String t = URLEncoder.encode(ticker, StandardCharsets.UTF_8).replace("+", "%20");
+        return new Job("details of " + ticker + " on " + day, day, s.details(day, ticker), "/v3/reference/tickers/" + t + "?date=" + day, pages -> {
+            String p = answers(pages);
+            if (p != null) return p;
+            return ticker.equals(pages.getFirst().path("results").path("ticker").asText()) ? null : "details of another stock";
+        }, true);
+    }
+
+    /** The number of shares in a company's filings, each with the day it was published. Many foreign companies have none in this form. */
+    static Job filings(Store s, String cik) {
+        return new Job("share counts of company " + cik, LocalDate.MAX, s.sec(cik), "/api/xbrl/companyconcept/CIK" + cik + "/dei/EntityCommonStockSharesOutstanding.json", pages -> {
+            JsonNode n = pages.getFirst();
+            if (n.path("cik").asLong(-1) != Long.parseLong(cik)) return "another company";
+            if (!n.path("units").isObject()) return "no numbers of shares";
+            for (JsonNode r : n.path("units").path("shares")) {
+                if (!r.path("filed").asText().matches("\\d{4}-\\d\\d-\\d\\d") || !r.path("end").asText().matches("\\d{4}-\\d\\d-\\d\\d") || !r.path("val").isNumber()) return "a filing without its day";
+            }
+            return null;
+        }, true);
+    }
+
     private static String prices(List<JsonNode> pages) {
         for (JsonNode p : pages) {
             if (!p.path("adjusted").isBoolean() || p.path("adjusted").asBoolean()) return "the prices are changed for later splits";
@@ -104,7 +142,7 @@ record Job(String name, LocalDate oldest, Path file, String address, Check check
         for (JsonNode p : pages) {
             String status = p.path("status").asText();
             if (!status.equals("OK") && !status.equals("DELAYED")) return "status " + status;
-            if (p.has("results") && !p.path("results").isArray() && !p.path("results").isNull()) return "no list of results";
+            if (p.has("results") && !p.path("results").isContainerNode() && !p.path("results").isNull()) return "no list of results";
         }
         return null;
     }

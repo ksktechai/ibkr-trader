@@ -28,6 +28,10 @@ check "a folder in a Git repository is refused" '! PRICES_DIR="$tmp/repo/a/b" ru
 ln -s "$tmp/repo" "$tmp/link"
 check "also behind a link" '! PRICES_DIR="$tmp/link/x" run go && ! started'
 check "a short path is refused" '! PRICES_DIR=prices run count && ! started'
+check "details wants a contact for the SEC" '! run details && grep -q sec_contact "$tmp/out" && ! started'
+echo "A B a@b.co" >"$tmp/repo/secrets/sec_contact.txt"
+check "and passes it on as a file" 'run details && started && grep -q "sec_contact.txt:/run/keys/sec_contact.txt:ro" "$CALLS" && ! grep -q "a@b.co" "$CALLS"'
+check "count doesn't get it" 'run count && started && ! grep -q sec_contact "$CALLS"'
 check "status has no network and no key" 'run status && grep -q -- "--network none" "$CALLS" && ! grep -q "massive_api_key" "$CALLS"'
 touch "$CALLS.running"
 check "never two at once" '! run go && grep -q "already running" "$tmp/out" && ! started'

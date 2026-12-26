@@ -26,6 +26,7 @@ scripts/prices.sh go         # your yes to that number: the minutes, some days
 |---|---|
 | `count` | One table a day of all stocks, the share splits, a list of stocks per month. Then it counts and **waits for your go** |
 | `go` | Downloads the minutes, the oldest month first. Before a first `count` it only counts |
+| `details` | After the [code check](#then-the-code-check) asked for it: what a stock was on the exact day, and company sizes |
 | `status` | How many files there are, what failed in the last run |
 | `stop` | Stops for now. Nothing is lost |
 | `delete` | Shows what would go and deletes the prices after you type `delete` |
@@ -33,6 +34,33 @@ scripts/prices.sh go         # your yes to that number: the minutes, some days
 **After a restart of the computer** it doesn't start by itself. Run the same command again: it goes on where it was. If the computer sleeps, it waits.
 
 **December 2026** can be asked for only when it is over: run `count` and `go` once more in January.
+
+## Then: the code check
+
+It compares the program with what the bot really saw and saved, on October to December 2026. **It shows no profit, no loss and no win rate**, so nobody can tune on it. [What it checks](SMALLCAP-HISTORY-TEST.md#the-code-check-comes-first).
+It needs all of December, so it can only give a verdict in January, after the last `count` and `go`.
+
+1. Once: the US regulator (SEC) gives share counts for free, but wants to know who asks. This stores your name and e-mail address on your computer; they go to the SEC and nowhere else.
+
+    ```bash
+    bash -c 'umask 077; read -r -p "Name and e-mail for the SEC: " c; printf "%s\n" "$c" > secrets/sec_contact.txt'
+    ```
+
+2. The check, some minutes. It first says how many facts are missing:
+
+    ```bash
+    scripts/past.sh check
+    ```
+
+3. Fetch them, then check again. Repeat until nothing is missing (two or three rounds):
+
+    ```bash
+    scripts/prices.sh details
+    scripts/past.sh check
+    ```
+
+The last line says `PASS`, `FAIL` or `NOT YET`. The output holds stock names and reasons, but no prices, so it can be shared.
+The check reads the bot's saved files and can't change them; it has no network and no broker.
 
 ## Where the prices are
 
@@ -58,6 +86,6 @@ The prices are for your own use and are never shown to an AI tool. When they mus
 
 ## Not proven yet
 
-Written against Massive's documentation and tried with made-up answers only. The first real `count` will show whether its answers look as described.
+The daily tables worked at the first real `count` on 26 December 2026. The rest was written against the documentation of Massive and the SEC and tried with made-up answers only: splits, lists, minutes, `details` and the code check.
 
 Tests: `cd price-download && mvn test` and `scripts/prices-test.sh`.

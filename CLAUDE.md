@@ -228,7 +228,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Price download (feature/price-download, merged to main 2026-12-26, owner OK; docs/PRICE-DOWNLOAD.md): price-download/ = separate plain Java project, scripts/prices.sh count|go|status|stop|delete, not in
    docker-compose.yml. 13 s apart (Gate, time saved before sending; Java's own GET repeats switched off: keep that), adjusted=false checked in every answer, no silent holes (Job checks), waits for the
    owner's go on a number they have seen, stops above 40,000. Tried with made-up answers only. Build/test: cd price-download && mvn test, scripts/prices-test.sh. Never ask to see downloaded prices.
-   Next: the first real count, then the code check program (own branch; it also does step 6, type and exchange on the exact day).
+   First real count 2026-12-26: 36,144 requests for minutes (Jan 2025 - Nov 2026), about 5.4 days; the owner gave the go the same day. December 2026 needs count + go again from 2 January.
+   Code check (feature/history-code-check, merged to main 2026-12-26, owner OK; docs/PRICE-DOWNLOAD.md): package past/ (PastScan, PastDay, CodeCheck; settings only from RegisteredRules), scripts/past.sh check,
+   scripts/prices.sh details (exact-day types, delisted list, SEC share counts; secrets/sec_contact.txt). Its output never shows a price, a profit or a loss: keep that. How it counts was registered before any minute price;
+   never move the limits. Made-up prices only so far. Next: December, details, the check (January); then stage 1 on its own branch.
    Premarket from 04:00 (fix/premarket-0400, merged to main 2026-12-26, owner OK): US shares trade 21:00-04:00 too since 2026-12-06 and IBKR sends those minutes. SmallCapMomentum.withoutNight:
    only 04:00-09:30 counts for the premarket high and volume, in live, virtual trades, comparison and replays. Night minutes stay saved in data/history/: never filter them in the adapter. Any new
    reader of extended bars must call withoutNight. Not yet seen on the real gateway. Virtual rows saved before the fix keep their old results.

@@ -151,6 +151,27 @@ On October to December 2026 only. **It prints no profit, no loss and no win rate
 
 If one fails: stop, find out why, tell the owner. These limits don't move either.
 
+### How the check counts
+
+Written on 26 December 2026, before the check was built and before any minute price was downloaded.
+
+- **Found:** counted per stock and day, from 22 December on. A stock the bot watched is found if the program, run at a scan time at which the bot watched it, has it in its first 5 at least once that day.
+  How often it is there at every one of those times is shown for information.
+- **Same prices:** all stocks and days from 22 December on for which both sides have minutes. Closes are compared minute by minute where both have one, from 09:30 to the close. Minutes only one side has are
+  counted and shown. The difference in shares traded before the open is measured against the bot's number.
+- **Same trades:** the program's own walk through the day against the bot's replay, with the same fixed list: each stock the program or the bot watched, alone, and the bot's whole list of a day together. At least 10 orders
+  must have been compared, all equal. A difference is shown by the name of what differs, without numbers.
+- **Same picks:** all six scans of every day in November 2026. All must be the same.
+- **Vanished companies:** ordinary shares on Massive's list of delisted stocks. The last minute must be on the last day the stock is in the daily tables.
+- **Splits:** the 10 largest splits from October to December 2026 of stocks that traded on both days. On each morning the open must be nearer to the converted close than to the unconverted one. All 10.
+- **Not complete, no verdict:** a missing file, a missing type or an unfinished December gives "not yet", never a pass.
+- **Kinds of shares:** Massive's CS and OS count as ordinary shares, like IBKR's COMMON, the only type the bot takes. Depositary receipts (ADRC) don't. IBKR also drops real-estate trusts, which Massive calls CS: a known
+  difference. Without an exchange for the exact day, the month's list decides; without any, the stock is dropped, because the bot needs one.
+- **Scans:** like the live bot, a scan runs when 290 seconds have passed since the last one, up to 10:00, and not while an order waits or shares are held. On a day without orders that is the six times above.
+
+**A weakness known now:** until its real-time prices worked (first real-time session: 24 December), the bot ran on prices about 15 minutes old. IBKR's scanner may have been late too, so 22 and 23 December may
+be missed for that reason. The 80% stays; such misses are listed with their reason like all others.
+
 ## Where the prices come from
 
 **Massive (was Polygon), free plan first.** Checked on 26 December 2026:

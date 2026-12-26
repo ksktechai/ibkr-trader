@@ -96,6 +96,24 @@ public final class ScanLog {
         return List.copyOf(out);
     }
 
+    /** What the bot watched after each trading scan of {@code day}, by the scan's own time. */
+    public java.util.SortedMap<java.time.LocalTime, List<String>> watchedAt(LocalDate day) {
+        java.util.SortedMap<java.time.LocalTime, List<String>> out = new java.util.TreeMap<>();
+        Path f = file(day);
+        if (!Files.exists(f)) return out;
+        try {
+            for (String line : Files.readAllLines(f)) {
+                String[] c = line.split(",", 8);
+                if (c.length < 8 || !"trading".equals(c[1])) continue;
+                List<String> at = out.computeIfAbsent(java.time.LocalTime.parse(c[0]), k -> new ArrayList<>());
+                if (c[7].equals("\"watched\"")) at.add(c[3]);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out;
+    }
+
     /**
      * A stock the trading scan offered that the bot's rules could have traded: watched, or left out only because
      * the bot already watched its maximum. {@code firstSeen} is its first scan; {@code watched} whether it was ever

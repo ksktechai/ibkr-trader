@@ -13,7 +13,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 /**
- * One GET at a time to Massive. The key goes in the header, never in an address, and only to Massive's own address. Nothing is repeated
+ * One GET at a time to Massive (or, with a contact address instead of a key, to the SEC). The key goes in the header, never in an address, and only to Massive's own address. Nothing is repeated
  * here: every request, repeats and next pages included, passes the {@link Gate} first.
  */
 final class Massive {
@@ -39,6 +39,13 @@ final class Massive {
         Failed(String message, boolean trouble) {
             super(message);
             this.trouble = trouble;
+        }
+    }
+
+    /** They answered that there is no such thing. */
+    static final class NotThere extends Failed {
+        NotThere(String message) {
+            super(message);
         }
     }
 
@@ -68,11 +75,23 @@ final class Massive {
 
     private final URI base;
     private final String key;
+    private final String header, value;
     private final Gate gate;
     private final Duration timeout;
     private long sent;
 
     Massive(URI base, String key, Gate gate, Duration timeout) {
+        this(base, key, "Authorization", "Bearer " + key, gate, timeout);
+    }
+
+    /** The SEC's free files want no key, but the name and e-mail address of whoever asks. */
+    static Massive sec(URI base, String contact, Gate gate, Duration timeout) {
+        return new Massive(base, contact, "User-Agent", contact, gate, timeout);
+    }
+
+    private Massive(URI base, String key, String header, String value, Gate gate, Duration timeout) {
+        this.header = header;
+        this.value = value;
         this.base = base;
         this.key = key;
         this.gate = gate;
@@ -98,11 +117,11 @@ final class Massive {
         // A new client each time, so no connection is kept open for 13 seconds and found closed.
         try (HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).followRedirects(HttpClient.Redirect.NEVER)
                 .connectTimeout(Duration.ofSeconds(20)).build()) {
-            r = http.send(HttpRequest.newBuilder(uri).timeout(timeout).header("Authorization", "Bearer " + key)
+            r = http.send(HttpRequest.newBuilder(uri).timeout(timeout).header(header, value)
                     .header("Accept", "application/json").GET().build(), HttpResponse.BodyHandlers.ofString());
         } catch (ConnectException | HttpConnectTimeoutException e) {
             Log.say("<<< [" + id + "] no connection");
-            throw new Offline("no connection to Massive");
+            throw new Offline("no connection to " + base.getHost());
         } catch (IOException e) {
             Log.say("<<< [" + id + "] " + e.getClass().getSimpleName());
             throw new Failed("no complete answer (" + e.getClass().getSimpleName() + ")", true);
@@ -110,7 +129,8 @@ final class Massive {
         Log.say("<<< [" + id + "] " + r.statusCode() + ", " + r.body().length() + " characters");
         int s = r.statusCode();
         if (s == 429) throw new TooMany(retryAfter(r.headers().firstValue("Retry-After").orElse("")));
-        if (s == 401 || s == 403) throw new Refused("Massive refused (" + s + "): " + reason(r.body()));
+        if (s == 401 || s == 403) throw new Refused(base.getHost() + " refused (" + s + "): " + reason(r.body()));
+        if (s == 404) throw new NotThere("answer 404: " + reason(r.body()));
         if (s != 200) throw new Failed("answer " + s + ": " + reason(r.body()), s >= 500);
         try {
             JsonNode n = JSON.readTree(r.body());
