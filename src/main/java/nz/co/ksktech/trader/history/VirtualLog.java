@@ -120,6 +120,33 @@ public final class VirtualLog {
         return total;
     }
 
+    /** One saved line. Without a signal only the symbol is set; without a fill {@code reason}, {@code fees} and {@code pnl} are null. */
+    public record Row(LocalDate day, String symbol, java.time.LocalTime signalAt, BigDecimal stop, BigDecimal target, long quantity,
+                      String reason, BigDecimal fees, BigDecimal pnl) {
+    }
+
+    /** Every line of every saved day, oldest day first. */
+    public List<Row> rows() {
+        List<Row> out = new ArrayList<>();
+        if (!Files.isDirectory(dir)) return out;
+        try (var files = Files.list(dir)) {
+            for (Path f : files.filter(p -> p.getFileName().toString().matches("\\d{4}-\\d{2}-\\d{2}\\.csv")).sorted().toList()) {
+                LocalDate day = LocalDate.parse(f.getFileName().toString().substring(0, 10));
+                for (String line : Files.readAllLines(f)) {
+                    if (line.isBlank() || line.startsWith("symbol,")) continue;
+                    String[] c = line.split(",", -1);
+                    boolean signal = !c[4].isEmpty(), filled = signal && "yes".equals(c[9]);
+                    out.add(new Row(day, c[0], signal ? java.time.LocalTime.parse(c[4]) : null, signal ? new BigDecimal(c[6]) : null,
+                            signal ? new BigDecimal(c[7]) : null, signal ? Long.parseLong(c[8]) : 0, filled ? c[14] : null,
+                            filled ? new BigDecimal(c[15]) : null, filled ? new BigDecimal(c[16]) : null));
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return out;
+    }
+
     /** The Telegram line for one day. */
     public static String message(LocalDate day, Stats s) {
         if (s.signals() == 0) {

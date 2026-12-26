@@ -1312,10 +1312,25 @@ public class TradingEngine {
             String text = report.text() + "\n" + forwardRecord.stats().line();
             java.nio.file.Files.writeString(dir.resolve(mon + ".txt"), text + "\n");
             notifier.send(text);
+            worseFills(dir.resolve(mon + "-worse-fills.txt"));
             return text;
         } catch (java.io.IOException | RuntimeException e) {
             notifier.send("Weekly summary failed: " + e.getMessage());
             return "";
+        }
+    }
+
+    /** Small caps with stops selling 2 and 5 cents lower (docs/WORSE-FILLS.md): a message of its own. Reads files only. */
+    private void worseFills(Path file) {
+        if (!smallCapMode) return;
+        try {
+            String text = nz.co.ksktech.trader.history.WorseFills.text(
+                    nz.co.ksktech.trader.history.WorseFills.paper(journal.readAll(), barHistory, zone),
+                    nz.co.ksktech.trader.history.WorseFills.virtual(virtualLog.rows(), barHistory, zone));
+            java.nio.file.Files.writeString(file, text + "\n");
+            notifier.send(text);
+        } catch (java.io.IOException | RuntimeException e) {
+            notifier.send("Worse-fills report failed (the weekly summary is not affected): " + e.getMessage());
         }
     }
 

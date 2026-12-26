@@ -36,7 +36,7 @@ of its risk to fees, and one options spread can't be split. So there are two ste
 **Before real money:** all of these.
 
 - At least **100 filled paper trades**, with a profit after fees.
-- Still a profit when every stop sells 2 and 5 cents lower (idea 13).
+- Still a profit when every stop sells 2 and 5 cents lower ([the weekly report](WORSE-FILLS.md)).
 - The [random-entry test](RANDOM-ENTRY-TEST.md) passed: the signal must beat buying at a random minute.
 
 The 4 to 6 weeks in [SMALLCAP.md](SMALLCAP.md) stay, but only answer "is something broken?".

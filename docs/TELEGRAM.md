@@ -118,6 +118,7 @@ The first time it starts, it may also answer the `hello` you sent in Step 2 with
 | `History: saved 1-min bars for ...` | 16:30 NY and 08:00 NY catch-up, when bars were saved ([HISTORY.md](HISTORY.md)) |
 | `Virtual trades ...` | After the history capture: what the rules would have traded on every scanned stock, no limits |
 | `Week ... to ...` | Fridays 16:40 NY: the week in one message |
+| `Small caps with worse fills ...` | Right after it: all small-cap trades so far, if every stop had sold 2 or 5 cents lower ([WORSE-FILLS.md](WORSE-FILLS.md)) |
 | `PAUSED: ...` | When you pause it, the weekly loss limit is hit, or an earlier day has to be checked first |
 | `ERROR ...` / `WARNING ...` | When something needs your attention |
 

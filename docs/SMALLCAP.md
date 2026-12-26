@@ -134,6 +134,9 @@ weeks, instead of judging by the trades alone.
   owner's switch, at a much smaller size, and only after 100 paper trades and two more tests: see the agreed
   [stop rules](STOP-RULES.md).
 
+**Worse fills:** paper sells at exactly the stop price, real life often doesn't. A weekly report shows the results with stops selling 2 and
+5 cents lower: [WORSE-FILLS.md](WORSE-FILLS.md).
+
 **Exits:** whether a 3R target, or none, would do better than 2R is a separate test on the saved bars, with its pass marks written
 before the results: [SMALLCAP-EXIT-TEST.md](SMALLCAP-EXIT-TEST.md).
 

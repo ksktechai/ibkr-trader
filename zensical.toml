@@ -37,6 +37,7 @@ nav = [
     { "Research so far" = "STRATEGY-RESEARCH.md" },
     { "Daily-bar research" = "RESEARCH.md" },
     { "Test: small-cap exits" = "SMALLCAP-EXIT-TEST.md" },
+    { "Small caps with worse fills" = "WORSE-FILLS.md" },
     { "Test: random entries" = "RANDOM-ENTRY-TEST.md" },
     { "Test: options exits" = "EXIT-STUDY.md" },
     { "Test: was the premium worth it?" = "PREMIUM-STUDY.md" },
