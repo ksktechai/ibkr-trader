@@ -131,8 +131,8 @@ weeks, instead of judging by the trades alone.
 - Count: trades, win rate, average win vs loss in R, total after fees, worst day, how many entries didn't fill.
 - Compare with the skipped candidates: did the "no chasing" and "weak volume" skips help or hurt?
 - Go live only if it made money after fees **and** the result isn't down to one lucky day. Live would be the
-  owner's switch, with hard limits: USD 5,000 at most in the account for this, about USD 50 risk a trade, and a
-  permanent stop at USD -1,000.
+  owner's switch, at a much smaller size, and only after 100 paper trades and two more tests: see the agreed
+  [stop rules](STOP-RULES.md).
 
 **Exits:** whether a 3R target, or none, would do better than 2R is a separate test on the saved bars, with its pass marks written
 before the results: [SMALLCAP-EXIT-TEST.md](SMALLCAP-EXIT-TEST.md).

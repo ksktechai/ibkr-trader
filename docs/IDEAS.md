@@ -1,6 +1,6 @@
 # Ideas to review later
 
-A parking list, so good ideas aren't lost and nothing is built in a hurry. **Only ideas 9 and 10 are done. Nothing here
+A parking list, so good ideas aren't lost and nothing is built in a hurry. **Only ideas 9, 10 and 16 are done. Nothing here
 changes a trade.** Each idea needs the owner's yes first. A rule being tested on paper is not changed in the middle of its
 test: that would restart the count from zero.
 
@@ -262,7 +262,7 @@ it trades, and costs higher than planned.
 | What we have | The problem |
 |---|---|
 | The options scorecard needs 30 closed spreads, and the roadmap expects its verdict in March 2027 | Since 23 December only one spread is open at a time, and each lasts up to about 3 weeks. That makes roughly 15 to 20 a year, so **30 take well over a year** |
-| Small caps stop for good at a loss of USD 1,000 | Written when up to USD 5,000 was planned. The account is now USD 1,000, so **the stop is the whole account** |
+| Small caps stop for good at a fixed loss | Written when a larger account was planned. The account is now much smaller, so **the stop is the whole account** |
 | Small caps are judged after 4 to 6 weeks | Good for finding out that something is broken, too short to prove a profit. A small real edge needs several hundred trades to show (our own estimate) |
 
 Paper trading already has pass marks. What is missing is the same for real money: idea 16.
@@ -286,7 +286,7 @@ Paper trading already has pass marks. What is missing is the same for real money
 | 13 | **Show small-cap results with worse fills**: the same trades with stops selling 2 and 5 cents lower, the average profit beside the average cost, and what the stocks did that we tried to buy but missed | Paper fills look too good on small, fast stocks | No, report only | Small | January, before the small-cap verdict |
 | 14 | **Test the small-cap rules on past years**, with one month of bought price history, including companies that no longer exist | We have no old small-cap prices, so our verdict rests on a few weeks of paper. This could show within days whether the rules ever worked | No, report only | Medium to large. Costs money: price first, then the owner decides | January |
 | 15 | **How do our own scanned stocks behave?** A weekly line: how many closed below the open, and when the day's high came | Checks the table above on our own data | No, message only | Small | After 4 weeks of saved history |
-| 16 | **Written stop rules for real money**, one page per strategy: when to halve the size, when to go back to paper, when to end it. Fix the three points above at the same time | Decided calmly, before any money is at risk | No new trades. Later the bot can enforce it, which only blocks trades | Small to write, medium to enforce | Before real money |
+| 16 | **Written stop rules for real money**, one page per strategy: when to halve the size, when to go back to paper, when to end it. Fix the three points above at the same time | Decided calmly, before any money is at risk | No new trades. Later the bot can enforce it, which only blocks trades | Small to write, medium to enforce | ✅ **Agreed 26 Dec 2026** ([STOP-RULES.md](STOP-RULES.md)); not enforced by the bots yet |
 
 **Note on 6.** The small changes are fixed before the run and only show whether a result is fragile. The best one is never picked.
 

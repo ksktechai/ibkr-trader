@@ -9,6 +9,7 @@ Status: ✅ exists and tested · 🟡 partly · ❌ missing. "Test" = the failur
 | Live capital | ✅ decided | a small amount per broker (Tiger fees make 3-wide spreads the smallest workable size); early losses expected (2026-12-23) |
 | Tiger in the go-live | ✅ decided | Monthly spreads only, 3-wide for a small account (paper switched 2026-12-23); same-day stays paper-only and is best left off since 2026-12-24 (credits too small at the right strike) |
 | Strategy passed its pre-registered pass mark | ❌ | None yet |
+| When to stop | ✅ decided | [Stop rules](STOP-RULES.md) agreed 2026-12-26. ❌ the bots don't enforce them yet: needed before real money |
 | IBKR cash account, separate bot user, order-size precautions at IBKR | ❌ | From the earlier review |
 
 ## Execution safety

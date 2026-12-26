@@ -45,6 +45,7 @@ nav = [
   { "How it's built" = [
     { "Architecture and diagrams" = "ARCHITECTURE.md" },
     { "Ready for real money?" = "LIVE-READINESS-CHECKLIST.md" },
+    { "When do we stop?" = "STOP-RULES.md" },
     { "Roadmap to March 2027" = "MARCH-2027-ROADMAP.md" },
     { "Gap analysis" = "ARCHITECTURE-GAP-ANALYSIS.md" },
     { "Adding a strategy" = "STRATEGY-EXTENSIBILITY.md" },
