@@ -99,6 +99,13 @@ public interface Broker {
     /** Daily closes, oldest first, completed sessions only (not today's). */
     List<Double> dailyCloses(String underlying, int days, LocalDate today);
 
+    /** One finished session and its close. */
+    record DayClose(LocalDate day, double close) {
+    }
+
+    /** The closes with their dates from {@code from} on, oldest first, completed sessions only (not today's). For the studies. */
+    List<DayClose> closesFrom(String underlying, LocalDate from, LocalDate today);
+
     /** Tiger said no: the order certainly doesn't exist. Any other failure to place one leaves that open. */
     final class OrderRefused extends IllegalStateException {
         public OrderRefused(String message) {

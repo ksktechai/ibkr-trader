@@ -245,6 +245,12 @@ orders and changes no trade. The rules and pass marks were written before the fi
 It looks every 30 minutes, after the bot's own check, and writes `exits/spreads.csv`. `scripts/check.sh exits` prints the report, and so does a
 Friday message. `TIGER_EXIT_STUDY=false` switches it off.
 
+### Premium study: was the premium worth it?
+
+Also log only. For the same spreads it saves the swing the options expected at entry (`premium/spreads.csv`), and after expiry the swing that really
+came. The rules were written before the first result: [PREMIUM-STUDY.md](PREMIUM-STUDY.md). `scripts/check.sh premium` prints the report, and so does
+a Friday message. `TIGER_EXIT_STUDY=false` switches it off too.
+
 ### Settings in force
 
 The log shows the settings the bot really runs with, at the start and once a day (`[settings]` lines; `scripts/check.sh tiger`

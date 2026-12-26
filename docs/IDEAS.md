@@ -1,6 +1,6 @@
 # Ideas to review later
 
-A parking list, so good ideas aren't lost and nothing is built in a hurry. **Only ideas 9, 10 and 16 are done. Nothing here
+A parking list, so good ideas aren't lost and nothing is built in a hurry. **Only ideas 2, 9, 10 and 16 are done. Nothing here
 changes a trade.** Each idea needs the owner's yes first. A rule being tested on paper is not changed in the middle of its
 test: that would restart the count from zero.
 
@@ -272,7 +272,7 @@ Paper trading already has pass marks. What is missing is the same for real money
 | # | Idea | Why | Changes trades? | Work | Suggested time |
 |---|---|---|---|---|---|
 | 1 | **Premium against result** in the Friday message: premium collected, fees, what was really kept | Premium looks like income even while the account is losing | No, message only | Small | January |
-| 2 | **Was the premium worth it?** Save the price swing the option expected at entry, then the swing that really happened | Selling options only pays if the expected swing is usually bigger than the real one. This measures it on our own trades, and shows whether calm markets are worse for us too | No, log only | Medium | January; the sooner it starts, the more data |
+| 2 | **Was the premium worth it?** Save the price swing the option expected at entry, then the swing that really happened | Selling options only pays if the expected swing is usually bigger than the real one. This measures it on our own trades, and shows whether calm markets are worse for us too | No, log only | Medium | ✅ **Built 26 Dec 2026** ([PREMIUM-STUDY.md](PREMIUM-STUDY.md)): log only, verdict after about nine months |
 | 3 | **Clear message on early assignment**: "you were given shares", with what to do | See the note below | No, message only | Small | Before real money |
 | 4 | **Compare with the put-selling index**, beside "just holding SPY" | A fairer yardstick than SPY alone | No, message only | Small, if we find a free source for the index | After 10 counted trades |
 | 5 | **One limit across everything**: SPY, QQQ and IWM usually fall together, so three spreads are close to one big bet | Not needed while one monthly spread is open at a time | Yes, it can only block a trade | Medium | Before that limit is ever raised |

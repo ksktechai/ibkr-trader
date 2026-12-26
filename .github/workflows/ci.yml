@@ -25,3 +25,9 @@ jobs:
       - name: Backup app tests
         working-directory: backup
         run: mvn -B -ntp test
+      - name: Tiger trader tests
+        working-directory: tiger-trader
+        run: mvn -B -ntp test
+      - name: Tiger collector tests
+        working-directory: tiger-collector
+        run: mvn -B -ntp test

@@ -258,6 +258,20 @@ public final class TigerApi implements Broker {
     }
 
     @Override
+    public List<DayClose> closesFrom(String symbol, LocalDate from, LocalDate today) {
+        int days = (int) java.time.temporal.ChronoUnit.DAYS.between(from, today);   // more than the sessions in between
+        QuoteKlineRequest req = QuoteKlineRequest.newRequest(List.of(symbol), KType.day).withLimit(days + 10);
+        QuoteKlineResponse r = wire.call("dailyBars " + symbol + " from " + from, () -> check(client.execute(req)),
+                x -> x.getKlineItems() == null ? "none" : x.getKlineItems().size() + " items");
+        if (r.getKlineItems() == null) return List.of();
+        return r.getKlineItems().stream().filter(k -> k.getItems() != null).flatMap(k -> k.getItems().stream())
+                .filter(p -> p.getTime() != null && p.getClose() != null)
+                .map(p -> new DayClose(Instant.ofEpochMilli(p.getTime()).atZone(zone).toLocalDate(), p.getClose()))
+                .filter(c -> !c.day().isBefore(from) && c.day().isBefore(today))
+                .sorted(java.util.Comparator.comparing(DayClose::day)).toList();
+    }
+
+    @Override
     public long placeLimit(Put put, boolean buy, int qty, double limit) {
         ContractItem contract = ContractItem.buildOptionContract(put.underlying(), put.expiry().format(BASIC),
                 put.strike().doubleValue(), "PUT");

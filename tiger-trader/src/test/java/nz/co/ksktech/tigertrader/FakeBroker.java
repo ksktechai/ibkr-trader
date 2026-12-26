@@ -83,6 +83,16 @@ class FakeBroker implements Broker {
         return closes;
     }
 
+    final List<DayClose> dated = new ArrayList<>();
+    int datedAsked;
+
+    @Override
+    public List<DayClose> closesFrom(String underlying, LocalDate from, LocalDate today) {
+        datedAsked++;
+        if (closesError != null) throw closesError;
+        return dated.stream().filter(c -> !c.day().isBefore(from) && c.day().isBefore(today)).toList();
+    }
+
     @Override
     public long placeLimit(Put put, boolean buy, int qty, double limit) {
         if (working > 0) throw new AssertionError("a second order while one is still working");

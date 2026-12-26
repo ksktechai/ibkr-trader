@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.function.Consumer;
@@ -40,6 +41,12 @@ public final class ExitStudy {
         List<LocalDate> expirations(String underlying);
 
         List<OptionQuote> chain(String underlying, LocalDate expiry);
+    }
+
+    /** Told about a spread on the day it was opened, with the prices the study looked at anyway. Must never throw. */
+    public interface Listener {
+        /** @param price the fund's price, when the study has just asked for it */
+        void opened(Followed f, List<OptionQuote> chain, OptionalDouble price);
     }
 
     public enum Variant {
@@ -146,6 +153,7 @@ public final class ExitStudy {
     private final Consumer<String> log;
     private final ZoneId zone;
     private final Map<String, LocalDate> triedOn = new HashMap<>();
+    private Listener listener = (f, chain, price) -> { };
     private LocalDate openOn;
     private String slot = "";
     private int tries;
@@ -157,6 +165,11 @@ public final class ExitStudy {
         this.feed = feed;
         this.log = log;
         this.zone = zone;
+    }
+
+    public ExitStudy tell(Listener listener) {
+        this.listener = listener;
+        return this;
     }
 
     static LocalDate monday(LocalDate d) {
@@ -225,6 +238,7 @@ public final class ExitStudy {
             List<OptionQuote> chain = feed.chain(same.getFirst().underlying, same.getFirst().expiry);
             for (Followed f : same) look(f, chain, today, t);
             save(all);
+            for (Followed f : same) if (f.openedOn.equals(today)) listener.opened(f, chain, OptionalDouble.empty());
         }
         if (!t.isBefore(LocalTime.of(10, 15))) {
             for (Rules r : symbols) {
@@ -232,18 +246,23 @@ public final class ExitStudy {
                 if (today.equals(triedOn.get(r.underlying())) || all.stream().anyMatch(f -> f.source.equals(PRACTICE)
                         && f.underlying.equals(r.underlying()) && f.week().equals(monday(today)))) continue;
                 triedOn.put(r.underlying(), today);
-                Optional<Followed> f = practice(r, today);
-                if (f.isPresent()) {
-                    all.add(f.get());
+                Optional<Practice> p = practice(r, today);
+                if (p.isPresent()) {
+                    all.add(p.get().spread());
                     save(all);
+                    listener.opened(p.get().spread(), p.get().chain(), OptionalDouble.of(p.get().price()));
                 }
             }
         }
         if (!all.isEmpty()) save(all);
     }
 
+    /** A new practice spread and the prices it was picked from. */
+    private record Practice(Followed spread, List<OptionQuote> chain, double price) {
+    }
+
     /** The spread the bot's rules would pick now (minimum credit at the mid, like the bot), booked at the worse side of the quotes. */
-    private Optional<Followed> practice(Rules r, LocalDate today) {
+    private Optional<Practice> practice(Rules r, LocalDate today) {
         String u = r.underlying();
         double price = feed.spot(u).price();
         List<Double> closes = feed.dailyCloses(u, r.smaDays(), today);
@@ -262,10 +281,10 @@ public final class ExitStudy {
         Followed f = new Followed(PRACTICE, u, today, c.expiry(), c.shortStrike(), c.longStrike(), credit, version);
         log.accept(String.format("[exits] practice spread (no order): %s %s %s/%s, credit %.2f", u, f.expiry, Position.plain(f.shortStrike),
                 Position.plain(f.longStrike), credit));
-        return credit > 0 ? Optional.of(f) : none(u, "no credit left at bid/ask");
+        return credit > 0 ? Optional.of(new Practice(f, check.chain(), price)) : none(u, "no credit left at bid/ask");
     }
 
-    private Optional<Followed> none(String underlying, String why) {
+    private Optional<Practice> none(String underlying, String why) {
         log.accept("[exits] no practice spread on " + underlying + " today: " + why);
         return Optional.empty();
     }
@@ -300,6 +319,11 @@ public final class ExitStudy {
     }
 
     // ---- file ----------------------------------------------------------------------------------------------
+
+    /** What is saved, for the premium study's report. */
+    static List<Followed> saved(Path dataDir) throws IOException {
+        return new ExitStudy(dataDir, List.of(), "", null, s -> { }, ZoneId.of("America/New_York")).load();
+    }
 
     private List<Followed> load() throws IOException {
         List<Followed> out = new ArrayList<>();

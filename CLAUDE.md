@@ -2,6 +2,7 @@
 
 Rules-based IBKR day-trading bot: opening range on fixed large stocks, or small-cap gappers from IBKR's scanner
 (paper). Read README.md first.
+In the private repo, a new session also reads private/HANDOVER.md; the folder private/ is never published.
 Setting up a new copy: follow docs/GETTING_STARTED.md step by step. In a copy, the person running it is the owner;
 "Current status" below is the original author's history.
 
@@ -199,7 +200,7 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Gateway watchdog (feature/gateway-watchdog, merged to main 2026-12-25, owner OK; docs/WATCHDOG.md): health check inside the ib-gateway container (scripts/gateway/watchdog.sh),
    5 failures -> stops PID 1, Docker restarts it. Limits (weekday 07-17 NY, 3 a day, paper only, answered before) protect the IBKR login: don't loosen them.
    Never give a container the Docker socket for this. Tests: scripts/gateway/watchdog-test.sh; drill on the real gateway: scripts/test-watchdog.sh (passed 2026-12-25, needed the hard-kill fallback).
-   Ideas list (docs/ideas, merged to main 2026-12-25, owner OK): docs/IDEAS.md, sixteen ideas parked, ranked (10, 9, 16, 2, 13, 14 first), 9, 10 and 16 done. When the owner says "open the ideas list",
+   Ideas list (docs/ideas, merged to main 2026-12-25, owner OK): docs/IDEAS.md, sixteen ideas parked, ranked (10, 9, 16, 2, 13, 14 first), 2, 9, 10 and 16 done. When the owner says "open the ideas list",
    go through it with them; build an item only after their yes to that item. The wheel was looked at and not adopted.
    Idea 10 (feature/ibkr-link-lost, merged to main 2026-12-25, owner OK; docs/RECOVERY.md): MarketData.linkLostSince/linkBreaks from codes 1100/2110 (lost) and 1101/1102 (back);
    linkUp() guards buying only, NEVER the sale before the close; 1101 = subscriptions gone, so account() starts a new connection; PriceBars drops bars
@@ -211,6 +212,10 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Idea 10 seen on the real gateway 2026-12-25 (1100/1102 twice); a held-back buy not yet.
    Idea 16, stop rules for real money (docs/stop-rules, merged to main 2026-12-26, numbers agreed by the owner; docs/STOP-RULES.md): never loosen them during a loss. The numbers are
    shares of the account. Options out of the March 2027 decision; small caps need 100 paper trades + random-entry test + worse fills (idea 13). NOT enforced in code yet.
+   Idea 2, premium study (tiger/premium-study, merged to main 2026-12-26, owner OK; docs/PREMIUM-STUDY.md, registered before any result): PremiumStudy, log only, price-only Feed;
+   expected swing at entry (at the price, from live option prices) vs real swing to expiry, for the exit study's spreads (ExitStudy.Listener), premium/spreads.csv, Friday message,
+   check.sh premium. Judged once at 60 spreads/30 entry weeks. Never move the pass marks. REVISION stays. Tiger's dated closes (closesFrom) not yet tried on the real API.
+   CI runs the tiger-trader and tiger-collector tests too since 2026-12-26.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

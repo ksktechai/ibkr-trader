@@ -63,6 +63,7 @@ logs() {
   show tiger-trader /app/data/tiger-trader/entries.csv
   show tiger-trader "/app/data/tiger-trader/quotes/$DAY.csv"
   show tiger-trader /app/data/tiger-trader/exits/spreads.csv
+  show tiger-trader /app/data/tiger-trader/premium/spreads.csv
   show tiger-trader /app/data/tiger-trader/sameday/trades.csv
   show tiger-trader /app/data/tiger-trader/sameday/entries.csv
   inside tiger-trader 'for f in /app/data/tiger-trader/sameday/state-*.properties; do [ -f "$f" ] && { echo "--- $f"; cat "$f"; }; done; true'

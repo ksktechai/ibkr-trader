@@ -32,7 +32,8 @@ import java.util.function.Consumer;
  * CHECK_ONLY=true        read-only check (paper account, positions, prices, today's spread), then exit
  * QUOTE_REPORT=true      print the quote study (docs/TIGER-TRADER.md) from the saved records, then exit
  * EXIT_REPORT=true       print the exit study (docs/EXIT-STUDY.md) from the saved records, then exit
- * TIGER_EXIT_STUDY       false switches the exit study off (default true; it only asks for prices, never orders)
+ * PREMIUM_REPORT=true    print the premium study (docs/PREMIUM-STUDY.md) from the saved records, then exit
+ * TIGER_EXIT_STUDY       false switches the exit and premium studies off (default true; they only ask for prices, never orders)
  * SMOKE_TEST=true        place and cancel two orders outside US market hours, then exit
  * TIGER_TRADER_*         strategy settings, see {@link Rules#fromEnv}
  * TIGER_SCORECARD_CAPITAL_USD (default 2000), TIGER_SCORECARD_STRESS (default 0.03 per share per order):
@@ -52,6 +53,12 @@ public final class Main {
         if (Boolean.parseBoolean(env("EXIT_REPORT", "false"))) {   // reads files only: no Tiger connection
             Path dataDir = Path.of(env("TIGER_TRADER_DATA_DIR", "/app/data/tiger-trader"));
             log("[check] " + ExitStudy.report(dataDir, RulesVersion.monthly(Rules.perSymbol(System.getenv())), ZonedDateTime.now(NY).toLocalDate())
+                    .replace("\n", "\n[check] ") + "\n[check] CHECK OK");
+            System.exit(0);
+        }
+        if (Boolean.parseBoolean(env("PREMIUM_REPORT", "false"))) {   // reads files only: no Tiger connection
+            Path dataDir = Path.of(env("TIGER_TRADER_DATA_DIR", "/app/data/tiger-trader"));
+            log("[check] " + PremiumStudy.report(dataDir, RulesVersion.monthly(Rules.perSymbol(System.getenv())), ZonedDateTime.now(NY).toLocalDate())
                     .replace("\n", "\n[check] ") + "\n[check] CHECK OK");
             System.exit(0);
         }
@@ -121,6 +128,9 @@ public final class Main {
         });
         ExitStudy exitStudy = Boolean.parseBoolean(env("TIGER_EXIT_STUDY", "true"))
                 ? new ExitStudy(data, symbols, trader.version(), pricesOnly(api), Main::log, NY) : null;
+        PremiumStudy premiumStudy = exitStudy == null ? null : new PremiumStudy(data, symbols, closesOnly(api), Main::log, NY);
+        if (exitStudy != null) exitStudy.tell(premiumStudy);
+        log("premium study: " + (premiumStudy == null ? "off" : "on (log only, no orders; docs/PREMIUM-STUDY.md)"));
         log("exit study: " + (exitStudy == null ? "off" : "on (log only, no orders; docs/EXIT-STUDY.md)"));
         String sameDayLine = sameDay == null ? "Same-day strategy: off (TIGER_SAMEDAY_ENABLED=true to start it)"
                 : sameDay.rules().describe() + " (rules " + RulesVersion.sameDay(sameDay.rules()) + ")";
@@ -170,6 +180,7 @@ public final class Main {
                             RulesVersion.sameDay(SameDayRules.fromEnv(System.getenv(), rules)), sameDay != null));
                     notify.accept(quoteReport(data));   // its own message: together they could pass Telegram's size limit
                     if (exitStudy != null) notify.accept(ExitStudy.report(data, trader.version(), now.toLocalDate()));
+                    if (premiumStudy != null) notify.accept(PremiumStudy.report(data, trader.version(), now.toLocalDate()));
                 } catch (RuntimeException e) {
                     errors.add(new IllegalStateException("scorecard: " + e.getMessage(), e));
                 }
@@ -191,6 +202,7 @@ public final class Main {
                 studying[0] = true;
                 try {
                     exitStudy.cycle(ZonedDateTime.now(NY), trader.positions());
+                    premiumStudy.cycle(ZonedDateTime.now(NY));
                 } finally {
                     studying[0] = false;
                 }
@@ -244,6 +256,14 @@ public final class Main {
             @Override public List<Double> dailyCloses(String u, int days, LocalDate today) { return broker.dailyCloses(u, days, today); }
             @Override public List<LocalDate> expirations(String underlying) { return broker.expirations(underlying); }
             @Override public List<OptionQuote> chain(String underlying, LocalDate expiry) { return broker.chain(underlying, expiry); }
+        };
+    }
+
+    /** As above, for the premium study. */
+    static PremiumStudy.Feed closesOnly(Broker broker) {
+        return new PremiumStudy.Feed() {
+            @Override public Broker.Spot spot(String underlying) { return broker.spot(underlying); }
+            @Override public List<Broker.DayClose> closesFrom(String u, LocalDate from, LocalDate today) { return broker.closesFrom(u, from, today); }
         };
     }
 
