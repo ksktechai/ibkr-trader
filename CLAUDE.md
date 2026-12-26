@@ -222,6 +222,9 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    Idea 13, worse fills (report/worse-fills, merged to main 2026-12-26, owner OK; docs/WORSE-FILLS.md, method committed before the code): WorseFills, report only, a second message after the weekly
    summary and with /week (data/weekly/MONDAY-worse-fills.txt): small-cap results since the start with stops 2 and 5 cents lower, paper and virtual apart, plus what missed orders did next.
    No verdict before 100 closed trades (30 missed). Never add other cents or move the counts. HalfDays is for reports about past days only; trading asks IBKR.
+   Idea 14, small-cap history test (docs/smallcap-history-test, merged to main 2026-12-26, owner OK; docs/SMALLCAP-HISTORY-TEST.md): PLAN ONLY, pass marks for both stages fixed before any price.
+   Code check Oct-Dec 2026 (prints no profit), stage 1 = free 2 years up to 2026-09-30, stage 2 = 36 months before, paid only after a pass and the owner's yes. Massive by REST (free), key in
+   secrets/massive_api_key.txt, prices outside every repo (~/google-ai/taihoro-prices), never shown to an AI tool. Next: the download code, on its own branch. Never move the marks or try other settings.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

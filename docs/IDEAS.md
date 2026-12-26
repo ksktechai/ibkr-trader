@@ -284,7 +284,7 @@ Paper trading already has pass marks. What is missing is the same for real money
 | 11 | **Lock the gateway image** to its exact contents, and give it more memory | The gateway holds the IBKR login, so its contents must never change unnoticed | No | Small | Before real money |
 | 12 | **A tiny real-money step**: one share per trade, to measure real fills against paper | Paper can't show real fills. Several readers did exactly this | Yes, real orders: the owner's decision, after the go-live checklist | Medium | After a strategy has passed on paper |
 | 13 | **Show small-cap results with worse fills**: the same trades with stops selling 2 and 5 cents lower, the average profit beside the average cost, and what the stocks did that we tried to buy but missed | Paper fills look too good on small, fast stocks | No, report only | Small | ✅ **Built 26 Dec 2026** ([WORSE-FILLS.md](WORSE-FILLS.md)): report only, says nothing before 100 closed trades |
-| 14 | **Test the small-cap rules on past years**, with one month of bought price history, including companies that no longer exist | We have no old small-cap prices, so our verdict rests on a few weeks of paper. This could show within days whether the rules ever worked | No, report only | Medium to large. Costs money: price first, then the owner decides | January |
+| 14 | **Test the small-cap rules on past years**, including companies that no longer exist. Free prices first, one paid month only after a pass | We have no old small-cap prices, so our verdict rests on a few weeks of paper. This could show within days whether the rules ever worked | No, report only | Medium to large. Free for stage 1, USD 29 for stage 2 | 📝 **Plan written 26 Dec 2026** ([SMALLCAP-HISTORY-TEST.md](SMALLCAP-HISTORY-TEST.md)): pass marks fixed, no code, download or purchase yet |
 | 15 | **How do our own scanned stocks behave?** A weekly line: how many closed below the open, and when the day's high came | Checks the table above on our own data | No, message only | Small | After 4 weeks of saved history |
 | 16 | **Written stop rules for real money**, one page per strategy: when to halve the size, when to go back to paper, when to end it. Fix the three points above at the same time | Decided calmly, before any money is at risk | No new trades. Later the bot can enforce it, which only blocks trades | Small to write, medium to enforce | ✅ **Agreed 26 Dec 2026** ([STOP-RULES.md](STOP-RULES.md)); not enforced by the bots yet |
 
@@ -295,7 +295,8 @@ would be better: first look at what they cost, or whether a testing website can 
 
 **Note on 8.** One rule, exactly as posted, with the pass mark written down first. If it fails, it is dropped.
 
-**Note on 14.** The rules exactly as they are, with the pass mark written down first. The paper test and the two registered tests carry on unchanged.
+**Note on 14.** The rules exactly as they are, with the pass marks written down first. The seller's terms don't allow keeping the paid years after
+the paid month, only our results. The paper test and the two registered tests carry on unchanged.
 
 **Note on 15.** It describes the stocks, never how the bot's trades would have ended. That would spoil the two registered tests.
 

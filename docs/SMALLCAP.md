@@ -152,5 +152,5 @@ before the results: [SMALLCAP-EXIT-TEST.md](SMALLCAP-EXIT-TEST.md).
 - Small caps halt often. A bracket's stop can fill far below the stop price after a halt or a gap. The paper fills
   will show how often.
 - Paper fills are kinder than real fills on thin small caps. Treat the paper result as the best case.
-- No backtest yet. Free 1-minute premarket history for past gappers is limited at IBKR, and a list of yesterday's
+- No backtest yet; the plan for one, with its pass marks, is in [SMALLCAP-HISTORY-TEST.md](SMALLCAP-HISTORY-TEST.md). Free 1-minute premarket history for past gappers is limited at IBKR, and a list of yesterday's
   gappers suffers from survivorship bias. The forward paper test is the honest check.
