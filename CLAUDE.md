@@ -224,7 +224,11 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    No verdict before 100 closed trades (30 missed). Never add other cents or move the counts. HalfDays is for reports about past days only; trading asks IBKR.
    Idea 14, small-cap history test (docs/smallcap-history-test, merged to main 2026-12-26, owner OK; docs/SMALLCAP-HISTORY-TEST.md): PLAN ONLY, pass marks for both stages fixed before any price.
    Code check Oct-Dec 2026 (prints no profit), stage 1 = free 2 years up to 2026-09-30, stage 2 = 36 months before, paid only after a pass and the owner's yes. Massive by REST (free), key in
-   secrets/massive_api_key.txt, prices outside every repo (~/google-ai/taihoro-prices), never shown to an AI tool. Next: the download code, on its own branch. Never move the marks or try other settings.
+   secrets/massive_api_key.txt, prices outside every repo (~/google-ai/taihoro-prices), never shown to an AI tool. Never move the marks or try other settings.
+   Price download (feature/price-download, merged to main 2026-12-26, owner OK; docs/PRICE-DOWNLOAD.md): price-download/ = separate plain Java project, scripts/prices.sh count|go|status|stop|delete, not in
+   docker-compose.yml. 13 s apart (Gate, time saved before sending; Java's own GET repeats switched off: keep that), adjusted=false checked in every answer, no silent holes (Job checks), waits for the
+   owner's go on a number they have seen, stops above 40,000. Tried with made-up answers only. Build/test: cd price-download && mvn test, scripts/prices-test.sh. Never ask to see downloaded prices.
+   Next: the first real count, then the code check program (own branch; it also does step 6, type and exchange on the exact day).
    Premarket from 04:00 (fix/premarket-0400, merged to main 2026-12-26, owner OK): US shares trade 21:00-04:00 too since 2026-12-06 and IBKR sends those minutes. SmallCapMomentum.withoutNight:
    only 04:00-09:30 counts for the premarket high and volume, in live, virtual trades, comparison and replays. Night minutes stay saved in data/history/: never filter them in the adapter. Any new
    reader of extended bars must call withoutNight. Not yet seen on the real gateway. Virtual rows saved before the fix keep their old results.

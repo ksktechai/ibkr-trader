@@ -27,6 +27,11 @@ jobs:
       - name: Backup app tests
         working-directory: backup
         run: mvn -B -ntp test
+      - name: Price download tests
+        working-directory: price-download
+        run: mvn -B -ntp test
+      - name: Price download script tests
+        run: scripts/prices-test.sh
       - name: Tiger trader tests
         working-directory: tiger-trader
         run: mvn -B -ntp test

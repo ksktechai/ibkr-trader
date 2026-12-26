@@ -162,6 +162,14 @@ If one fails: stop, find out why, tell the owner. These limits don't move either
 
 ### The free download, step by step
 
+The program is described in [PRICE-DOWNLOAD.md](PRICE-DOWNLOAD.md). What it does more exactly than the table below, decided on 26 December 2026 before any price was downloaded:
+
+- Funds, notes, warrants, rights, units and preferred shares are skipped by the month's list. An unknown type is kept.
+- A stock without a known earlier close is kept. A company that vanished during a month is still in that month's list, which is made on its first trading day.
+- The first month must also have the trading day before it, for yesterday's close.
+- Splits are asked once a month, about 24 requests instead of 10.
+- December 2026 is asked for only when it is over. Step 6 comes with the test program, which knows what is watched.
+
 | Step | What is asked | Requests, estimated |
 |---|---|---|
 | 1 | One table a day with every stock's open, high, low, close and volume (`grouped daily`, `adjusted=false`) | about 490 |
