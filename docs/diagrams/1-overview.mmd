@@ -1,0 +1,75 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart TB
+    subgraph lab["<b>Home lab</b> · Mac mini · Docker Compose"]
+        direction LR
+        subgraph trader["<b>ibkr-trader</b> · Quarkus, Java 21"]
+            direction TB
+            engine["<b>Engine + strategy</b><br/>clock, rules, sizing,<br/>warns if a job stops"]:::logic
+            ibkr["<b>IBKR adapter</b><br/>TWS API client"]:::io
+            guard["<b>Risk guard</b><br/>checks every order"]:::safety
+            disk[("<b>data/</b> volume<br/>journal, pause flag, candidates,<br/>scans, minute history, virtual<br/>trades, comparisons, weekly")]:::state
+            tg["<b>Telegram notifier</b><br/>alerts + 5 commands"]:::io
+            health["<b>Health page</b><br/>running and<br/>connected to IBKR?"]:::io
+            engine --> ibkr
+            engine --> guard
+            engine --> tg
+            engine --- disk
+            engine --- health
+        end
+        subgraph gwbox["<b>ib-gateway container</b>"]
+            gw["<b>IB Gateway</b><br/>logged-in link to IBKR"]:::io
+        end
+        subgraph tigerbox["<b>Tiger options</b> · optional, 2 containers"]
+            direction TB
+            tc["<b>tiger-collector</b><br/>option chains, 13 symbols<br/>15:30 NY · read-only,<br/>no order code,<br/>warns on missing symbols"]:::logic
+            tt["<b>tiger-trader</b><br/>put spreads on SPY, QQQ, IWM<br/>monthly (30-45 day) + same-day<br/>PAPER only · watchdog"]:::logic
+            tpaper["<b>Paper check</b><br/>refuses a real account"]:::safety
+            tdisk[("<b>option chains,</b><br/>trades.csv, state")]:::state
+            tc --- tdisk
+            tt --> tpaper
+            tt --- tdisk
+        end
+        bk["<b>backup container</b> · optional<br/>reads all bots' data, once per<br/>trading day · no broker keys"]:::logic
+        ih["<b>im-here container</b> · optional<br/>asks the IBKR bot every 5 minutes,<br/>says I'm here if it is well<br/>no broker keys"]:::logic
+    end
+    subgraph net["<b>Internet</b>"]
+        direction LR
+        ibkrcloud["<b>IBKR servers</b><br/>paper account"]:::ext
+        tigercloud["<b>Tiger Brokers</b><br/>option quotes,<br/>paper account"]:::ext
+        tgcloud["<b>Telegram</b>"]:::ext
+        gdrive["<b>Google Drive</b><br/>your backups"]:::ext
+        hc["<b>Healthchecks.io</b><br/>notices silence"]:::ext
+    end
+    you(["<b>You</b><br/>phone + laptop"]):::person
+
+    ibkr == "private port 4004" ==> gw
+    gw == "TLS" ==> ibkrcloud
+    tg == "HTTPS" ==> tgcloud
+    tc == "HTTPS, read-only" ==> tigercloud
+    tpaper == "HTTPS, paper orders" ==> tigercloud
+    tgcloud <==> you
+    disk -. "read-only" .-> bk
+    tdisk -. "read-only" .-> bk
+    bk == "HTTPS" ==> gdrive
+    bk -- "one line a day" --> tgcloud
+    health <-- "question + answer" --> ih
+    ih == "HTTPS, empty message" ==> hc
+    hc -- "alarm" --> tgcloud
+    tigerbox -- "alerts" --> tgcloud
+
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
+    classDef io fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111
+    classDef person fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    style lab fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style trader fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style tigerbox fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style gwbox fill:#C8F7DC,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111
+    style net fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

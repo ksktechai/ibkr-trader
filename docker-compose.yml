@@ -1,0 +1,192 @@
+# Two containers on a private network. Nothing is published except the bot's health check on localhost.
+# Container logs are capped (3 files of 20 MB each, per container), so the wire log can't fill Docker's disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "3"
+
+services:
+  ib-gateway:
+    logging: *logging
+    # IB Gateway + IBC (automatic login), pinned to the stable 10.50 release so an upstream update cannot
+    # change the gateway unannounced. Matches the TWS API 10.50 the bot is built with.
+    # Override in .env with IB_GATEWAY_IMAGE=... (e.g. ghcr.io/gnzsnz/ib-gateway:stable).
+    image: ${IB_GATEWAY_IMAGE:-ghcr.io/gnzsnz/ib-gateway:10.50.1l}
+    restart: unless-stopped
+    environment:
+      TWS_USERID: ${IB_USERNAME}
+      TWS_PASSWORD_FILE: /run/secrets/ib_password
+      TRADING_MODE: ${IB_TRADING_MODE:-paper}
+      READ_ONLY_API: "no"
+      TWOFA_TIMEOUT_ACTION: restart
+      RELOGIN_AFTER_TWOFA_TIMEOUT: "yes"
+      AUTO_RESTART_TIME: "11:59 PM"
+      TIME_ZONE: America/New_York
+      TZ: America/New_York
+    secrets: [ib_password]
+    volumes: ["./scripts/gateway:/watchdog:ro"]
+    # The gateway's own watchdog: when it stops answering on a weekday, 07:00 to 17:00 New York, it stops itself and
+    # "restart:" above starts it again, at most 3 times a day (docs/WATCHDOG.md).
+    healthcheck:
+      test: ["CMD", "bash", "/watchdog/watchdog.sh"]
+      interval: 60s
+      timeout: 20s
+      retries: 5
+      start_period: 300s
+    # No "ports:" on purpose: the API is reachable only from the ibkr-trader container
+    # (inside the network: 4004 = paper relay, 4003 = live relay).
+
+  # The IBKR paper bot. Called "trader" until 25 Dec 2026; its data volume keeps the old name (trader-data).
+  ibkr-trader:
+    logging: *logging
+    build: .
+    restart: unless-stopped
+    depends_on: [ib-gateway]
+    environment:
+      TRADER_BROKER: ibkr
+      TRADER_MODE: ${TRADER_MODE:-PAPER}
+      TRADER_GATEWAY_HOST: ib-gateway
+      TRADER_GATEWAY_PORT: ${TRADER_GATEWAY_PORT:-4004}
+      TRADER_LIVE_CONFIRM: ${TRADER_LIVE_CONFIRM:-}
+      TELEGRAM_TOKEN_FILE: /run/secrets/telegram_token
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+      CHECK_ONLY: ${CHECK_ONLY:-false}
+      TRADER_STRATEGY_KIND: ${TRADER_STRATEGY_KIND:-orb}
+      QUARKUS_LOG_CONSOLE_JSON_ENABLED: ${LOG_JSON:-false}   # plain, readable logs; LOG_JSON=true for JSON   # orb or smallcap (docs/SMALLCAP.md)
+    secrets: [telegram_token]
+    volumes:
+      # Named volume: Docker creates it owned by the container's user, so it is writable on Mac and Linux alike.
+      # Read the journal with: docker compose exec ibkr-trader cat /app/data/journal.jsonl
+      - trader-data:/app/data
+    ports:
+      - "127.0.0.1:8080:8080"   # health: curl localhost:8080/q/health
+    healthcheck:
+      # "docker compose ps" shows healthy/unhealthy. Broker connection problems are alerted on Telegram too.
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/q/health/live"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Read-only option-chain snapshots from Tiger Brokers (docs/TIGER.md). Off unless started with --profile tiger.
+  tiger-collector:
+    logging: *logging
+    profiles: ["tiger"]
+    build: ./tiger-collector
+    restart: unless-stopped
+    environment:
+      TIGER_CONFIG_FILE: /run/keys/tiger_openapi_config.properties   # downloaded from Tiger's developer page
+      TIGER_SYMBOLS: ${TIGER_SYMBOLS:-SPY,QQQ,IWM,NVDA,TSLA,AAPL,MU,AMD,AMZN,MSFT,INTC,SOXL,NBIS}
+      TIGER_MAX_DAYS: ${TIGER_MAX_DAYS:-45}
+      TIGER_STRIKE_RANGE: ${TIGER_STRIKE_RANGE:-0.10}
+      TIGER_SNAPSHOT_TIME: ${TIGER_SNAPSHOT_TIME:-15:30}
+      TIGER_SAMEDAY_SYMBOLS: ${TIGER_SAMEDAY_SYMBOLS:-SPY,QQQ,IWM}
+      TIGER_SAMEDAY_TIMES: ${TIGER_SAMEDAY_TIMES-10:30,11:00,13:00,15:00}   # same-day chains during the day; empty = off
+      CHECK_ONLY: ${CHECK_ONLY:-false}
+      TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+    volumes:
+      - tiger-data:/app/data
+      - ./secrets/tiger_openapi_config.properties:/run/keys/tiger_openapi_config.properties:ro
+      - ./secrets/telegram_token.txt:/run/keys/telegram_token.txt:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # PAPER options trader on Tiger Brokers: put credit spreads on SPY, QQQ, IWM, one per symbol (docs/TIGER-TRADER.md).
+  # Refuses to start unless the account is a Tiger paper account. Off unless started with --profile tiger-trader.
+  tiger-trader:
+    logging: *logging
+    profiles: ["tiger-trader"]
+    build: ./tiger-trader
+    restart: unless-stopped
+    environment:
+      TIGER_CONFIG_FILE: /run/keys/tiger_openapi_config.properties   # the Demo (paper) account config
+      CHECK_ONLY: ${CHECK_ONLY:-false}
+      SMOKE_TEST: ${SMOKE_TEST:-false}
+      TIGER_TRADER_UNDERLYINGS: ${TIGER_TRADER_UNDERLYINGS:-SPY,QQQ,IWM}   # index ETFs only (no earnings)
+      # Live-size paper (owner 2026-12-23): 3-wide spreads for a small account. Tiger fees ~USD 12 a
+      # round trip make narrower spreads lose money; see docs/TIGER-TRADER.md "Sizing for a small account".
+      TIGER_TRADER_WIDTHS: ${TIGER_TRADER_WIDTHS:-SPY:3,QQQ:3,IWM:3}   # min credit scales to 20% of width (0.60)
+      TIGER_TRADER_MAX_OPEN: ${TIGER_TRADER_MAX_OPEN:-1}   # 1 (owner 2026-12-23): two correlated spreads could both lose at once
+      # Same-day (0DTE) strategy: off until you switch it on (docs/TIGER-TRADER.md, "Same-day strategy")
+      TIGER_SAMEDAY_ENABLED: ${TIGER_SAMEDAY_ENABLED:-false}
+      TIGER_SAMEDAY_DAILY_LOSS_USD: ${TIGER_SAMEDAY_DAILY_LOSS_USD:-150}
+      TIGER_SCORECARD_CAPITAL_USD: ${TIGER_SCORECARD_CAPITAL_USD:-10000}    # Friday scorecard: an example; set it to the money you would really trade
+      TIGER_SAMEDAY_SCORECARD_CAPITAL_USD: ${TIGER_SAMEDAY_SCORECARD_CAPITAL_USD:-10000}   # same-day: paper only, not in the live plan
+      TIGER_SCORECARD_STRESS: ${TIGER_SCORECARD_STRESS:-0.03}             # extra cost per option share per order
+      TIGER_TRADER_MAX_LOSS_USD: ${TIGER_TRADER_MAX_LOSS_USD:-250}
+      TIGER_TRADER_WEEKLY_LOSS_USD: ${TIGER_TRADER_WEEKLY_LOSS_USD:-250}
+      TIGER_EXIT_STUDY: ${TIGER_EXIT_STUDY:-true}   # log only, no orders: what other exits would have made (docs/EXIT-STUDY.md), and the premium study (docs/PREMIUM-STUDY.md)
+      # No NEW spreads on these days (exits keep running), e.g. while the computer is off for travel
+      TIGER_TRADER_PAUSE_ENTRIES: ${TIGER_TRADER_PAUSE_ENTRIES:-}
+      TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+    volumes:
+      - tiger-trader-data:/app/data
+      - ./secrets/tiger_openapi_config.properties:/run/keys/tiger_openapi_config.properties:ro
+      - ./secrets/telegram_token.txt:/run/keys/telegram_token.txt:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Copies the bots' data to Google Drive once per trading day (docs/BACKUP.md). Off unless started with
+  # --profile backup. Has no broker keys, sees the bots' data read-only, and Google shows it only its own files.
+  backup:
+    logging: *logging
+    profiles: ["backup"]
+    build: ./backup
+    restart: unless-stopped
+    environment:
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}   # newest copies kept per bot; older ones go to the Drive bin
+      TELEGRAM_TOKEN_FILE: /run/keys/telegram_token.txt
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+    volumes:
+      - trader-data:/source/trader:ro
+      - tiger-data:/source/tiger-collector:ro
+      - tiger-trader-data:/source/tiger-trader:ro
+      - ./reports:/source/reports:ro         # only the daily DATE.txt files, which hold the logs
+      - backup-data:/app/data                # the Google sign-in and which day is done
+      - ./secrets/google_oauth_client.json:/run/keys/google_oauth_client.json:ro
+      - ./secrets/telegram_token.txt:/run/keys/telegram_token.txt:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]               # may read files of the bots' users; may not change any
+    security_opt: ["no-new-privileges:true"]
+
+  # "I'm here": tells Healthchecks.io every 5 minutes that the IBKR bot is well (docs/IM-HERE.md). Off unless started
+  # with --profile im-here. Reads only the bot's health page; no broker keys, no data, no Telegram, no control over Docker.
+  im-here:
+    logging: *logging
+    profiles: ["im-here"]
+    build: ./im-here
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ./secrets/healthchecks_url.txt
+        target: /run/keys/healthchecks_url.txt
+        read_only: true
+        bind: {create_host_path: false}      # no file: an error at the start, not an empty folder with its name
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  trader-data:
+  tiger-data:
+  tiger-trader-data:
+  backup-data:
+
+secrets:
+  ib_password:
+    file: ./secrets/ib_password.txt
+  telegram_token:
+    file: ./secrets/telegram_token.txt

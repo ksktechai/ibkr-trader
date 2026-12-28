@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant S as Scheduler
+    participant E as Engine
+    participant J as Journal
+    participant B as IBKR
+    participant Bt as Backtest replay
+    participant T as Telegram
+    Note over S,T: 16:20 New York (02:50 IST), or /compare. Read-only: never touches orders
+    S->>E: reconcileDay()
+    E->>J: what paper did today<br/>(orders, fills, exits, P&L)
+    E->>B: today's bars (5-min ORB / 1-min small caps)
+    E->>Bt: replay the day with the same rules
+    Bt-->>E: the trades the backtest would make
+    E->>E: compare: same trade? slippage?<br/>P&L gap, running totals
+    E->>J: save row to data/reconcile/reconcile.csv
+    E->>T: Paper vs backtest ... OK / DIFFERENT

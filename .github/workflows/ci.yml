@@ -1,0 +1,44 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      # The IBKR adapter needs IBKR's jar, which is not in the repo, so CI tests everything else:
+      # strategy, risk, engine, journal, Telegram, backtester (all against the simulated broker).
+      - name: Unit tests
+        run: mvn -B -ntp test
+      - name: Gateway watchdog tests
+        run: scripts/gateway/watchdog-test.sh
+      - name: Im-here helper tests
+        run: scripts/im-here-test.sh
+      - name: Holiday row clean-up tests
+        run: scripts/remove-holiday-row-test.sh
+      - name: Backup app tests
+        working-directory: backup
+        run: mvn -B -ntp test
+      - name: Price download tests
+        working-directory: price-download
+        run: mvn -B -ntp test
+      - name: Price download script tests
+        run: scripts/prices-test.sh
+      - name: Code check script tests
+        run: scripts/past-test.sh
+      - name: Tiger trader tests
+        working-directory: tiger-trader
+        run: mvn -B -ntp test
+      - name: Tiger collector tests
+        working-directory: tiger-collector
+        run: mvn -B -ntp test

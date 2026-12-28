@@ -1,0 +1,20 @@
+flowchart TB
+    sig["<b>Signal</b><br/>entry · stop · target"]:::logic
+    size{"<b>Sizer</b><br/>shares fit $60 risk<br/>and USD cash?"}:::logic
+    guard{"<b>Risk guard</b><br/>every rule passes?"}:::safety
+    send["<b>Bracket order</b><br/>buy + target + stop"]:::io
+    ibkr["<b>At IBKR</b><br/>stop + target stay live<br/>even if the bot stops"]:::ext
+    skip["<b>Skip</b><br/>journal + Telegram reason"]:::state
+    rules["<b>Risk guard rules</b><br/>✔ live symbol or today's pick<br/>✔ ARCA, NASDAQ, NYSE · USD<br/>✔ inside the entry window<br/>✔ daily limits OK, nothing held<br/>✔ week loss under $160<br/>✔ under $3,000 + settled cash<br/>✔ worst case incl. fees under $60"]:::rules
+    sig --> size
+    size -- no --> skip
+    size -- yes --> guard
+    guard -- no --> skip
+    guard -- yes --> send --> ibkr
+    rules -.- guard
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
+    classDef rules fill:#FFFFFF,stroke:#111111,stroke-width:2px,color:#111111
+    classDef io fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111

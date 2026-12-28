@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    actor Y as You
+    participant TG as Telegram
+    participant C as Bot (every 15 s)
+    participant K as Pause flag
+    Y->>TG: /pause
+    C->>TG: any new messages?
+    TG-->>C: /pause from your chat
+    alt chat ID matches .env
+        C->>K: write data/PAUSED
+        C->>TG: PAUSED ... /resume to restart
+        TG-->>Y: PAUSED
+    else someone else
+        C->>C: ignore + log
+    end
+    Note over Y,K: Commands: /status /cash /pause /resume /compare. None can place an order

@@ -1,0 +1,21 @@
+flowchart TB
+    subgraph mac["<b>Your computer</b> · if it sleeps or loses power, everything in here is silent"]
+        direction LR
+        bot["<b>ibkr-trader</b><br/>the bot, unchanged<br/>health page: running and<br/>connected to IBKR?"]:::logic
+        ih["<b>im-here container</b><br/>asks every 5 minutes<br/>well: says I'm here<br/>not well: stays silent"]:::logic
+        key[("<b>secrets/</b><br/>the check's<br/>private address")]:::state
+        ih == "are you well?" ==> bot
+        key -. "read-only" .-> ih
+    end
+    hc["<b>Healthchecks.io</b><br/>expects a sign of life<br/>every 5 minutes,<br/>Mon-Fri 08:00-17:00 NY"]:::ext
+    alarm["<b>Alarm</b><br/>after 15 to 20 minutes<br/>of silence"]:::safety
+    you(["<b>You</b><br/>Telegram + e-mail"]):::person
+    ih == "HTTPS,<br/>empty message" ==> hc
+    hc --> alarm --> you
+
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef safety fill:#111111,stroke:#111111,stroke-width:3px,color:#B8F4D2
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111
+    classDef person fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    style mac fill:#A3EEC3,stroke:#111111,stroke-width:2px,stroke-dasharray:6 4,color:#111111

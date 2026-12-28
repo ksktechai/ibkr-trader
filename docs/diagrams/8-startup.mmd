@@ -1,0 +1,21 @@
+sequenceDiagram
+    autonumber
+    participant D as docker compose
+    participant A as Bot
+    participant M as Mode guard
+    participant G as IBKR
+    D->>A: start
+    A->>M: paper/live and port agree?
+    alt mismatch
+        M-->>A: refuse to start
+    else ok
+        alt CHECK_ONLY=true
+            A->>G: connect, read cash, positions, prices
+            A->>A: print [check] lines, exit, no orders
+        else normal run
+            A->>G: connect
+            A->>G: USD cash? (asked once, line stays open)
+            G-->>A: balance now, and every change after
+            A->>A: start the daily schedule
+        end
+    end
