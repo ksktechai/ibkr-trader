@@ -26,6 +26,9 @@ jobs:
         run: scripts/im-here-test.sh
       - name: Holiday row clean-up tests
         run: scripts/remove-holiday-row-test.sh
+
+      - name: Weekly page tests
+        run: scripts/weekly-page-test.sh
       - name: Backup app tests
         working-directory: backup
         run: mvn -B -ntp test
@@ -39,6 +42,23 @@ jobs:
       - name: Tiger trader tests
         working-directory: tiger-trader
         run: mvn -B -ntp test
+      # Without IBKR's library: the rules, the report and the isolation checks. The part that talks to IBKR is tested where the library is.
+      - name: Fill check tests
+        working-directory: fill-check
+        run: mvn -B -ntp test
       - name: Tiger collector tests
         working-directory: tiger-collector
         run: mvn -B -ntp test
+      - name: Crypto research tests
+        working-directory: crypto-research
+        run: mvn -B -ntp test
+      - name: Crypto download script tests
+        run: scripts/crypto-download-test.sh
+      - name: C2 forward simulator tests
+        working-directory: crypto-forward
+        run: mvn -B -ntp test
+      - name: Watcher tests
+        working-directory: watcher
+        run: mvn -B -ntp test
+      - name: Watcher quiet-time script tests
+        run: watcher/quiet-test.sh

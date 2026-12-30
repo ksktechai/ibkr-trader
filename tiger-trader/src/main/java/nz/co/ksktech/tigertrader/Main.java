@@ -123,7 +123,13 @@ public final class Main {
         Settings inForce = settings.apply(true);   // paperProblem() was empty just above
         QuoteStudy quoteStudy = new QuoteStudy(data, NY);
         boolean[] studying = {false};
+        Heartbeat heartbeat = new Heartbeat(data, Instant.now(), Main::log);
         api.onChain(look -> {
+            try {   // a sign of life must never get in the way of a price check
+                heartbeat.prices(look, openNow(trader, data), studying[0]);
+            } catch (RuntimeException e) {
+                log("heartbeat: " + e);
+            }
             if (!studying[0]) quoteStudy.accept(look);   // the quote study is about the bot's own looks only
         });
         ExitStudy exitStudy = Boolean.parseBoolean(env("TIGER_EXIT_STUDY", "true"))
@@ -167,6 +173,7 @@ public final class Main {
         while (true) {
             ZonedDateTime now = ZonedDateTime.now(NY);
             List<RuntimeException> errors = new java.util.ArrayList<>();
+            heartbeat.started(Instant.now(), openNow(trader, data), trader.halted().isPresent());
             if (!now.toLocalDate().equals(settingsLoggedOn)) {   // at the start and once a day, so every daily report has it
                 settingsLoggedOn = now.toLocalDate();
                 inForce.lines().forEach(l -> log("[settings] " + l));
@@ -188,7 +195,10 @@ public final class Main {
             if (now.getMinute() % cycleMinutes == 0) {
                 List<RuntimeException> monthly = trader.cycle(now);
                 errors.addAll(monthly);
-                if (monthly.isEmpty()) watchdog.ok("Tiger monthly-spread check", Instant.now());
+                if (monthly.isEmpty()) {
+                    watchdog.ok("Tiger monthly-spread check", Instant.now());
+                    heartbeat.checkOk(Instant.now());
+                }
             }
             if (sameDay != null) {
                 try {
@@ -216,8 +226,21 @@ public final class Main {
                     notify.accept("Tiger trader error (will retry): " + msg);
                 }
             }
+            heartbeat.finished(Instant.now(), openNow(trader, data), trader.halted().isPresent());
             long ms = System.currentTimeMillis();
             sleep(60_000 - ms % 60_000 + 1000);
+        }
+    }
+
+    /** Every spread either strategy holds now, for the heartbeat; null if they can't be read. */
+    private static List<Position> openNow(MultiTrader trader, Path data) {
+        try {
+            List<Position> all = new java.util.ArrayList<>(trader.positions());
+            for (String u : SameDayRules.defaults().underlyings()) new StateStore(data.resolve("sameday"), u).position().ifPresent(all::add);
+            return all;
+        } catch (RuntimeException e) {
+            log("heartbeat: open spreads not readable: " + e.getMessage());
+            return null;
         }
     }
 

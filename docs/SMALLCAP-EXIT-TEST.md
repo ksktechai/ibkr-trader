@@ -1,5 +1,7 @@
 # Small-cap exit test: 2R, 3R or no target? (registered, not run)
 
+**Amended on 29 December 2026, before the first result: how orders are filled ([amendment 1](STUDY-AMENDMENT-1.md)). The text below is the original registration, unchanged. Its pass marks stand.**
+
 **Written on 24 December 2026, before any version but the current one was tried.** From the "Better Backtesting" email course by Dave
 Mabe (lesson 2): targets of 3 to 4 times the risk can beat closer ones. Nothing in the bot changes for this test.
 

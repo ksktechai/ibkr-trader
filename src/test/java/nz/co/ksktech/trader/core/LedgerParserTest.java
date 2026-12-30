@@ -44,9 +44,9 @@ class LedgerParserTest {
     /** IBKR's day result comes in the account's own currency, not in USD. */
     @Test
     void baseCurrencyAmountsBecomeUsd() {
-        var rate = LedgerParser.usdRate(Map.of("EUR:$LEDGER-ExchangeRate", "1.00", "USD:$LEDGER-ExchangeRate", "1.8561698"));
+        var rate = LedgerParser.usdRate(Map.of("EUR:$LEDGER-ExchangeRate", "1.00", "USD:$LEDGER-ExchangeRate", "1.25"));
         assertThat(rate).isPresent();
-        assertThat(LedgerParser.toUsd(new BigDecimal("-111.07"), rate.get())).isEqualByComparingTo("-59.84");
+        assertThat(LedgerParser.toUsd(new BigDecimal("-90.00"), rate.get())).isEqualByComparingTo("-72.00");
     }
 
     @Test

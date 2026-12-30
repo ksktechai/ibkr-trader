@@ -1439,7 +1439,7 @@ public class TradingEngine {
                 watchedSyms.addAll(scanLog.watched(d));
             }
             Path data = Path.of(cfg.dataDir());
-            var report = nz.co.ksktech.trader.history.WeeklyReport.build(today, journal.readAll(),
+            var report = nz.co.ksktech.trader.history.WeeklyReport.build(today, journal.readAll(), journal.corrections(),
                     data.resolve("reconcile").resolve("reconcile.csv"), smallCapMode ? "smallcap" : "orb",
                     new nz.co.ksktech.trader.history.WeeklyReport.ScanStats(seen.size(), watchedSyms.size(), barsSaved),
                     virtualLog.stats(mon, mon.plusDays(4)), cfg.risk().weeklyLossLimitUsd(), zone);
@@ -1449,10 +1449,55 @@ public class TradingEngine {
             java.nio.file.Files.writeString(dir.resolve(mon + ".txt"), text + "\n");
             notifier.send(text);
             worseFills(dir.resolve(mon + "-worse-fills.txt"));
+            realSize(dir.resolve(mon + "-real-size.txt"), today);
+            afterOrder(dir.resolve(mon + "-after-order.txt"));
+            correctedWeeks(dir, mon);
             return text;
         } catch (java.io.IOException | RuntimeException e) {
             notifier.send("Weekly summary failed: " + e.getMessage());
             return "";
+        }
+    }
+
+    /** The same small-cap orders, filled only with prices from after the order: a second series beside the replay's. */
+    private void afterOrder(Path file) {
+        if (!smallCapMode) return;
+        try {
+            String text = nz.co.ksktech.trader.history.AfterOrder.report(virtualLog.rows(), journal.readAll(), barHistory,
+                    new nz.co.ksktech.trader.backtest.LaterFills(cfg, nz.co.ksktech.trader.backtest.Backtester.Costs.standard(), nz.co.ksktech.trader.backtest.LaterFills.Source.EVERY_MINUTE),
+                    java.time.Duration.ofMinutes(cfg.smallcap().entryExpiryMinutes()), zone);
+            java.nio.file.Files.writeString(file, text + "\n");
+            notifier.send(text);
+        } catch (java.io.IOException | RuntimeException e) {
+            notifier.send("After-the-order report failed (the weekly summary is not affected): " + e.getMessage());
+        }
+    }
+
+    /** The same small-cap trades in a small cash account of their own. Off unless its amounts are set. */
+    private void realSize(Path file, LocalDate today) {
+        if (!smallCapMode || cfg.realSize().startUsd().isEmpty() || cfg.realSize().riskUsd().isEmpty()) return;
+        try {
+            String text = nz.co.ksktech.trader.history.RealSize.report(journal.readAll(), journal.corrections(),
+                    new nz.co.ksktech.trader.history.RealSize.Settings(cfg.realSize().startUsd().get(), cfg.realSize().riskUsd().get(),
+                            nz.co.ksktech.trader.history.RealSize.Settings.data(cfg.realSize().dataUsdByMonth().orElse(null))), new CommissionModel(cfg.commission()), barHistory, today, zone);
+            java.nio.file.Files.writeString(file, text + "\n");
+            notifier.send(text);
+        } catch (java.io.IOException | RuntimeException e) {
+            notifier.send("Real-size report failed (the weekly summary is not affected): " + e.getMessage());
+        }
+    }
+
+    /** An earlier week whose result was corrected is written again, once, beside the old text: data/weekly/MONDAY-corrected.txt. The old file stays. */
+    private void correctedWeeks(Path dir, LocalDate thisMonday) throws java.io.IOException {
+        var corrections = journal.corrections();
+        for (var line : corrections.results()) {
+            LocalDate mon = nz.co.ksktech.trader.history.WeeklyReport.monday(line.day());
+            Path f = dir.resolve(mon + "-corrected.txt");
+            if (!mon.isBefore(thisMonday) || java.nio.file.Files.exists(f)) continue;
+            var report = nz.co.ksktech.trader.history.WeeklyReport.build(line.day(), journal.readAll(), corrections,
+                    Path.of(cfg.dataDir()).resolve("reconcile").resolve("reconcile.csv"), smallCapMode ? "smallcap" : "orb", null,
+                    virtualLog.stats(mon, mon.plusDays(4)), cfg.risk().weeklyLossLimitUsd(), zone);
+            java.nio.file.Files.writeString(f, report.text() + "\n");
         }
     }
 
@@ -1462,7 +1507,8 @@ public class TradingEngine {
         try {
             String text = nz.co.ksktech.trader.history.WorseFills.text(
                     nz.co.ksktech.trader.history.WorseFills.paper(journal.readAll(), barHistory, zone),
-                    nz.co.ksktech.trader.history.WorseFills.virtual(virtualLog.rows(), barHistory, zone));
+                    nz.co.ksktech.trader.history.WorseFills.virtual(virtualLog.rows(), barHistory, zone),
+                    nz.co.ksktech.trader.history.WorseFills.notVerified(journal.readAll(), journal.corrections(), barHistory, zone));
             java.nio.file.Files.writeString(file, text + "\n");
             notifier.send(text);
         } catch (java.io.IOException | RuntimeException e) {
@@ -1584,13 +1630,13 @@ public class TradingEngine {
             BigDecimal equity = equityForReplay(today);
             List<nz.co.ksktech.trader.backtest.Backtester.DayReplay> bt = smallCapMode
                     ? replaySmallCap(today, equity) : List.of(replayOpeningRange(today, equity));
-            var paper = nz.co.ksktech.trader.reconcile.PaperDay.from(journal.readAll(), today, zone);
+            var paper = nz.co.ksktech.trader.reconcile.PaperDay.from(journal.corrected(), today, zone);
             var reconciler = new nz.co.ksktech.trader.reconcile.Reconciler(zone);
             var result = reconciler.compare(strategyName, bt, paper);
             var log = new nz.co.ksktech.trader.reconcile.ReconcileLog(
                     Path.of(cfg.dataDir()).resolve("reconcile").resolve("reconcile.csv"), zone);
             log.save(result);
-            String msg = reconciler.message(result, log.totals(strategyName));
+            String msg = reconciler.message(result, log.totals(strategyName, journal.corrections()));
             notifier.send(msg);
             return msg;
         } catch (RuntimeException e) {

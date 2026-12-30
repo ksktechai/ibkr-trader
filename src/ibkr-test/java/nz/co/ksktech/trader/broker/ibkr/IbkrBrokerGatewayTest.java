@@ -49,15 +49,15 @@ class IbkrBrokerGatewayTest {
     /** 24 Dec 2026: the third lookup of the day was refused, so a second buy would have been impossible. */
     @Test
     void theCashCanBeReadBeforeEveryBuy() {
-        for (int k = 0; k < 25; k++) assertThat(bot.account().settledCash()).isEqualByComparingTo("6301.70");
+        for (int k = 0; k < 25; k++) assertThat(bot.account().settledCash()).isEqualByComparingTo("5012.40");
         assertThat(ib.summariesPerConnection).containsExactly(1);
     }
 
     @Test
     void aChangedBalanceArrivesByItself() throws Exception {
         bot.account();
-        ib.cashChanges("6241.74");
-        eventually(() -> bot.account().settledCash().compareTo(new BigDecimal("6241.74")) == 0);
+        ib.cashChanges("4952.44");
+        eventually(() -> bot.account().settledCash().compareTo(new BigDecimal("4952.44")) == 0);
         assertThat(ib.summariesPerConnection).containsExactly(1);
     }
 
@@ -80,14 +80,14 @@ class IbkrBrokerGatewayTest {
             ib.drop();
             eventually(() -> !bot.isConnected());
             bot.connect();
-            assertThat(bot.account().settledCash()).isEqualByComparingTo("6301.70");
+            assertThat(bot.account().settledCash()).isEqualByComparingTo("5012.40");
         }
     }
 
     /** IBKR reports it in the account's own currency. */
     @Test
     void theDaysResultIsInUsd() {
-        assertThat(bot.realisedPnlToday()).isEqualByComparingTo("-59.96");
+        assertThat(bot.realisedPnlToday()).isEqualByComparingTo("-72.00");
     }
 
     private void buy461() throws Exception {

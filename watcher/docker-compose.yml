@@ -1,0 +1,42 @@
+# The independent watcher (docs/WATCHER.md). Its own project, network and storage. It sees the bots' files read-only, has no key,
+# no broker login and no access to Docker. Like this it sends nothing: it only writes down what it would have sent.
+# Messages are a second file with the keys, docker-compose.messages.yml, and need the owner's yes.
+name: taihoro-watcher
+
+services:
+  watcher:
+    build: .
+    image: taihoro-watcher
+    command: ["run"]
+    environment:
+      WATCHER_MESSAGES: "no"
+      WATCHER_ZONE: ${WATCHER_ZONE:-UTC}      # the clock in the messages, e.g. Asia/Kolkata
+    volumes:
+      - trader:/source/trader:ro
+      - tiger-collector:/source/tiger-collector:ro
+      - tiger-trader:/source/tiger-trader:ro
+      - crypto-forward:/source/crypto-forward:ro
+      - ./control:/control:ro                 # quiet times (watcher/quiet.sh)
+      - watcher-data:/own                     # the only place it can write to
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "java", "-Xmx32m", "-cp", "/app/watcher.jar", "nz.co.ksktech.watcher.Main", "healthy"]
+      interval: 2m
+      timeout: 20s
+      start_period: 2m
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+# The bots' own storages. "external": they must exist already, and "down -v" here can never delete them.
+volumes:
+  watcher-data:
+  trader: {external: true, name: "${WATCHER_BOTS:-taihoro-trader}_trader-data"}
+  tiger-collector: {external: true, name: "${WATCHER_BOTS:-taihoro-trader}_tiger-data"}
+  tiger-trader: {external: true, name: "${WATCHER_BOTS:-taihoro-trader}_tiger-trader-data"}
+  crypto-forward: {external: true, name: "${WATCHER_C2:-taihoro-crypto-forward}_crypto-forward-data"}

@@ -409,3 +409,15 @@ the docs and tests.
 Selling put spreads wins most of the time and loses more when it loses: a few weeks of paper wins prove little. The
 plan stays: paper for 2-3 months, compare with a backtest on the collected option chains, and only then talk about
 real money. Personal experiment, not financial advice.
+
+## "Still here"
+
+Every minute, day and night, the trader writes `heartbeat.txt` in its data folder: when its last round began and ended, when the last check went well, how many spreads are open, and whether it is
+halted. It does so with no spread open too, so something outside can tell quiet from stuck. The trader never reads the file, and if it can't be written, trading goes on and the log says so once. No price,
+strike or amount is in it.
+
+A spread that is only being settled, or whose long put has no buyer and is left to expire, isn't under `open` but in a line of its own (`ending`): nobody asks for its price any more.
+
+**Prices are shown apart from being alive.** For each open spread it says when its own two options last had a usable bid and ask in the trader's own check (`open_prices`), and when one of those four prices
+last changed (`open_moved`). Empty answers, other stocks and the looks of the exit and premium studies don't count. How old Tiger's quotes are stays `unknown`: its times belong to trades and mid prices
+and prove nothing about a quote.

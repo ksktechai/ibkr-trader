@@ -122,7 +122,7 @@ public final class VirtualLog {
 
     /** One saved line. Without a signal only the symbol is set; without a fill {@code reason}, {@code fees} and {@code pnl} are null. */
     public record Row(LocalDate day, String symbol, java.time.LocalTime signalAt, BigDecimal stop, BigDecimal target, long quantity,
-                      String reason, BigDecimal fees, BigDecimal pnl) {
+                      String reason, BigDecimal fees, BigDecimal pnl, java.time.LocalTime firstSeen, BigDecimal limit) {
     }
 
     /** Every line of every saved day, oldest day first. */
@@ -138,7 +138,8 @@ public final class VirtualLog {
                     boolean signal = !c[4].isEmpty(), filled = signal && "yes".equals(c[9]);
                     out.add(new Row(day, c[0], signal ? java.time.LocalTime.parse(c[4]) : null, signal ? new BigDecimal(c[6]) : null,
                             signal ? new BigDecimal(c[7]) : null, signal ? Long.parseLong(c[8]) : 0, filled ? c[14] : null,
-                            filled ? new BigDecimal(c[15]) : null, filled ? new BigDecimal(c[16]) : null));
+                            filled ? new BigDecimal(c[15]) : null, filled ? new BigDecimal(c[16]) : null,
+                            java.time.LocalTime.parse(c[2]), signal ? new BigDecimal(c[5]) : null));
                 }
             }
         } catch (IOException e) {

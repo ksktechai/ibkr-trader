@@ -1,0 +1,10 @@
+# Switches the messages on, after the silent week and the owner's yes (docs/WATCHER.md). Use it together with docker-compose.yml.
+# The watcher's own Telegram bot and its own check at Healthchecks.io: never the trading bot's.
+services:
+  watcher:
+    environment:
+      WATCHER_MESSAGES: "yes"
+      WATCHER_CHAT_ID: ${TELEGRAM_CHAT_ID:?}
+    volumes:
+      - {type: bind, source: ../secrets/watcher_telegram_token.txt, target: /run/keys/watcher_telegram_token.txt, read_only: true, bind: {create_host_path: false}}
+      - {type: bind, source: ../secrets/watcher_healthchecks_url.txt, target: /run/keys/watcher_healthchecks_url.txt, read_only: true, bind: {create_host_path: false}}

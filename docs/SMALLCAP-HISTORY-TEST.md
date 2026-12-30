@@ -1,5 +1,7 @@
 # Small-cap history test: did the rules ever work? (registered, not run)
 
+**Amended on 29 December 2026, before the first result: how orders are filled ([amendment 1](STUDY-AMENDMENT-1.md)). The text below is the original registration, unchanged. Its pass marks stand.**
+
 **Written on 26 December 2026, before any old price was seen or any code was written.** The free account exists since that day; no price is downloaded before this plan
 is merged. Idea 14 from the [ideas list](IDEAS.md). Nothing in the bot changes for this test.
 

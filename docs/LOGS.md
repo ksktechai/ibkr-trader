@@ -11,6 +11,11 @@ Run everything from the project folder. **Ctrl+C stops watching.** It closes onl
 | Tiger bot | `docker compose --profile tiger-trader logs -f --tail 50 tiger-trader` |
 | Tiger price collector | `docker compose --profile tiger logs -f --tail 50 tiger-collector` |
 | Backup | `docker compose --profile backup logs -f --tail 50 backup` |
+| "I'm here" | `docker compose --profile im-here logs -f --tail 50 im-here` |
+| Fill check | `docker compose -f fill-check/docker-compose.yml logs -f --tail 50`, its report: `fill-check/now.sh` |
+| Watcher | `watcher/status.sh` |
+| Crypto simulator | `crypto-forward/status.sh` |
+| Price download | `scripts/prices.sh logs` |
 
 `-f` keeps showing new lines as they come in. `--tail 50` starts with the last 50; without it you get the whole log first.
 

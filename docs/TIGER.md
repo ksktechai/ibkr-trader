@@ -93,8 +93,17 @@ A good result ends with `CHECK OK` and looks like this (prices will differ):
 docker compose --profile tiger up -d tiger-collector
 ```
 
-That's it. It waits for 15:30 New York time each weekday, saves the snapshot and goes back to sleep. It restarts by
-itself after a reboot, like the trader. A plain `docker compose up -d` does **not** start it; it only runs with
+That's it. It looks at the clock every 30 seconds and saves each snapshot at its time. It restarts by itself after a reboot, like the trader.
+
+- **The computer slept or was off:** a same-day snapshot is still taken up to 10 minutes late, the daily one up to 25 minutes. After that it isn't taken, because its prices belong to another
+  moment. You get one WARNING that names what is missing, also for whole days, up to a week back.
+- **Nothing is taken twice.** What was done is written to `/app/data/snapshots/DATE.csv`, one line per symbol. After a restart only the missing symbols are asked for. A file that is there without its line (the power went in between) counts as taken. A line cut off by a
+  crash is set aside in `DATE.csv.cut-off`.
+- **A missed snapshot is always told**, also when the next one is due at that moment, and also after a crash. Telegram itself can fail: the independent watcher looks at the same records.
+- **File names** of same-day snapshots carry the planned time, e.g. `SPY-1030.csv`. When it was really taken stands in every row (`snapshot_ny`).
+- `/app/data/snapshots/plan.csv` says what is planned, written at every start. It holds no secret.
+- Before 29 December 2026 it waited in one go until the next snapshot. That wait stood still while the computer slept: on 28 December 10:30 and 11:00 were lost, and 13:00 came at 14:02.
+ A plain `docker compose up -d` does **not** start it; it only runs with
 `--profile tiger`.
 
 If Telegram is set up for the trader, you get one line after each snapshot:

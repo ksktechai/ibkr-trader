@@ -13,7 +13,7 @@ flowchart TB
             ibkr["<b>IBKR adapter</b><br/>TWS API client"]:::io
             guard["<b>Risk guard</b><br/>checks every order"]:::safety
             disk[("<b>data/</b> volume<br/>journal, pause flag, candidates,<br/>scans, minute history, virtual<br/>trades, comparisons, weekly")]:::state
-            tg["<b>Telegram notifier</b><br/>alerts + 5 commands"]:::io
+            tg["<b>Telegram notifier</b><br/>alerts + 6 commands"]:::io
             health["<b>Health page</b><br/>running and<br/>connected to IBKR?"]:::io
             engine --> ibkr
             engine --> guard
@@ -26,8 +26,8 @@ flowchart TB
         end
         subgraph tigerbox["<b>Tiger options</b> · optional, 2 containers"]
             direction TB
-            tc["<b>tiger-collector</b><br/>option chains, 13 symbols<br/>15:30 NY · read-only,<br/>no order code,<br/>warns on missing symbols"]:::logic
-            tt["<b>tiger-trader</b><br/>put spreads on SPY, QQQ, IWM<br/>monthly (30-45 day) + same-day<br/>PAPER only · watchdog"]:::logic
+            tc["<b>tiger-collector</b><br/>option chains: SPY, QQQ, IWM<br/>4 times a day, all 13 symbols<br/>15:30 NY · read-only,<br/>no order code,<br/>says every missed snapshot"]:::logic
+            tt["<b>tiger-trader</b><br/>put spreads on SPY, QQQ, IWM<br/>monthly (30-45 day) + same-day<br/>(off unless switched on)<br/>PAPER only · watchdog"]:::logic
             tpaper["<b>Paper check</b><br/>refuses a real account"]:::safety
             tdisk[("<b>option chains,</b><br/>trades.csv, state")]:::state
             tc --- tdisk
@@ -36,6 +36,7 @@ flowchart TB
         end
         bk["<b>backup container</b> · optional<br/>reads all bots' data, once per<br/>trading day · no broker keys"]:::logic
         ih["<b>im-here container</b> · optional<br/>asks the IBKR bot every 5 minutes,<br/>says I'm here if it is well<br/>no broker keys"]:::logic
+        ap["<b>Programs of their own</b> · optional<br/>fill check and watcher<br/>read the bots' data,<br/>C2 simulator and price<br/>download stay apart<br/>no order code: diagram 18"]:::logic
     end
     subgraph net["<b>Internet</b>"]
         direction LR
@@ -55,6 +56,7 @@ flowchart TB
     tgcloud <==> you
     disk -. "read-only" .-> bk
     tdisk -. "read-only" .-> bk
+    disk -. "read-only" .-> ap
     bk == "HTTPS" ==> gdrive
     bk -- "one line a day" --> tgcloud
     health <-- "question + answer" --> ih

@@ -36,6 +36,9 @@ pictures: [docs/BACKUP.md](docs/BACKUP.md).
 **Warned when the bot goes silent (optional):** a small helper lets Healthchecks.io warn you when the computer sleeps, is off, or the
 IBKR bot is down or disconnected: [docs/IM-HERE.md](docs/IM-HERE.md).
 
+**Were the paper fills possible? (optional)** After the close, a separate program compares every small-cap paper fill with the real market: [docs/FILL-CHECK.md](docs/FILL-CHECK.md).
+**The week on one page:** `scripts/weekly-page.sh` ([docs/WEEKLY-PAGE.md](docs/WEEKLY-PAGE.md)). **A watcher (optional)** notices when a bot is stuck: [docs/WATCHER.md](docs/WATCHER.md).
+
 **Is everything working?** Run `scripts/check.sh`: every read-only check in one go, with a pass/fail summary ([details](docs/GETTING_STARTED.md#checking-everything-with-one-command)).
 
 **Setting up your own copy?** Start with **[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md)**: step by step, with a check

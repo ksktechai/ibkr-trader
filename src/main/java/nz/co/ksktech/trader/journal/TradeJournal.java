@@ -167,18 +167,39 @@ public final class TradeJournal {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    /** Sum of DAY_SUMMARY P&amp;L in the ISO week containing {@code now}. */
+    /** Corrections to the records; none if the file isn't there. */
+    public Corrections corrections() {
+        return Corrections.load(file.resolveSibling(Corrections.FILE));
+    }
+
+    /** Every event, with corrected day results. For reports; the engine works on {@link #readAll()}. */
+    public List<JournalEvent> corrected() {
+        return corrections().apply(readAll(), zone);
+    }
+
+    /**
+     * Sum of DAY_SUMMARY P&amp;L in the ISO week containing {@code now}, for the weekly loss limit. A correction can only make a loss bigger here: writing
+     * one can never give the bot more room to trade.
+     */
     public BigDecimal weekRealised(Instant now) {
         LocalDate today = now.atZone(zone).toLocalDate();
         int week = today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
         int year = today.get(IsoFields.WEEK_BASED_YEAR);
+        Corrections c;
+        try {
+            c = corrections();
+        } catch (RuntimeException e) {   // a report file must never stop the bot from selling or counting
+            LOG.warnf("the weekly limit uses the recorded results only: %s", e.getMessage());
+            c = Corrections.NONE;
+        }
+        Corrections corrections = c;
         return readAll().stream()
                 .filter(e -> e.type() == JournalEvent.Type.DAY_SUMMARY && e.pnl() != null)
                 .filter(e -> {
                     LocalDate d = e.time().atZone(zone).toLocalDate();
                     return d.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR) == week && d.get(IsoFields.WEEK_BASED_YEAR) == year;
                 })
-                .map(JournalEvent::pnl)
+                .map(e -> e.pnl().min(corrections.result(e.time().atZone(zone).toLocalDate(), e.pnl())))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }

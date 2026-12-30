@@ -47,8 +47,12 @@ public final class ReconcileLog {
         }
     }
 
-    /** Totals over every saved day of one strategy. */
     public synchronized Reconciler.Totals totals(String strategy) {
+        return totals(strategy, nz.co.ksktech.trader.journal.Corrections.NONE);
+    }
+
+    /** Totals over every saved day of one strategy, with corrected paper results. The rows stay as they were saved. */
+    public synchronized Reconciler.Totals totals(String strategy, nz.co.ksktech.trader.journal.Corrections corrections) {
         int days = 0, agree = 0;
         BigDecimal bt = BigDecimal.ZERO, paper = BigDecimal.ZERO;
         try {
@@ -60,7 +64,7 @@ public final class ReconcileLog {
                 days++;
                 if (Reconciler.Verdict.valueOf(f[2]).agrees()) agree++;
                 bt = bt.add(new BigDecimal(f[9]));
-                paper = paper.add(new BigDecimal(f[16]));
+                paper = paper.add(corrections.result(LocalDate.parse(f[0]), new BigDecimal(f[16])));
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);

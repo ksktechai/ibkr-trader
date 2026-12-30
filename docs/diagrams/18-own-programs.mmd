@@ -1,0 +1,43 @@
+---
+config:
+  layout: elk
+  elk:
+    nodePlacementStrategy: BRANDES_KOEPF
+---
+flowchart LR
+    fc["<b>fill-check</b><br/>weekdays 18:20 NY<br/>were the small-cap paper<br/>fills possible?"]:::logic
+    w["<b>watcher</b><br/>looks all day: was the work<br/>done, are prices fresh?<br/>first week: sends nothing"]:::logic
+    wp["<b>scripts/weekly-page.sh</b><br/>started by you, once a week<br/>profit after costs, progress,<br/>what needs you"]:::io
+    c2["<b>crypto-forward</b> (C2)<br/>one decision a day, 00:00 UTC<br/>32 invented accounts,<br/>simulation only"]:::logic
+    pd["<b>price-download</b><br/>started by you<br/>old prices for the<br/>small-cap history test"]:::logic
+    bots[("<b>The bots' data</b><br/>journal, trades.csv,<br/>snapshots, heartbeat")]:::state
+    frep[("<b>its own storage</b><br/>report.txt")]:::state
+    wrep[("<b>its own storage</b><br/>what it saw")]:::state
+    cj[("<b>its own storage</b><br/>journal.jsonl")]:::state
+    pf[("<b>a folder outside</b><br/>every Git repository")]:::state
+    page["<b>reports/weekly/</b><br/>one page"]:::state
+    gw["<b>IB Gateway → IBKR</b><br/>executions, quotes, trades"]:::ext
+    nq["<b>Nasdaq</b><br/>trading halts"]:::ext
+    kr["<b>Kraken, Binance</b><br/>public prices"]:::ext
+    ma["<b>Massive, SEC</b><br/>old prices,<br/>share counts"]:::ext
+
+    bots -. "read-only" .-> fc
+    bots -. "read-only" .-> w
+    bots -. "read-only" .-> wp
+    gw --> fc
+    nq --> fc
+    kr --> c2
+    ma --> pd
+    fc --> frep
+    w --> wrep
+    c2 --> cj
+    pd --> pf
+    wp --> page
+    frep -.-> wp
+    cj -.-> wp
+    cj -.-> w
+
+    classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef io fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111
+    classDef state fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111,stroke-dasharray:8 5
+    classDef ext fill:#F7931E,stroke:#111111,stroke-width:3px,color:#111111

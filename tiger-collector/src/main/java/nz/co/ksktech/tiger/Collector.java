@@ -33,8 +33,13 @@ public final class Collector {
     }
 
     public List<Result> run(List<String> symbols, Instant now) {
+        return run(symbols, now, r -> { });
+    }
+
+    /** As above; {@code each} is called after every symbol, so that a restart knows what is done. */
+    public List<Result> run(List<String> symbols, Instant now, Consumer<Result> each) {
         LocalDate today = now.atZone(zone).toLocalDate();
-        List<Result> out = new ArrayList<>();
+        List<Result> out = reporting(each);
         for (String symbol : symbols) {
             try {
                 OptionSource.Spot spot = source.spot(symbol);
@@ -65,9 +70,18 @@ public final class Collector {
      * only if a call is refused.
      */
     public List<Result> runSameDay(List<String> symbols, Instant now) {
+        return runSameDay(symbols, now, r -> { });
+    }
+
+    public List<Result> runSameDay(List<String> symbols, Instant now, Consumer<Result> each) {
+        return runSameDay(symbols, now.atZone(zone).toLocalTime(), now, each);
+    }
+
+    /** The file is named after the planned time, so it is found again after a crash. When it was really taken stands in every row. */
+    public List<Result> runSameDay(List<String> symbols, java.time.LocalTime planned, Instant now, Consumer<Result> each) {
         LocalDate today = now.atZone(zone).toLocalDate();
-        String hhmm = String.format("%02d%02d", now.atZone(zone).getHour(), now.atZone(zone).getMinute());
-        List<Result> out = new ArrayList<>();
+        String hhmm = SnapshotWriter.hhmm(planned);
+        List<Result> out = reporting(each);
         for (String symbol : symbols) {
             try {
                 OptionSource.Spot spot = source.spot(symbol);
@@ -93,6 +107,17 @@ public final class Collector {
                     String.join("; ", failed.stream().map(r -> r.symbol() + " " + r.outcome()).toList())));
         }
         return out;
+    }
+
+    private static List<Result> reporting(Consumer<Result> each) {
+        return new ArrayList<>() {
+            @Override
+            public boolean add(Result r) {
+                super.add(r);
+                each.accept(r);
+                return true;
+            }
+        };
     }
 
     static String message(LocalDate day, List<Result> results) {

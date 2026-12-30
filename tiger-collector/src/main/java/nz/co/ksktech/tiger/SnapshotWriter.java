@@ -39,6 +39,15 @@ public final class SnapshotWriter {
         return dir.resolve(day.toString()).resolve("intraday").resolve(symbol + "-" + hhmm + ".csv");
     }
 
+    static String hhmm(java.time.LocalTime t) {
+        return String.format("%02d%02d", t.getHour(), t.getMinute());
+    }
+
+    /** Is a planned snapshot's file there? It gets its name only when it is complete. */
+    public boolean has(LocalDate day, java.time.LocalTime planned, boolean daily, String symbol) {
+        return Files.exists(daily ? file(day, symbol) : intradayFile(day, symbol, hhmm(planned)));
+    }
+
     public void write(LocalDate day, String symbol, double spot, boolean delayedSpot, Instant at,
                       List<OptionQuote> quotes) {
         write(file(day, symbol), day, symbol, spot, delayedSpot, at, quotes);

@@ -24,7 +24,8 @@ flowchart TB
         i["<b>16:30</b><br/>Save minute bars of every<br/>scanned stock, then<br/>virtual trades"]:::io
         j["<b>Fri 16:40</b><br/>The week in<br/>one message"]:::io
         bk["<b>18:00 · optional</b><br/>Backup of everything<br/>to Google Drive"]:::io
-        sc --> g --> h --> i --> j --> bk
+        fc["<b>18:20 · optional</b><br/>Fill check: were the paper<br/>fills possible?"]:::io
+        sc --> g --> h --> i --> j --> bk --> fc
     end
     am --> pm --> after
     classDef logic fill:#FFFFFF,stroke:#111111,stroke-width:3px,color:#111111

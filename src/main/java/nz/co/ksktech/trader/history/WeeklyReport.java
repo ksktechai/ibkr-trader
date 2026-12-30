@@ -1,5 +1,6 @@
 package nz.co.ksktech.trader.history;
 
+import nz.co.ksktech.trader.journal.Corrections;
 import nz.co.ksktech.trader.journal.JournalEvent;
 import nz.co.ksktech.trader.reconcile.PaperDay;
 import nz.co.ksktech.trader.reconcile.Reconciler;
@@ -43,6 +44,15 @@ public final class WeeklyReport {
     public static Report build(LocalDate anyDayOfWeek, List<JournalEvent> journal, Path reconcileCsv, String strategy,
                                ScanStats scans, VirtualLog.Stats virtual, BigDecimal weeklyLossLimit,
                                ZoneId zone) {
+        return build(anyDayOfWeek, journal, Corrections.NONE, reconcileCsv, strategy, scans, virtual, weeklyLossLimit, zone);
+    }
+
+    /** {@code journal} as recorded; the corrections are applied here, to the day results and to the saved comparison. */
+    public static Report build(LocalDate anyDayOfWeek, List<JournalEvent> recorded, Corrections corrections, Path reconcileCsv,
+                               String strategy, ScanStats scans, VirtualLog.Stats virtual, BigDecimal weeklyLossLimit,
+                               ZoneId zone) {
+        List<JournalEvent> journal = corrections.apply(recorded, zone);
+        List<String> notes = new java.util.ArrayList<>();
         LocalDate mon = monday(anyDayOfWeek);
         LocalDate fri = mon.plusDays(4);
         int days = 0, orders = 0, filled = 0, wins = 0, losses = 0, stops = 0;
@@ -52,6 +62,12 @@ public final class WeeklyReport {
             PaperDay p = PaperDay.from(journal, d, zone);
             if (p.trades().isEmpty() && p.realised() == null) continue;
             days++;
+            for (PaperDay.Trade t : p.trades()) if (t.fillPrice() != null && corrections.unverified(d, t.symbol())) {
+                notes.add("Not verified: %s on %s (%s USD). The figures above contain it.".formatted(t.symbol(), d, t.estimatedPnl() == null ? "?" : money(t.estimatedPnl())));
+            }
+            for (Corrections.Line l : corrections.results()) if (l.day().equals(d)) {
+                notes.add("Corrected: %s was %s, is %s USD (%s).".formatted(d, money(l.was()), money(l.is()), l.reason()));
+            }
             if (p.realised() != null) realised = realised.add(p.realised());
             for (PaperDay.Trade t : p.trades()) {
                 orders++;
@@ -87,7 +103,7 @@ public final class WeeklyReport {
                         // a verdict from an older version: counted, not as agreeing
                     }
                     bt = bt.add(new BigDecimal(f[9]));
-                    paper = paper.add(new BigDecimal(f[16]));
+                    paper = paper.add(corrections.result(d, new BigDecimal(f[16])));
                 }
             }
         } catch (IOException e) {
@@ -95,6 +111,13 @@ public final class WeeklyReport {
         }
         String text = text(mon, fri, strategy, days, orders, filled, wins, losses, realised, estimated, stops, stopSlip,
                 entryBetter, compared, agree, bt, paper, scans, virtual, weeklyLossLimit);
+        BigDecimal guard = guard(recorded, corrections, mon, zone);
+        if (weeklyLossLimit != null && guard.compareTo(realised) != 0) {
+            // The corrected result and what the limit counts are two different figures: the limit never gets looser through a correction.
+            text = text.substring(0, text.indexOf("Weekly loss limit:")) + "Weekly loss limit: the bot counts %s of -%s USD. That is a cautious count with the old figure, not a loss: the result is %s USD."
+                    .formatted(money(guard.min(BigDecimal.ZERO)), weeklyLossLimit.stripTrailingZeros().toPlainString(), money(realised));
+        }
+        if (!notes.isEmpty()) text += "\n" + String.join("\n", notes);
         return new Report(mon, days, orders, filled, wins, losses, realised, estimated, stops, stopSlip, entryBetter,
                 compared, agree, bt, paper, text);
     }
@@ -132,6 +155,13 @@ public final class WeeklyReport {
         if (limit != null) sb.append("Weekly loss limit: %s of -%s USD used".formatted(money(realised.min(BigDecimal.ZERO)),
                 limit.stripTrailingZeros().toPlainString()));
         return sb.toString().strip();
+    }
+
+    /** What {@code TradeJournal.weekRealised} counts for this week: per day the worse of the recorded and the corrected result. */
+    private static BigDecimal guard(List<JournalEvent> recorded, Corrections corrections, LocalDate monday, ZoneId zone) {
+        return recorded.stream().filter(e -> e.type() == JournalEvent.Type.DAY_SUMMARY && e.pnl() != null)
+                .filter(e -> monday(e.time().atZone(zone).toLocalDate()).equals(monday))
+                .map(e -> e.pnl().min(corrections.result(e.time().atZone(zone).toLocalDate(), e.pnl()))).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static String plain(BigDecimal v) {

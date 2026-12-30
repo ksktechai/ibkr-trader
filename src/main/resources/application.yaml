@@ -81,6 +81,10 @@ trader:
     per-share: 0.005
     minimum-per-order: 1.00
     max-pct-of-trade-value: 0.01
+  real-size:                  # weekly report only: the small caps in a small account of its own. Off while empty
+    start-usd: ${TRADER_REAL_SIZE_START_USD:}
+    risk-usd: ${TRADER_REAL_SIZE_RISK_USD:}
+    data-usd-by-month: ${TRADER_REAL_SIZE_DATA_USD_BY_MONTH:}
   telegram:
     token-file: ${TELEGRAM_TOKEN_FILE:}
     chat-id: ${TELEGRAM_CHAT_ID:}

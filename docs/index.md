@@ -34,7 +34,7 @@ Interactive Brokers and Tiger Brokers, writes down everything it does, and check
 
 - **[Architecture and diagrams](ARCHITECTURE.md)**
 
-    Sixteen pictures of how it all fits together.
+    Eighteen pictures of how it all fits together.
 
 </div>
 
@@ -51,6 +51,11 @@ Interactive Brokers and Tiger Brokers, writes down everything it does, and check
 | `tiger-trader` | Trades options spreads at Tiger Brokers (paper), optional |
 | `tiger-collector` | Saves option prices for research, never trades, optional |
 | `backup` | Copies everything to your own Google Drive once per trading day, optional |
+| `im-here` | Lets an outside service warn you when the bot goes silent, optional |
+| `fill-check` | Checks after the close whether the paper fills were possible, optional |
+| `watcher` | Looks at what the bots leave behind and notices when one is stuck, optional |
+| `crypto-forward` | Simulates one crypto rule with invented money, optional |
+| `price-download` | Fetches old stock prices for a test, then ends, optional |
 
 ## How it stays careful
 

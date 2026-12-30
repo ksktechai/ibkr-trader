@@ -1,5 +1,7 @@
 # Random-entry test: does the breakout signal add anything? (registered, not run)
 
+**Amended on 29 December 2026, before the first result: how orders are filled ([amendment 1](STUDY-AMENDMENT-1.md)). The text below is the original registration, unchanged. Its pass marks stand.**
+
 **Written on 24 December 2026, before any random entry was tried.** The idea is from a Reddit reply: someone kept a strategy's exits, replaced its
 entries with random minutes, and the random ones did better. Its signals were adding nothing. Nothing in the bot changes for this test.
 

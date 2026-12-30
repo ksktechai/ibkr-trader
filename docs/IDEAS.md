@@ -328,6 +328,42 @@ exact case can't happen to us: our stop is a plain one, works in normal hours on
 refused stop gives a message at once, and a check every 5 minutes sends `ALERT NO STOP` when one is missing. But then the bot only waits, and the shares have no stop until it sells
 before the close. We haven't seen this happen. On paper that is acceptable; with real money it isn't: idea 25.
 
+## 2026-12-29: selling same-day options, and trading inside the price gap
+
+**Source:** five Reddit threads, read in part (22 to 151 comments each). The numbers are the readers' own; we have not repeated them.
+
+**Selling same-day options** ([thread](https://www.reddit.com/r/options/comments/1yh8ney/)). The author sells an at-the-money option on QQQ, follows a moving average and
+switches sides when the price crosses it. A few weeks went very well. Then readers tested it:
+
+| Tested by a reader | Result |
+|---|---|
+| His rule on QQQ since 2022, with real buying and selling prices | A profit before costs, about zero after them |
+| His rule on the S&P 500 index, 6 years, nearly 20,000 trades | About zero before costs, a loss after them |
+| Same-day spreads on the S&P 500 index, 600 days, held to the close. **The closest to ours** | 85% to 94% won, but only 0.1% to 0.4% of the money set aside per trade. Two of five years flat or negative |
+
+So our same-day strategy stays off, as decided on 24 December.
+
+**Trading inside the price gap** ([thread](https://www.reddit.com/r/Daytrading/comments/1yjzhjh/)). Buy an option just above the bid, sell just below the ask, many times a day. The
+author reports USD 141 a day per account of 2,000 dollars. That is 62 "account-days" on 8 accounts, many of them on the same days, and he sells the app. **Not adopted:**
+
+- Tiger's minimum fee is about USD 6 to buy and sell one contract, so a trade must gain about 6 cents a share before it earns anything.
+- Paper can't show whether such orders would fill, or fill mostly when the price is about to turn against us.
+- He warns that many small orders can get an account flagged, and that his own profit is shrinking.
+
+Worth another look only with much lower fees and real fill data.
+
+**Also on 29 December: [the same author again](https://www.reddit.com/r/ai_trading/comments/1yw54i5/)**, with 19 of its 27 comments. His bot made USD 312 per account in one day, against 170 before. That is one
+day, with bigger trades and several changes at once, so he can't tell what helped. His 147 account-days are 28 trading days, and only closed trades count. He earns about USD 2 per round trip after his fees; with Tiger's
+minimum fee of about USD 6 per round trip the same trades would lose money. Still not adopted. His
+[ten prompts for turning rules into a bot](https://claude.ai/artifact/Sj8vo75pfuM6jVHMq2numS) are a good checklist. We do nearly all of it already; one thing is missing: idea 26.
+
+**The other three:** one seller of weekly puts and calls on SPY made 17.5% in a year in which the S&P 500 made 21.2%
+([thread](https://www.reddit.com/r/Optionswheel/comments/1uhanuk/)). [Another reader](https://www.reddit.com/r/options/comments/1xs0cmo/) counts weeks instead of trades, because
+trades that expire in the same week are really one bet: his 158 trades were 9 weeks. Our options tests already need a number of weeks too. The
+[last one](https://www.reddit.com/r/optionstrading/comments/1ygungt/) had opinions only.
+
+**Verdict: no rule change. One idea parked, a document only: 26.**
+
 ## Feature list
 
 Idea 17 is at the top because it came first; it is built.
@@ -355,10 +391,11 @@ Idea 17 is at the top because it came first; it is built.
 | 19 | **Money moved in or out is not profit or loss** | The [stop rules](STOP-RULES.md) count from the start of the account. A deposit would hide a loss, a withdrawal would look like one | No. It keeps idea 16 correct once the bot enforces it | Small to medium | Together with enforcing idea 16 |
 | 20 | **Say so when a stock we hold seems halted**: "ABC has stopped trading, your stop is waiting", and again when it trades | Small caps halt often, and a stop can fill far below its price afterwards. Today the bot only writes likely halts in a log | No, message only | Small to medium | Before real money |
 | 21 | **Show the worst open loss in the Friday scorecard**, beside the fall counted on closed trades | A spread can be deep in the red and recover, and today the scorecard doesn't show it | No, message only. The scorecard's pass marks stay as they are | Small: the exit study already saves the worst price of each spread | When the options scorecard is next worked on |
-| 22 | **Small-cap results at the real size.** The worse-fills report also works out the same trades at the risk per trade planned for real money, with IBKR's minimum fee. A profit at that size becomes one more condition in the [stop rules](STOP-RULES.md) before real money | The minimum fee weighs much more on a small trade, so a profit on paper may be gone at the real size | No, report only. The extra condition can only make passing harder | Small | Soon: the method must be fixed before there are many trades |
+| 22 | **Small-cap results at the real size** (built December 2026: a weekly report of its own, off until you set your amounts). It works out the same trades at the risk per trade planned for real money, with IBKR's minimum fee. A profit at that size becomes one more condition in the [stop rules](STOP-RULES.md) before real money | The minimum fee weighs much more on a small trade, so a profit on paper may be gone at the real size | No, report only. The extra condition can only make passing harder | Small | Soon: the method must be fixed before there are many trades |
 | 23 | **Written rules for adding money**, beside the stop rules: the earliest date, how many real trades, how close real fills must be to paper, how big one step may be, and never after a loss. Results far **better** than the test are no reason to add either: the test then no longer describes what is happening | Without them, the first good weeks decide how much goes in, and that is when people add too much | No. Only a page, with the owner's numbers | Small to write | Before real money |
 | 24 | **Two questions for the finished small-cap trades.** (1) Did trades whose stop was cut to 6% do worse than the rest? (2) Did stocks that had already traded more shares than the company has, before we bought, do worse? | Both may be weak spots, and the saved data can show it | No, report only. An answer is a clue to test on new data, never a rule straight away | Small to medium | After 100 closed trades, and after the two registered tests are judged |
 | 25 | **Protect the shares when their stop is gone.** After `ALERT NO STOP` the bot places a new stop or sells, instead of only saying so | At night in India, or while the owner travels, nobody may read the message in time | Yes, it sends a real order, only to protect or sell shares the bot already holds. It never buys | Medium | Before real money |
+| 26 | **A numbered list of all trading rules**, each with the code that follows it and the test that proves it | The rules are spread over several guides, so nobody can check on one page that every rule is built and tested, or that the code does nothing extra | No, a document only | Medium | Before real money |
 
 **Note on 17.** The private address is a secret: whoever has it can fake "I'm here". It goes into `secrets/`, never into a log or a repository. Alerts only around trading hours, so an
 evening without internet wakes nobody. If the service itself is down, a silence can be missed: the stop-loss at IBKR stays the real protection.
@@ -400,6 +437,8 @@ already does for delta.
 | Covered calls on shares we own | The bot doesn't hold shares for the long term |
 | Raising the day's stop as profit grows, or pausing after some losses in a row (PnL Enforcer) | Both change how the strategy trades. They would need a test of their own, and the registered tests must not change |
 | Buying more as the price falls (grid, martingale) | Many small wins, then one loss that can take the account. Our bots never add to a losing trade |
+| Buying and selling options inside the price gap, many times a day | Fees per order are too high for it, paper can't show the real fills, and brokers may flag it |
+| Selling at-the-money options that expire the same day | About zero after costs in two readers' tests, and with no insurance put the loss has no limit |
 | Screen locks, sirens and spoken warnings (PnL Enforcer) | Made for people who click the orders themselves |
 
 ## How an idea moves on

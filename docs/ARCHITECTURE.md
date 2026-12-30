@@ -1,6 +1,6 @@
 # Architecture
 
-Seventeen diagrams, each small enough to read at a glance. Images are rendered from the Mermaid sources in
+Eighteen diagrams, each small enough to read at a glance. Images are rendered from the Mermaid sources in
 [`diagrams/`](diagrams/) (see "Editing" at the bottom).
 
 **Colour key:** white = our own parts · black = safety · orange = outside systems · dashed outline = stored data
@@ -11,13 +11,13 @@ and groups. In sequence diagrams the numbered circles give the order of steps.
 ## 1. System overview
 What runs where. Nothing is exposed to the internet; the bot reaches IBKR only through the gateway container.
 
-<img src="diagrams/1-overview.png" width="900" alt="System overview: trader, IB Gateway, two optional Tiger containers and the optional backup and im-here containers on the Mac mini; outside: IBKR, Tiger Brokers, Telegram, Google Drive and Healthchecks.io">
+<img src="diagrams/1-overview.png" width="900" alt="System overview: trader, IB Gateway, two optional Tiger containers the optional backup and im-here containers, and the programs of their own (diagram 18) on the Mac mini; outside: IBKR, Tiger Brokers, Telegram, Google Drive and Healthchecks.io">
 
 ## 2. A trading day at a glance
 New York times. 09:30 New York = 20:00 India = 03:30 New Zealand (NZ summer). Every step in IST, both strategies:
 [SCHEDULE.md](SCHEDULE.md).
 
-<img src="diagrams/2-day-at-a-glance.png" width="900" alt="Trading day at a glance: morning preparation and entries, holding, optional Tiger monthly and same-day spreads, the 15:30 Tiger snapshot, 15:50 close, 16:10 summary, then read-only learning jobs: Friday 16:10 options scorecard, 16:15 movers, 16:20 paper vs backtest, 16:30 history and virtual trades, Friday weekly, 18:00 optional backup to Google Drive">
+<img src="diagrams/2-day-at-a-glance.png" width="900" alt="Trading day at a glance: morning preparation and entries, holding, optional Tiger monthly and same-day spreads, the 15:30 Tiger snapshot, 15:50 close, 16:10 summary, then read-only learning jobs: Friday 16:10 options scorecard, 16:15 movers, 16:20 paper vs backtest, 16:30 history and virtual trades, Friday weekly, 18:00 optional backup to Google Drive, 18:20 optional fill check">
 
 ## 3. 09:20: preparing the day
 The bot loads yesterday's high, low and close, and how much normally trades in the first 5 minutes (opening-range
@@ -44,7 +44,7 @@ even if the bot or the home lab goes down.
 <img src="diagrams/6-safety-path.png" width="699" alt="Safety path">
 
 ## 7. Telegram commands
-Only your chat ID is obeyed. Commands: `/status`, `/cash`, `/pause`, `/resume`, `/compare`. None can place an order.
+Only your chat ID is obeyed. Commands: `/status`, `/cash`, `/pause`, `/resume`, `/compare`, `/week`. None can place an order.
 
 <img src="diagrams/7-telegram.png" width="780" alt="Telegram command sequence">
 
@@ -94,10 +94,11 @@ The research run (`RESEARCH=true`, [RESEARCH.md](RESEARCH.md)) is manual too, wi
 
 IBKR keeps no history of its scanner, and nobody keeps cheap option-chain history for us, so the bot records both.
 Morning scans go to `data/scans/`; after the close the minute bars of every scanned stock are saved and replayed as
-virtual trades; the optional Tiger collector saves option chains of a 13-symbol watchlist. None of it touches orders. Details:
+virtual trades; the optional Tiger collector saves option chains of a 13-symbol watchlist at 15:30 and small same-day ones of SPY, QQQ and IWM four times
+a day, and notes which it saved and which it missed. None of it touches orders. Details:
 [HISTORY.md](HISTORY.md), [TIGER.md](TIGER.md).
 
-<img src="diagrams/12-history.png" width="560" alt="Data collection: morning scans to data/scans; 16:30 minute bars for every scanned stock to data/history, then virtual trades to data/virtual and the Friday weekly summary; the Tiger collector saves option chains at 15:30 to data/options; all feed later backtests">
+<img src="diagrams/12-history.png" width="560" alt="Data collection: morning scans to data/scans; 16:30 minute bars for every scanned stock to data/history, then virtual trades to data/virtual and the Friday weekly summary; the Tiger collector saves option chains at 10:30, 11:00, 13:00, 15:00 and 15:30 to data/options; all feed later backtests">
 
 ---
 
@@ -135,6 +136,20 @@ A separate container beside the IBKR bot, which is unchanged. The alarm comes fr
 off. Setup and practice: [IM-HERE.md](IM-HERE.md).
 
 <img src="diagrams/17-im-here.png" width="700" alt="I'm here: on your computer the im-here container asks the bot's health page every 5 minutes and, if it is well, sends an empty message to Healthchecks.io; after 15 to 20 minutes of silence in trading hours you get an alarm by Telegram and e-mail">
+
+## 18. Programs of their own (optional)
+Each has its own project, container and storage, so none can disturb the bots. None contains order code. The fill check asks for old records through the bots' IB Gateway,
+but only outside 07:00 to 18:00 New York on weekdays. The weekly page is a script you start by hand.
+
+| Program | What it does | Guide |
+|---|---|---|
+| `fill-check` | After the close: were the small-cap paper fills possible in the real market? | [FILL-CHECK.md](FILL-CHECK.md) |
+| `watcher` | Was the work done, and are the prices fresh? Its first week sends nothing | [WATCHER.md](WATCHER.md) |
+| `crypto-forward` | Simulates one crypto rule with invented money | [CRYPTO-C2-FORWARD.md](CRYPTO-C2-FORWARD.md) |
+| `price-download` | Fetches old stock prices for the history test, then ends | [PRICE-DOWNLOAD.md](PRICE-DOWNLOAD.md) |
+| `scripts/weekly-page.sh` | Gathers everything on one page | [WEEKLY-PAGE.md](WEEKLY-PAGE.md) |
+
+<img src="diagrams/18-own-programs.png" width="900" alt="Programs of their own: fill-check reads the bots' data, IBKR's records and Nasdaq's halts; the watcher reads the bots' data and the simulator's journal; crypto-forward uses public prices from Kraken and Binance; price-download fetches old prices into a folder outside Git; the weekly page gathers the results">
 
 ## Editing the diagrams
 

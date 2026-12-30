@@ -30,9 +30,9 @@ final class FakeGateway implements AutoCloseable {
     private final ServerSocket server = new ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"));
     private volatile DataOutputStream out;
     private volatile Socket socket;
-    volatile String usdCash = "6301.70";
-    volatile String usdRate = "1.8525122";
-    volatile String basePnl = "-111.07";
+    volatile String usdCash = "5012.40";
+    volatile String usdRate = "1.25";
+    volatile String basePnl = "-90.00";
     /** Summary requests per connection, the newest connection last. */
     final List<Integer> summariesPerConnection = new CopyOnWriteArrayList<>();
     /** Order number to the fields of the bot's order message. */

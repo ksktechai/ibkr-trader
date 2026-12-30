@@ -42,7 +42,7 @@ class RandomMorningsTest {
             BigDecimal cash = new BigDecimal(r.nextBoolean() ? "6000" : "2500");
             LocalTime close = r.nextInt(10) == 0 ? LocalTime.of(13, 0) : LocalTime.of(16, 0);
             var bot = new SmallCapReplay(cfg).replay(DAY, list, bars, closes, cash, close).stream().filter(x -> x.order() != null).toList();
-            var mine = new PastDay(cfg).run(DAY, (t, now) -> list.stream().filter(w -> !t.isBefore(w.firstSeen().withSecond(0))).map(SmallCapReplay.Watched::instrument).toList(), true,
+            var mine = PastDay.asTheReplayFills(cfg).run(DAY, (t, now) -> list.stream().filter(w -> !t.isBefore(w.firstSeen().withSecond(0))).map(SmallCapReplay.Watched::instrument).toList(), true,
                     new PastDay.Prices() {
                         @Override
                         public List<Candle> minutes(Instrument i) {
@@ -65,6 +65,57 @@ class RandomMorningsTest {
         assertThat(several).isGreaterThan(50);
         assertThat(unfilled).isGreaterThan(20);
         assertThat(twoLosses).as("days on which the daily loss stop matters").isGreaterThan(10);
+    }
+
+    /** The study's own fills on the same random mornings: never before the order, one position at a time, only the day's own cash, and the day stops when an answer is missing. */
+    @Test
+    void theStudysWalkWithFillsAfterTheOrder() throws Exception {
+        var cfg = RegisteredRules.load();
+        var later = new nz.co.ksktech.trader.backtest.LaterFills(cfg, nz.co.ksktech.trader.backtest.Backtester.Costs.standard(), nz.co.ksktech.trader.backtest.LaterFills.Source.ONLY_TRADED_MINUTES);
+        Random r = new Random(20261229);
+        int trades = 0, several = 0, differs = 0;
+        for (int k = 0; k < 400; k++) {
+            Map<String, List<Candle>> bars = new HashMap<>();
+            List<Instrument> list = new ArrayList<>();
+            for (String t : List.of("AA", "BB", "CC", "DD")) {
+                list.add(new Instrument(t, "SMART", "NASDAQ", "USD"));
+                bars.put(t, morning(r));
+            }
+            var prices = new PastDay.Prices() {
+                @Override
+                public List<Candle> minutes(Instrument i) {
+                    return bars.get(i.symbol());
+                }
+
+                @Override
+                public BigDecimal previousClose(Instrument i) {
+                    return new BigDecimal("5.00");
+                }
+            };
+            BigDecimal cash = new BigDecimal(r.nextBoolean() ? "6000" : "2500"), spent = BigDecimal.ZERO;
+            var o = new PastDay(cfg).run(DAY, (t, now) -> list, true, prices, cash, BigDecimal.ZERO, LocalTime.of(16, 0));
+            var old = PastDay.asTheReplayFills(cfg).run(DAY, (t, now) -> list, true, prices, cash, BigDecimal.ZERO, LocalTime.of(16, 0));
+            Instant free = Instant.MIN;
+            for (var x : o) {
+                assertThat(x.sentAt()).as("morning " + k).isAfterOrEqualTo(free);
+                assertThat(x.order().notional()).isLessThanOrEqualTo(cash.subtract(spent));
+                var again = later.play(x.order(), DAY, bars.get(x.order().instrument().symbol()), x.sentAt(), x.sentAt().plusSeconds(300), LocalTime.of(16, 0));
+                assertThat(x.trade()).isEqualTo(again.trade());
+                if (x.trade() == null) {
+                    free = x.sentAt().plusSeconds(300);
+                    continue;
+                }
+                assertThat(x.trade().entryTime()).isAfter(x.sentAt());
+                free = x.trade().exitTime().plusSeconds(60);
+                spent = spent.add(x.trade().entryPrice().multiply(BigDecimal.valueOf(x.trade().quantity()))).add(x.trade().fees());
+                trades++;
+            }
+            if (o.size() > 1) several++;
+            if (!o.stream().map(PastDay.Order::order).toList().equals(old.stream().map(PastDay.Order::order).toList())) differs++;
+        }
+        assertThat(trades).isGreaterThan(200);
+        assertThat(several).isGreaterThan(50);
+        assertThat(differs).as("mornings on which other fills lead to other later orders").isGreaterThan(20);
     }
 
     private static List<Candle> morning(Random r) {

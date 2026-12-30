@@ -65,17 +65,7 @@ public final class WorseFills {
 
     /** The small-cap trades in the journal, all of them since the start. */
     public static Group paper(List<JournalEvent> journal, BarHistory bars, ZoneId zone) {
-        // One list of lines per buy order: a line belongs to its stock's latest order. By time, as a fill found after a restart is written late.
-        List<List<JournalEvent>> orders = new ArrayList<>();
-        Map<String, List<JournalEvent>> current = new LinkedHashMap<>();
-        for (JournalEvent e : journal.stream().sorted(Comparator.comparing(JournalEvent::time)).toList()) {
-            if (e.symbol() == null) continue;
-            if (e.type() == JournalEvent.Type.ENTRY_SUBMITTED) {
-                current.put(e.symbol(), new ArrayList<>());
-                if (e.detail() != null && e.detail().contains("SMALLCAP ")) orders.add(current.get(e.symbol()));
-            }
-            if (current.containsKey(e.symbol())) current.get(e.symbol()).add(e);
-        }
+        List<List<JournalEvent>> orders = orders(journal);
         List<Closed> closed = new ArrayList<>();
         List<Outcome> missed = new ArrayList<>();
         int leftOut = 0;
@@ -96,8 +86,24 @@ public final class WorseFills {
         return new Group(closed, leftOut, missed);
     }
 
+    /** The small-cap buy orders, each with all its lines. */
+    static List<List<JournalEvent>> orders(List<JournalEvent> journal) {
+        // One list of lines per buy order: a line belongs to its stock's latest order. By time, as a fill found after a restart is written late.
+        List<List<JournalEvent>> orders = new ArrayList<>();
+        Map<String, List<JournalEvent>> current = new LinkedHashMap<>();
+        for (JournalEvent e : journal.stream().sorted(Comparator.comparing(JournalEvent::time)).toList()) {
+            if (e.symbol() == null) continue;
+            if (e.type() == JournalEvent.Type.ENTRY_SUBMITTED) {
+                current.put(e.symbol(), new ArrayList<>());
+                if (e.detail() != null && e.detail().contains("SMALLCAP ")) orders.add(current.get(e.symbol()));
+            }
+            if (current.containsKey(e.symbol())) current.get(e.symbol()).add(e);
+        }
+        return orders;
+    }
+
     /** Null unless every share bought was sold and every sale has its result. */
-    private static Closed closed(List<JournalEvent> order, String symbol, long bought) {
+    static Closed closed(List<JournalEvent> order, String symbol, long bought) {
         List<JournalEvent> sales = order.stream().filter(e -> e.type() == JournalEvent.Type.EXITED).toList();
         BigDecimal entry = FillRecovery.entryPrice(order, symbol);
         if (order.stream().anyMatch(FillRecovery::uncertain)) return null;   // its price can't be trusted
@@ -154,6 +160,24 @@ public final class WorseFills {
     }
 
     // ---- message -------------------------------------------------------------------------------------------
+
+    /** Results of finished paper trades that are marked as not verified (corrections.csv). They stay in the registered figures and are named beside them. */
+    public static List<Closed> notVerified(List<JournalEvent> journal, nz.co.ksktech.trader.journal.Corrections corrections, BarHistory bars, ZoneId zone) {
+        List<Closed> out = new ArrayList<>();
+        corrections.lines().stream().filter(l -> l.kind() == nz.co.ksktech.trader.journal.Corrections.Kind.UNVERIFIED)
+                .map(l -> List.of(l.day().toString(), l.symbol())).distinct()
+                .forEach(k -> out.addAll(paper(journal.stream().filter(e -> k.get(1).equals(e.symbol())
+                        && e.time().atZone(zone).toLocalDate().toString().equals(k.get(0))).toList(), bars, zone).closed()));
+        return out;
+    }
+
+    public static String text(Group paper, Group virtual, List<Closed> notVerified) {
+        String t = text(paper, virtual);
+        if (notVerified.isEmpty()) return t;
+        Group g = new Group(notVerified, 0, List.of());
+        return t + "%n  Not verified: %d paper trade%s, %s. The paper lines contain %s; without: %s as written down.".formatted(notVerified.size(), notVerified.size() == 1 ? "" : "s",
+                VirtualLog.money(g.total(0)), notVerified.size() == 1 ? "it" : "them", VirtualLog.money(paper.total(0).subtract(g.total(0))));
+    }
 
     public static String text(Group paper, Group virtual) {
         StringBuilder sb = new StringBuilder("Small caps with worse fills (report only, all trades since the start, USD):\n");

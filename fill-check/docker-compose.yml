@@ -1,0 +1,32 @@
+# Were the small-cap paper fills possible? (docs/FILL-CHECK.md) Its own project and storage. It reads the bot's files, asks the PAPER gateway for past
+# executions and prices and Nasdaq for its list of trading halts, and writes a report. No key, no order, no message, and no bot is touched.
+name: taihoro-fill-check
+
+services:
+  fill-check:
+    build:
+      context: ..
+      dockerfile: fill-check/Dockerfile
+    image: taihoro-fill-check
+    command: ["run"]
+    networks: [bots]
+    volumes:
+      - trader:/source/trader:ro
+      - fill-check-data:/own                  # the only place it can write to
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+# The bots' network, in which the paper gateway listens, and the bot's storage. "external": they must exist already and are never made or deleted from here.
+networks:
+  bots: {external: true, name: "${FILL_CHECK_BOTS:-taihoro-trader}_default"}
+
+volumes:
+  fill-check-data:
+  trader: {external: true, name: "${FILL_CHECK_BOTS:-taihoro-trader}_trader-data"}

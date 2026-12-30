@@ -174,16 +174,18 @@ class PastDayTest {
         assertThat(scans).hasToString("[09:31, 09:36, 09:41, 09:46, 09:51, 09:56]");
     }
 
-    /** GAPR is bought at 09:32 and sold at 09:33: the scan due at 09:36 runs then. A stock that broke out while it wasn't watched is not chased. */
+    /** GAPR's order goes out at 09:32:15; it is bought at 09:33 and sold at 09:34: the scan due at 09:36 runs then. A stock that broke out while it wasn't watched is not chased. */
     @Test
     void theOrderAndTheScansAfterIt() throws Exception {
-        var o = run(Map.of("GAPR", MadeUpQuarter.day(DAY)), t -> List.of("GAPR"), "0");
+        List<Candle> gapr = after("6.70 6.90 6.66 6.85", "6.60 6.90 6.55 6.85", "6.90 7.40 6.80 7.30", "7.00 7.05 6.95 7.00");
+        var o = run(Map.of("GAPR", gapr), t -> List.of("GAPR"), "0");
         assertThat(o).hasSize(1);
         assertThat(o.getFirst().sentAt()).isEqualTo(at(DAY, 9, 32).plusSeconds(15));
         assertThat(o.getFirst().order().entryLimit()).isEqualByComparingTo("6.64");
+        assertThat(o.getFirst().trade().entryTime()).isEqualTo(at(DAY, 9, 33));
         assertThat(o.getFirst().trade().exitReason()).isEqualTo("target");
         assertThat(scans).startsWith(LocalTime.of(9, 31), LocalTime.of(9, 36));
-        assertThat(run(Map.of("GAPR", MadeUpQuarter.day(DAY)), t -> t.isBefore(LocalTime.of(9, 36)) ? List.of() : List.of("GAPR"), "0")).isEmpty();
+        assertThat(run(Map.of("GAPR", gapr), t -> t.isBefore(LocalTime.of(9, 36)) ? List.of() : List.of("GAPR"), "0")).isEmpty();
     }
 
     /** The entry waits from 09:32 to 09:37 and is cancelled: no scan at 09:36, the next one at 09:38. */
@@ -206,6 +208,60 @@ class PastDayTest {
         for (Instant t = at(DAY, 9, 41); t.isBefore(at(DAY, 16, 0)); t = t.plusSeconds(60)) b.add(bar(t, "6.60", "6.62", "6.55", "6.60", 10_000));
         assertThat(run(Map.of("LATE", b), t -> List.of("LATE"), "0")).hasSize(1);
         assertThat(run(Map.of("LATE", b), t -> t.equals(LocalTime.of(9, 31)) ? List.of("LATE") : List.of(), "0")).isEmpty();
+    }
+
+    // ---- amendment 1 of the registered tests, 29 December 2026 (docs/STUDY-AMENDMENT-1.md) ----
+
+    /** GAPR until its signal at 09:32, then the given minutes from 09:32 on; the last one goes on to the close. */
+    private static List<Candle> after(String... ohlc) {
+        List<Candle> b = new ArrayList<>(MadeUpQuarter.day(DAY).subList(0, 5));
+        int k = 0;
+        for (Instant t = at(DAY, 9, 32); t.isBefore(at(DAY, 16, 0)); t = t.plusSeconds(60)) {
+            String[] x = ohlc[Math.min(k++, ohlc.length - 1)].split(" ");
+            b.add(bar(t, x[0], x[1], x[2], x[3], 10_000));
+        }
+        return b;
+    }
+
+    /** The order goes out at 09:32:15. A price of the minute that began at 09:32:00 doesn't fill it, and so uses no cash and no trade of the day; the bot is busy until the order expires. */
+    @Test
+    void aPriceFromBeforeTheOrderFillsNothing() throws Exception {
+        var o = run(Map.of("GAPR", after("6.60 6.90 6.60 6.85", "8.00 8.05 7.95 8.00")), t -> List.of("GAPR"), "0");
+        assertThat(o).singleElement().satisfies(x -> {
+            assertThat(x.trade()).isNull();
+            assertThat(x.edgeTouched()).isTrue();
+        });
+        assertThat(scans).startsWith(LocalTime.of(9, 31), LocalTime.of(9, 38));
+    }
+
+    /** Bought at 5.00, far below the stop: sold there too, at a loss and not at the stop with a gain. The bot is free again the minute after. */
+    @Test
+    void aGapBelowTheStopIsALossThatTheDayCounts() throws Exception {
+        var o = run(Map.of("GAPR", after("6.70 6.90 6.66 6.85", "5.00 5.10 4.90 5.00"), "NEXT", late()), t -> List.of("GAPR", "NEXT"), "0");
+        assertThat(o).hasSize(2);
+        assertThat(o.getFirst().trade().entryPrice()).isEqualByComparingTo("5.00");
+        assertThat(o.getFirst().trade().exitPrice()).isEqualByComparingTo("4.99");
+        assertThat(o.getFirst().trade().pnl()).isNegative();
+        assertThat(o.getLast().order().instrument().symbol()).isEqualTo("NEXT");
+    }
+
+    private static List<Candle> late() {
+        List<Candle> b = new ArrayList<>(MadeUpQuarter.day(DAY).subList(0, 3));
+        for (Instant t = at(DAY, 9, 30); t.isBefore(at(DAY, 9, 40)); t = t.plusSeconds(60)) b.add(bar(t, "6.40", "6.45", "6.35", "6.40", 50_000));
+        b.add(bar(at(DAY, 9, 40), "6.45", "6.62", "6.40", "6.60", 80_000));
+        for (Instant t = at(DAY, 9, 41); t.isBefore(at(DAY, 16, 0)); t = t.plusSeconds(60)) b.add(bar(t, "6.60", "6.62", "6.55", "6.60", 10_000));
+        return b;
+    }
+
+    /** Prices that end at 11:00: how the trade ended isn't known, so neither is the cash nor whether the bot was free. Nothing more is played that day. */
+    @Test
+    void afterAnOrderWithoutAnAnswerTheDayStops() throws Exception {
+        List<Candle> cut = after("6.70 6.90 6.66 6.85", "6.60 6.70 6.50 6.65").stream().filter(b -> b.start().isBefore(at(DAY, 11, 0))).toList();
+        var o = run(Map.of("GAPR", cut, "NEXT", late()), t -> List.of("GAPR", "NEXT"), "0");
+        assertThat(o).singleElement().satisfies(x -> {
+            assertThat(x.outcome()).isEqualTo(nz.co.ksktech.trader.backtest.LaterFills.Outcome.INCOMPLETE);
+            assertThat(x.trade()).isNull();
+        });
     }
 
     @Test

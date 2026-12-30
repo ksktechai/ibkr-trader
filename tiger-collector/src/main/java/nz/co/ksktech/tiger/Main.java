@@ -62,13 +62,14 @@ public final class Main {
         }
         Collector collector = new Collector(source, new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY),
                 selection, NY, notifier);
-        Schedule schedule = new Schedule(LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:30")), NY,
+        LocalTime dailyTime = LocalTime.parse(env("TIGER_SNAPSHOT_TIME", "15:30"));
+        Schedule schedule = new Schedule(dailyTime, NY,
                 EarlyClose.CLOSE.minusMinutes(30));   // half days: 12:30, still half an hour before the close
         List<String> sameDaySymbols = Arrays.stream(env("TIGER_SAMEDAY_SYMBOLS", "SPY,QQQ,IWM").split(","))
                 .map(String::trim).filter(s -> !s.isEmpty()).toList();
         String timesEnv = System.getenv("TIGER_SAMEDAY_TIMES");
-        List<Schedule> sameDay = Arrays.stream((timesEnv == null ? "10:30,11:00,13:00,15:00" : timesEnv).split(","))
-                .map(String::trim).filter(s -> !s.isEmpty()).map(t -> new Schedule(LocalTime.parse(t), NY)).toList();
+        List<LocalTime> sameDay = Arrays.stream((timesEnv == null ? "10:30,11:00,13:00,15:00" : timesEnv).split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).map(LocalTime::parse).toList();
         Collector sameDayCollector = new Collector(source,
                 new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY),
                 new ChainSelection(0, 0.05), NY, notifier);
@@ -76,26 +77,23 @@ public final class Main {
                 + "; same-day snapshots of " + sameDaySymbols + " at " + (timesEnv == null ? "10:30,11:00,13:00,15:00" : timesEnv));
         notifier.accept("Tiger options collector started (read-only): " + String.join(", ", symbols)
                 + (sameDay.isEmpty() ? "" : "; same-day chains of " + String.join(", ", sameDaySymbols) + " during the day"));
-        while (true) {
-            Instant daily = schedule.next(Instant.now());
-            Instant intraday = Schedule.earliest(sameDay, Instant.now()).orElse(Instant.MAX);
-            Instant next = intraday.isBefore(daily) ? intraday : daily;
-            Thread.sleep(Math.max(1000, Duration.between(Instant.now(), next).toMillis()));
-            if (next.equals(intraday) && next.isBefore(daily)) {
-                for (Collector.Result r : sameDayCollector.runSameDay(sameDaySymbols, Instant.now())) {
-                    log("same-day " + r.symbol() + ": " + r.outcome() + " (" + r.options() + " options)");
-                }
-                continue;
-            }
-            try {
-                source.grabQuotePermission();
-            } catch (RuntimeException e) {
-                log("quote permission: " + e.getMessage());
-            }
-            for (Collector.Result r : collector.run(symbols, Instant.now())) {
-                log(r.symbol() + ": " + r.outcome() + " (" + r.options() + " options, " + r.expiries() + " expiries)");
-            }
-        }
+        SnapshotLoop loop = new SnapshotLoop(Path.of(env("TIGER_DATA_DIR", "/app/data/options")).resolveSibling("snapshots"), Instant::now, Thread::sleep, NY,
+                dailyTime, sameDay, symbols, sameDaySymbols, (open, planned, now, done) -> {
+                    try {
+                        source.grabQuotePermission();
+                    } catch (RuntimeException e) {
+                        log("quote permission: " + e.getMessage());
+                    }
+                    for (Collector.Result r : collector.run(open, now, done)) {
+                        log(r.symbol() + ": " + r.outcome() + " (" + r.options() + " options, " + r.expiries() + " expiries)");
+                    }
+                }, (open, planned, now, done) -> {
+                    for (Collector.Result r : sameDayCollector.runSameDay(open, planned, now, done)) {
+                        log("same-day " + r.symbol() + ": " + r.outcome() + " (" + r.options() + " options)");
+                    }
+                }, new SnapshotWriter(Path.of(env("TIGER_DATA_DIR", "/app/data/options")), NY)::has, notifier, Main::log);
+        loop.writePlan();
+        while (true) loop.round();
     }
 
     /** Read-only connection check: permissions, one price, expiries and one chain. Never touches orders. */

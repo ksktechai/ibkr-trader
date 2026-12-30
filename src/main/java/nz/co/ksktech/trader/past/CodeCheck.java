@@ -328,7 +328,7 @@ public final class CodeCheck {
         return whole == 0 ? "none" : "%.1f%%".formatted(100.0 * part / whole);
     }
 
-    /** 3. The program's walk through a day against the bot's own replay, on the same minutes. */
+    /** 3. The program's walk through a day against the bot's own replay, on the same minutes and with the replay's fills. The study itself fills later (docs/STUDY-AMENDMENT-1.md). */
     private void sameTrades(Map<LocalDate, List<Instrument>> watched) throws IOException {
         int[] n = {0, 0};   // orders, differences
         say.accept("");
@@ -344,7 +344,7 @@ public final class CodeCheck {
                 compare(day, list, own, n, lines);
             }
         }
-        say.accept("3. Same trades: " + n[0] + " orders compared (at least " + LEAST_ORDERS + "), " + n[1] + " differences (none allowed).");
+        say.accept("3. Same trades (LEGACY COMPARISON ONLY: the walk through the day, with the fills of the bot's own replay; the study fills later): " + n[0] + " orders compared (at least " + LEAST_ORDERS + "), " + n[1] + " differences (none allowed).");
         lines.forEach(say);
         checks.put("same trades", n[1] > 0 ? Verdict.FAIL : n[0] < LEAST_ORDERS ? Verdict.NOT_YET : Verdict.PASS);
     }
@@ -360,7 +360,7 @@ public final class CodeCheck {
         }
         LocalTime close = HalfDays.close(day);
         var bot = new SmallCapReplay(cfg).replay(day, list, minutes, closes, cash, close).stream().filter(r -> r.order() != null).toList();
-        var mine = new PastDay(cfg).run(day, (t, now) -> list.stream().filter(w -> !t.isBefore(w.firstSeen().withSecond(0))).map(SmallCapReplay.Watched::instrument).toList(), true,
+        var mine = PastDay.asTheReplayFills(cfg).run(day, (t, now) -> list.stream().filter(w -> !t.isBefore(w.firstSeen().withSecond(0))).map(SmallCapReplay.Watched::instrument).toList(), true,
                 new PastDay.Prices() {
                     @Override
                     public List<Candle> minutes(Instrument i) {

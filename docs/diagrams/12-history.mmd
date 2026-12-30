@@ -22,8 +22,8 @@ flowchart TB
     end
     subgraph opt["<b>Options</b> · tiger-collector, read-only"]
         direction TB
-        chain["<b>15:30 snapshot</b><br/>13 symbols: SPY, QQQ, IWM,<br/>big tech, SOXL, NBIS<br/>45 days, ±10% strikes"]:::logic
-        ofile[("<b>data/options/</b><br/>prices + Greeks")]:::state
+        chain["<b>15:30 snapshot</b><br/>13 symbols: SPY, QQQ, IWM,<br/>big tech, SOXL, NBIS<br/>45 days, ±10% strikes<br/><b>10:30, 11:00, 13:00, 15:00</b><br/>SPY, QQQ, IWM, expiring today"]:::logic
+        ofile[("<b>data/options/</b><br/>prices + Greeks<br/>snapshots/: done or missed")]:::state
         chain --> ofile
     end
     goal(["<b>Later: backtests</b><br/>small-cap rule variations<br/>and an options strategy"]):::person

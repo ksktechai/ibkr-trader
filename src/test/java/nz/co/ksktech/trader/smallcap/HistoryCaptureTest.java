@@ -126,7 +126,7 @@ class HistoryCaptureTest {
         int orders = broker.orders().size();
         messages.clear();
         String week = engine(at(DAY, 16, 40)).weeklySummary();
-        assertThat(messages).hasSize(2);
+        assertThat(messages).hasSize(3);
         assertThat(messages.get(0)).isEqualTo(week).startsWith("Week ").doesNotContain("worse fills");
         assertThat(messages.get(1)).startsWith("Small caps with worse fills").contains("TOO FEW TO JUDGE");
         var mon = nz.co.ksktech.trader.history.WeeklyReport.monday(DAY);
@@ -140,7 +140,7 @@ class HistoryCaptureTest {
         Files.writeString(dir.resolve("virtual").resolve("2026-01-05.csv"), "X,NYSE,09:31,no,rubbish\n");
         String week = engine(at(DAY, 16, 40)).weeklySummary();
         assertThat(week).startsWith("Week ");
-        assertThat(messages).hasSize(2);
+        assertThat(messages).hasSize(3);
         assertThat(messages.get(1)).startsWith("Worse-fills report failed (the weekly summary is not affected)");
     }
 

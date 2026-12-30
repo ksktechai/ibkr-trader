@@ -34,6 +34,8 @@ public interface TraderConfig {
 
     Commission commission();
 
+    RealSize realSize();
+
     Telegram telegram();
 
     /** Folder for the trade journal and the pause flag. */
@@ -155,6 +157,16 @@ public interface TraderConfig {
         /** Days of history used for the average opening-range volume. */
         @WithDefault("14")
         int volumeLookbackDays();
+    }
+
+    /** The small-cap trades worked out for a small account of its own (report only). Off unless both amounts are set. */
+    interface RealSize {
+        Optional<BigDecimal> startUsd();
+
+        Optional<BigDecimal> riskUsd();
+
+        /** What the real-time prices cost, shown apart: {@code 2026-12=10,2027-03=5}. A new price is a new entry; it never changes the months before. */
+        Optional<String> dataUsdByMonth();
     }
 
     interface Commission {

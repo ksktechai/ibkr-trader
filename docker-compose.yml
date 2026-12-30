@@ -53,6 +53,10 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
       CHECK_ONLY: ${CHECK_ONLY:-false}
       TRADER_STRATEGY_KIND: ${TRADER_STRATEGY_KIND:-orb}
+      # Weekly report of the small caps in a small account of its own. Report only; off while empty (your own amounts, in .env).
+      TRADER_REAL_SIZE_START_USD: ${TRADER_REAL_SIZE_START_USD:-}
+      TRADER_REAL_SIZE_RISK_USD: ${TRADER_REAL_SIZE_RISK_USD:-}
+      TRADER_REAL_SIZE_DATA_USD_BY_MONTH: ${TRADER_REAL_SIZE_DATA_USD_BY_MONTH:-}
       QUARKUS_LOG_CONSOLE_JSON_ENABLED: ${LOG_JSON:-false}   # plain, readable logs; LOG_JSON=true for JSON   # orb or smallcap (docs/SMALLCAP.md)
     secrets: [telegram_token]
     volumes:

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>nz.co.ksktech</groupId>
+  <artifactId>taihoro-fill-check</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <description>Read-only check of the small-cap paper fills after the close (fill-check/README.md).</description>
+
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <tws-api.version>10.50.02</tws-api.version>
+    <protobuf.version>4.29.5</protobuf.version>
+  </properties>
+
+  <dependencies>
+    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.11.4</version><scope>test</scope></dependency>
+    <dependency><groupId>org.assertj</groupId><artifactId>assertj-core</artifactId><version>3.27.7</version><scope>test</scope></dependency>
+  </dependencies>
+
+  <build>
+    <finalName>fill-check</finalName>
+    <plugins>
+      <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin>
+      <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version></plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.8.1</version>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals><goal>copy-dependencies</goal></goals>
+            <configuration><outputDirectory>${project.build.directory}/lib</outputDirectory><includeScope>runtime</includeScope></configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!-- Adds the IBKR adapter (src/ibkr/java) and the TWS API dependency. Needed to ask IBKR.
+         Switches on automatically when lib/TwsApi.jar exists (so IDEs pick it up), or explicitly with -Pibkr. -->
+    <profile>
+      <id>ibkr</id>
+      <activation>
+        <file><exists>${project.basedir}/lib/TwsApi.jar</exists></file>
+      </activation>
+      <dependencies>
+        <dependency>
+          <groupId>com.interactivebrokers</groupId>
+          <artifactId>tws-api</artifactId>
+          <version>${tws-api.version}</version>
+        </dependency>
+        <!-- The TWS API 10.50 client needs protobuf at runtime (see IBKR's JavaClient/pom.xml). -->
+        <dependency>
+          <groupId>com.google.protobuf</groupId>
+          <artifactId>protobuf-java</artifactId>
+          <version>${protobuf.version}</version>
+        </dependency>
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>build-helper-maven-plugin</artifactId>
+            <version>3.6.0</version>
+            <executions>
+              <execution>
+                <id>add-ibkr-source</id>
+                <phase>generate-sources</phase>
+                <goals><goal>add-source</goal></goals>
+                <configuration><sources><source>src/ibkr/java</source></sources></configuration>
+              </execution>
+              <execution>
+                <id>add-ibkr-tests</id>
+                <phase>generate-test-sources</phase>
+                <goals><goal>add-test-source</goal></goals>
+                <configuration><sources><source>src/ibkr-test/java</source></sources></configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>

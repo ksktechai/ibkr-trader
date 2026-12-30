@@ -1,0 +1,33 @@
+# C2 forward simulator (docs/CRYPTO-C2-FORWARD.md). Its own project, network and storage: nothing is shared with the trading bots.
+# It has no key and no account. It starts only with the owner's approval: CRYPTO_FORWARD_APPROVED=yes.
+name: taihoro-crypto-forward
+
+services:
+  crypto-forward:
+    build:
+      context: ..
+      dockerfile: crypto-forward/Dockerfile
+    image: taihoro-crypto-forward
+    command: ["run", "/data"]
+    environment:
+      CRYPTO_FORWARD_APPROVED: ${CRYPTO_FORWARD_APPROVED:-no}
+      TZ: UTC
+    volumes:
+      - crypto-forward-data:/data
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    restart: "on-failure:3"
+    healthcheck:
+      test: ["CMD", "java", "-Xmx32m", "-cp", "/app/crypto-forward.jar:/app/lib/*", "nz.co.ksktech.cryptoforward.Main", "healthy", "/data"]
+      interval: 2m
+      timeout: 20s
+      start_period: 2m
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+
+volumes:
+  crypto-forward-data:
