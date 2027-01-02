@@ -46,8 +46,16 @@ public class SimulatedBroker implements BrokerGateway {
     public void connect() {
         connectCalls++;
         if (refuseConnect) throw new IllegalStateException("cannot connect to IB Gateway (simulated)");
+        whenConnecting.run();
         connected = true;
         linkLostSince = null;
+    }
+
+    private volatile Runnable whenConnecting = () -> { };
+
+    /** Test helper: run at the moment of the next connections. */
+    public void onConnect(Runnable r) {
+        whenConnecting = r;
     }
 
     @Override
@@ -78,18 +86,138 @@ public class SimulatedBroker implements BrokerGateway {
     }
 
     @Override
-    public String placeBracket(BracketOrder order, Instant entryExpiry) {
+    public String placeBracket(BracketOrder order, Instant entryExpiry, String entryId) {
+        if (nextEntryFails) {
+            nextEntryFails = false;
+            throw new NotSent("not connected (simulated)");
+        }
         orders.add(order);
         expiries.add(entryExpiry);
         positions.add(new Position(order.instrument(), order.quantity(), order.entryLimit()));
         working.merge(order.instrument().symbol(), 2, Integer::sum);  // its stop and target
-        String id = "SIM-" + orders.size();
-        openEntries.add(id);
+        openEntries.add(entryId);
+        return entryId;
+    }
+
+    private volatile boolean nextEntryFails;
+
+    public void nextEntryFails() {
+        nextEntryFails = true;
+    }
+
+    private volatile String entryId;
+
+    /** Test helper: the number of the next entry order. */
+    public void nextEntryId(String id) {
+        entryId = id;
+    }
+
+    @Override
+    public String nextEntryId() {
+        String id = entryId == null ? "SIM-" + (orders.size() + 1) : entryId;
+        entryId = null;
         return id;
+    }
+
+    private volatile int entriesNotEnded;
+
+    /** Test helper: the broker's side knows of entry orders without a proven end. */
+    public void setEntriesNotEnded(int n) {
+        entriesNotEnded = n;
+    }
+
+    @Override
+    public int entriesNotEnded() {
+        return entriesNotEnded;
+    }
+
+    private final java.util.Set<String> expectedEntries = new java.util.concurrent.ConcurrentSkipListSet<>();
+
+    @Override
+    public void expectEntry(String symbol, String orderId, long quantity, Instant sentAt) {
+        expectedEntries.add(quantity + " " + symbol + " order " + orderId);
+    }
+
+    public java.util.Set<String> expectedEntries() {
+        return expectedEntries;
+    }
+
+    private final Map<String, String> conflicts = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<String> expectedConflicts = new java.util.concurrent.ConcurrentSkipListSet<>();
+
+    public void numberConflict(String id, String what) {
+        conflicts.put(id, what);
+    }
+
+    @Override
+    public Map<String, String> numberConflicts() {
+        return Map.copyOf(conflicts);
+    }
+
+    @Override
+    public void expectConflict(String orderId) {
+        expectedConflicts.add(orderId);
+    }
+
+    public java.util.Set<String> expectedConflicts() {
+        return expectedConflicts;
+    }
+
+    private final java.util.Set<Long> othersNumbers = new java.util.concurrent.ConcurrentSkipListSet<>();
+
+    /** Test helper: a trade with this lasting number (0 = none) may be another order's. */
+    public void othersLastingNumber(long permId) {
+        othersNumbers.add(permId);
+    }
+
+    @Override
+    public boolean mayBeAnothers(nz.co.ksktech.trader.broker.Fill trade) {
+        return othersNumbers.contains(trade.permId());
+    }
+
+    private final java.util.Set<String> listedEntries = new java.util.concurrent.ConcurrentSkipListSet<>();
+    private volatile boolean noList;
+
+    /** Test helpers: buy orders in the broker's list, and a broker that gives no list. */
+    public void listEntry(String id, boolean listed) {
+        if (listed) listedEntries.add(id);
+        else listedEntries.remove(id);
+    }
+
+    public void noList(boolean fails) {
+        noList = fails;
+    }
+
+    @Override
+    public boolean certainlyNotListed(String orderId) {
+        return !noList && !listedEntries.contains(orderId);
+    }
+
+    @Override
+    public java.util.Set<String> listedEntries() {
+        return java.util.Set.copyOf(listedEntries);
+    }
+
+    private final java.util.Set<String> endedByOwner = new java.util.concurrent.ConcurrentSkipListSet<>();
+
+    @Override
+    public void ownerSaysEnded(String orderId) {
+        endedByOwner.add(orderId);
+    }
+
+    public java.util.Set<String> endedByOwner() {
+        return endedByOwner;
+    }
+
+    private volatile int entryCancels;
+
+    public int entryCancels() {
+        return entryCancels;
     }
 
     @Override
     public List<String> cancelUnfilledEntries() {
+        entryCancels++;
         List<String> cancelled = List.copyOf(openEntries);
         openEntries.clear();
         return cancelled;
@@ -135,17 +263,97 @@ public class SimulatedBroker implements BrokerGateway {
 
     @Override
     public int workingOrders(String symbol) {
-        return working.getOrDefault(symbol, 0);
+        if (fillsWhenAsked != null && fillsWhenAsked.instrument().symbol().equals(symbol)) {
+            Position p = fillsWhenAsked;
+            fillsWhenAsked = null;
+            stopFilled(p.instrument(), p.quantity());
+        }
+        int n = working.getOrDefault(symbol, 0);
+        onOrdersAsked.run();
+        return n;
+    }
+
+    private final Map<String, Integer> unresolved = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override
+    public OpenOrders orders(String symbol) {
+        long version = version(symbol);
+        int open = unresolved.getOrDefault(symbol, 0);
+        return new OpenOrders(workingOrders(symbol), open, version);
+    }
+
+    private volatile boolean exitsNotListed;
+
+    /** Test helper: after a restart IBKR lists neither the stop nor the target of the shares held. */
+    public void exitsNotListed() {
+        exitsNotListed = true;
+    }
+
+    @Override
+    public void expectExits(String symbol, String entryOrderId, Instant boughtAt) {
+        if (!exitsNotListed) return;
+        exitsNotListed = false;
+        setUnresolved(symbol, 2);
+    }
+
+    /** Anything that differs gives another number. */
+    private long version(String symbol) {
+        return java.util.Objects.hash(working.get(symbol), unresolved.get(symbol));
+    }
+
+    private volatile Runnable onOrdersAsked = () -> { };
+
+    /** Test helper: runs right after the working orders were read, before anything else is. */
+    public void onOrdersAsked(Runnable r) {
+        onOrdersAsked = r;
+    }
+
+    public void setUnresolved(String symbol, int orders) {
+        unresolved.put(symbol, orders);
+    }
+
+    private volatile Runnable onExecutions = () -> { };
+
+    /** Test helper: runs whenever the records are read. */
+    public void onExecutions(Runnable r) {
+        onExecutions = r;
+    }
+
+    private volatile Runnable onCancel = () -> { };
+
+    /** Test helper: runs just before a cancel goes out. */
+    public void onCancel(Runnable r) {
+        onCancel = r;
+    }
+
+    private volatile Position fillsWhenAsked;
+
+    /** Test helper: the stop sells just after the holdings were read and just before its state is asked for. */
+    public void stopFillsWhenWorkingOrdersAreAsked(Instrument i, long quantity) {
+        fillsWhenAsked = new Position(i, quantity, BigDecimal.ONE);
+    }
+
+    private final Map<String, String> onHold = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override
+    public java.util.Optional<String> orderOnHold(String symbol) {
+        return java.util.Optional.ofNullable(onHold.get(symbol));
+    }
+
+    public void setOnHold(String symbol, String what) {
+        onHold.put(symbol, what);
     }
 
     private final Map<String, Long> stops = new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** The stop covers what is held, unless a test says otherwise. */
+    /** The stop covers what the bot bought and still holds, unless a test says otherwise. */
     @Override
     public long stopQuantity(String symbol) {
+        if (!working.containsKey(symbol)) return 0;
         if (stops.containsKey(symbol)) return stops.get(symbol);
-        return workingOrders(symbol) == 0 ? 0 : positions.stream()
-                .filter(p -> p.instrument().symbol().equals(symbol)).mapToLong(Position::quantity).sum();
+        long held = positions.stream().filter(p -> p.instrument().symbol().equals(symbol)).mapToLong(Position::quantity).sum();
+        return orders.stream().filter(o -> o.instrument().symbol().equals(symbol)).mapToLong(BracketOrder::quantity)
+                .reduce((a, b) -> b).stream().map(bought -> Math.min(bought, held)).findFirst().orElse(held);
     }
 
     public void setStopQuantity(String symbol, long shares) {
@@ -156,6 +364,7 @@ public class SimulatedBroker implements BrokerGateway {
     public int cancelBotOrders(String symbol) {
         int n = working.getOrDefault(symbol, 0);
         if (n == 0) return 0;
+        onCancel.run();
         cancelRequests.add(symbol);
         flattenCalls++;
         if (cancelsConfirmAtOnce) working.remove(symbol); else pendingCancels.add(symbol);
@@ -163,10 +372,18 @@ public class SimulatedBroker implements BrokerGateway {
     }
 
     @Override
-    public String closePosition(Instrument instrument, long quantity) {
+    public String closePosition(Instrument instrument, long quantity, long version, String orderId) {
+        String symbol = instrument.symbol();
+        if (working.containsKey(symbol) || unresolved.getOrDefault(symbol, 0) > 0 || version != version(symbol)) {
+            throw new OrdersChanged("its orders changed (simulated)");
+        }
         if (nextCloseFails) {
             nextCloseFails = false;
-            throw new IllegalStateException("not connected (simulated)");
+            throw new NotSent("not connected (simulated)");
+        }
+        if (closeAnswerLost) {                 // accepted, or not: nobody can tell from here
+            closeAnswerLost = false;
+            throw new IllegalStateException("connection lost while sending (simulated)");
         }
         closeOrders.add(quantity + " " + instrument.symbol());
         if (closesFillAtOnce) {
@@ -200,6 +417,50 @@ public class SimulatedBroker implements BrokerGateway {
 
     public void closesFillAtOnce(boolean b) {
         closesFillAtOnce = b;
+    }
+
+    private volatile boolean closeAnswerLost;
+
+    /** The connection breaks while the next closing order is being sent. */
+    public void closeAnswerLost() {
+        closeAnswerLost = true;
+    }
+
+    private volatile String closeId;
+
+    /** Test helper: the number of the next closing order. */
+    public void nextCloseId(String id) {
+        closeId = id;
+    }
+
+    @Override
+    public String nextCloseId() {
+        String id = closeId == null ? "SIM-CLOSE-" + (closeOrders.size() + 1) : closeId;
+        closeId = null;
+        return id;
+    }
+
+    private final java.util.Set<String> expectedCloses = new java.util.concurrent.ConcurrentSkipListSet<>();
+
+    @Override
+    public void expectClose(String symbol, String orderId, long quantity, Instant sentAt) {
+        expectedCloses.add(quantity + " " + symbol + " order " + orderId);
+    }
+
+    public java.util.Set<String> expectedCloses() {
+        return expectedCloses;
+    }
+
+    private final java.util.Set<String> ended = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Test helper: the broker has proof that this order has ended. */
+    public void orderEnded(String id) {
+        ended.add(id);
+    }
+
+    @Override
+    public boolean hasEnded(String orderId) {
+        return ended.contains(orderId);
     }
 
     private volatile boolean nextCloseFails;
@@ -253,6 +514,8 @@ public class SimulatedBroker implements BrokerGateway {
     @Override
     public List<nz.co.ksktech.trader.broker.Fill> executions() {
         executionCalls++;
+        onExecutions.run();
+        if (executionsContradict) throw new nz.co.ksktech.trader.broker.Executions.Contradiction("more sold than ordered (simulated)");
         if (executionsFail || !connected) throw new IllegalStateException("executions timed out (simulated)");
         var answer = fills.stream().filter(f -> f.time() == null || !f.time().isBefore(recordsFrom)).toList();
         if (fillAfterAnswer != null) {
@@ -280,6 +543,18 @@ public class SimulatedBroker implements BrokerGateway {
     /** Test helper: an execution in the broker's own records, whether or not the bot was told about it. */
     public void addFill(nz.co.ksktech.trader.broker.Fill f) {
         fills.add(f);
+    }
+
+    /** Test helper: IBKR takes a wrong line out of its records again. */
+    public void removeFills(String id) {
+        fills.removeIf(f -> f.id().equals(id));
+    }
+
+    private volatile boolean executionsContradict;
+
+    /** The broker's side itself finds that its records don't fit, as the real gateway code does. */
+    public void executionsContradict(boolean b) {
+        executionsContradict = b;
     }
 
     public void executionsFail(boolean b) {
@@ -419,6 +694,13 @@ public class SimulatedBroker implements BrokerGateway {
         this.scanHits = List.copyOf(hits);
     }
 
+    private volatile boolean barsFail;
+
+    /** Test helper: IBKR's minute bars can't be read. */
+    public void barsFail(boolean b) {
+        barsFail = b;
+    }
+
     public void setExtended(Instrument i, LocalDate day, List<Candle> bars) {
         extended.put(i.key() + "|" + day, List.copyOf(bars));
     }
@@ -459,6 +741,7 @@ public class SimulatedBroker implements BrokerGateway {
 
     @Override
     public List<Candle> intradayBarsExtended(Instrument i, LocalDate day) {
+        if (barsFail) throw new IllegalStateException("historical data timed out (simulated)");
         List<Candle> bars = extended.get(i.key() + "|" + day);
         return bars != null ? bars : intradayBars(i, day);
     }

@@ -47,7 +47,8 @@ public record PaperDay(LocalDate date, List<Trade> trades, List<String> skipped,
                         t.limit(), t.stop(), t.target(), e.time(), e.price(), null, null, "open", null));
                 case ENTRY_EXPIRED -> update(trades, e.symbol(), t -> t.filled() ? t : new Trade(t.symbol(), t.sentAt(),
                         t.quantity(), t.limit(), t.stop(), t.target(), null, null, null, null, "not filled", null));
-                case ORDER_REJECTED -> update(trades, e.symbol(), t -> t.filled() ? t : new Trade(t.symbol(),
+                // A refused target or stop isn't the end of the buy order.
+                case ORDER_REJECTED -> update(trades, e.symbol(), t -> t.filled() || e.detail() != null && !e.detail().startsWith("ENTRY") ? t : new Trade(t.symbol(),
                         t.sentAt(), t.quantity(), t.limit(), t.stop(), t.target(), null, null, null, null,
                         "rejected by IBKR", null));
                 case EXITED -> update(trades, e.symbol(), t -> new Trade(t.symbol(), t.sentAt(), t.quantity(),

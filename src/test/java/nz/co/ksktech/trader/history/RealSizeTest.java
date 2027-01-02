@@ -25,10 +25,10 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Every expected amount is worked out by hand in the comments. Example account: 2,000 USD, 30 USD risk. */
+/** Every expected amount is worked out by hand in the comments. Example account from 24 December: 2,000 USD, 1.5% risk = 30 USD. */
 class RealSizeTest {
     static final ZoneId NY = ZoneId.of("America/New_York");
-    static final RealSize.Settings S = new RealSize.Settings(new BigDecimal("2000"), new BigDecimal("30"), RealSize.Settings.data("2026-12=10"));
+    static final RealSize.Settings S = new RealSize.Settings(LocalDate.of(2026, 12, 24), new BigDecimal("2000"), new BigDecimal("1.5"), RealSize.Settings.data("2026-12=10"));
     @TempDir Path dir;
     BarHistory bars;
     final CommissionModel fees = new CommissionModel(TestSupport.config().commission());
@@ -45,7 +45,7 @@ class RealSizeTest {
     void bought(String t, String sym, long q, String price) throws Exception { line(t, "ENTRY_FILLED", sym, q, price, ",\"detail\":\"order 1\""); }
     void sold(String t, String sym, long q, String price, String how) throws Exception { line(t, "EXITED", sym, q, price, ",\"pnl\":-1.00,\"detail\":\"" + how + " order 3\""); }
 
-    List<RealSize.Order> orders() { return RealSize.orders(new TradeJournal(dir.resolve("journal.jsonl"), NY).readAll(), Corrections.load(dir.resolve("corrections.csv")), NY); }
+    List<RealSize.Order> orders() { return RealSize.orders(new TradeJournal(dir.resolve("journal.jsonl"), NY).readAll(), Corrections.load(dir.resolve("corrections.csv")), S.from(), NY); }
     RealSize.Result run(int cents) { return RealSize.run(orders(), S, fees, cents, bars::load, NY); }
 
     /** Bought at 10.00, stopped at 9.00: 28 shares, since 28 x 1.00 + 2 x 1.00 of commission = 30. */
@@ -156,7 +156,7 @@ class RealSizeTest {
         SimulatedBroker broker = new SimulatedBroker();
         broker.connect();
         new TradingEngine(TestSupport.config("trader.data-dir", dir.toString(), "trader.strategy.kind", "smallcap", "trader.real-size.start-usd", "2000",
-                "trader.real-size.risk-usd", "30", "trader.real-size.data-usd-by-month", "2026-12=10.50,2027-01=5.50"), broker, sentTexts::add, Clock.fixed(Instant.parse("2027-01-08T21:40:00Z"), ZoneOffset.UTC)).weeklySummary();
+                "trader.real-size.risk-pct", "1.5", "trader.real-size.start-day", "2026-12-24", "trader.real-size.data-usd-by-month", "2026-12=10.50,2027-01=5.50"), broker, sentTexts::add, Clock.fixed(Instant.parse("2027-01-08T21:40:00Z"), ZoneOffset.UTC)).weeklySummary();
         String t = sentTexts.stream().filter(x -> x.startsWith("Small caps at the real size")).findFirst().orElseThrow();
         assertThat(t).contains("Account now: 1939.94 USD, -60.06 after trading costs. 2 closed: 0 won, 2 not. Average -1.00 R.", "Without the trades not verified: -30.03",
                 "Known before the method was fixed: 1 (-30.03). After it: 1 (-30.03)", "not a trading cost and not in the figures above: 16.00 for the months begun", "After it: -76.06", "not available (no minute prices)", "TOO FEW TO JUDGE: 2 of 100", "not one of the registered gates");
@@ -237,10 +237,33 @@ class RealSizeTest {
 
     @Test void aNewPriceForTheDataChangesNoEarlierMonth() {
         var data = RealSize.Settings.data("2026-12=10.50, 2027-02=4.50");
-        var s = new RealSize.Settings(new BigDecimal("2000"), new BigDecimal("30"), data);
+        var s = new RealSize.Settings(LocalDate.of(2026, 12, 24), new BigDecimal("2000"), new BigDecimal("1.5"), data);
         assertThat(s.dataUntil(java.time.YearMonth.of(2026, 12))).isEqualByComparingTo("10.50");
         assertThat(s.dataUntil(java.time.YearMonth.of(2027, 3))).isEqualByComparingTo("30.00");      // 2 x 10.50 + 2 x 4.50
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> RealSize.Settings.data("10.50")).hasMessageContaining("MONTH=USD");
+    }
+
+    @Test void allLimitsFollowFromTheMoneyAndThePercentage() {
+        var s = new RealSize.Settings(LocalDate.of(2026, 12, 31), new BigDecimal("4000"), new BigDecimal("2"), RealSize.Settings.data(null));
+        assertThat(s.risk()).isEqualByComparingTo("80");
+        assertThat(s.perDay()).isEqualByComparingTo("160");
+        assertThat(s.perWeek()).isEqualByComparingTo("320");
+    }
+
+    /** A risk of 80 USD allows more than the paper bot's 60: 78 shares here, and the paper account got 58. */
+    @Test void aTradeCutToThePaperSizeIsCounted() throws Exception {
+        sent("2026-12-30T15:00:00Z", "OLD", 58, "10.00", "9.00");                                    // before the account's first day
+        bought("2026-12-30T15:01:00Z", "OLD", 58, "10.00");
+        sold("2026-12-30T15:10:00Z", "OLD", 58, "9.00", "stop-loss");
+        sent("2026-12-31T15:00:00Z", "AAA", 58, "10.00", "9.00");
+        bought("2026-12-31T15:01:00Z", "AAA", 58, "10.00");
+        sold("2026-12-31T15:10:00Z", "AAA", 58, "9.00", "stop-loss");
+        var s = new RealSize.Settings(LocalDate.of(2026, 12, 31), new BigDecimal("4000"), new BigDecimal("2"), RealSize.Settings.data("2027-01=10.50"));
+        String t = RealSize.report(new TradeJournal(dir.resolve("journal.jsonl"), NY).readAll(), Corrections.NONE, s, fees, bars, LocalDate.of(2026, 12, 31), NY);
+        // 580.00 + 1.01 = 581.01; 522.00 - 1.00 - 0.02 (SEC 0.0108) - 0.01 = 520.97; result -60.04
+        assertThat(t).contains("4000 USD on 2026-12-31, 80 risk a trade", "Account now: 3939.96 USD, -60.04 after trading costs. 1 closed", "Cut to the shares the paper account got: 1 of 1.",
+                "back to paper at -600 from the start or -800 from the best point, the end at -1000", "0.00 for the months begun").doesNotContain("Known before");
+        assertThat(run(0).cut()).isZero();                                                           // the example account wanted 28 and got them
     }
 
     @Test void theLevelsOfTheStopRules() throws Exception {

@@ -71,13 +71,32 @@ final class FakeGateway implements AutoCloseable {
     }
 
     void status(int order, String status, long filled, long remaining, String avgPrice, int parent) throws IOException {
-        send("3", "" + order, status, "" + filled, "" + remaining, avgPrice, "0", "" + parent, avgPrice, "17", "", "0");
+        status(order, status, filled, remaining, avgPrice, parent, 0);
+    }
+
+    void status(int order, String status, long filled, long remaining, String avgPrice, int parent, long permId) throws IOException {
+        status(order, status, filled, remaining, avgPrice, parent, permId, 17);
+    }
+
+    void status(int order, String status, long filled, long remaining, String avgPrice, int parent, long permId, int client) throws IOException {
+        send("3", "" + order, status, "" + filled, "" + remaining, avgPrice, "" + permId, "" + parent, avgPrice, "" + client, "", "0");
     }
 
     /** A message about the gateway itself, not about a request, such as 1100 "connectivity lost". */
     void says(int code, String text) throws IOException {
         send("4", "2", "-1", "" + code, text, "");
     }
+
+    /** A message about one order, such as 404 "Order held while securities are located" (31 Dec 2026). */
+    void saysAbout(int order, int code, String text) throws IOException {
+        send("4", "2", "" + order, "" + code, text, "");
+    }
+
+    /** Called before the end of every list of open orders: a test reports the orders that are still open here. */
+    volatile Runnable listOpenOrders = () -> { };
+    /** The same for the day's finished orders; or no answer at all. */
+    volatile Runnable listFinishedOrders = () -> { };
+    volatile boolean answersFinishedOrders = true;
 
     private void serve(Socket s) throws IOException {
         socket = s;
@@ -94,7 +113,14 @@ final class FakeGateway implements AutoCloseable {
                     send("15", "1", ACCOUNT);
                     send("9", "1", "1");
                 }
-                case "5" -> send("53", "1");
+                case "5" -> {
+                    listOpenOrders.run();
+                    send("53", "1");
+                }
+                case "99" -> {
+                    listFinishedOrders.run();
+                    if (answersFinishedOrders) send("102");
+                }
                 case "3" -> orders.put(f[1], f);
                 case "4" -> cancels.add(f[1].equals("1") && f.length > 3 ? f[2] : f[1]);
                 case "6" -> {
@@ -113,8 +139,32 @@ final class FakeGateway implements AutoCloseable {
     }
 
     /** A trade in IBKR's records: day (yyyymmdd), order number, BOT or SLD, shares, price. */
-    record Trade(String day, int order, String side, String shares, String price) {
+    record Trade(String day, int order, String side, String shares, String price, String id, String symbol, String time, long permId) {
+
+        Trade(String day, int order, String side, String shares, String price) {
+            this(day, order, side, shares, price, "0001." + order + ".01.01", "RGP",
+                    java.time.LocalTime.now(java.time.ZoneId.of("America/New_York")).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")), 0);
+        }
+
+        Trade id(String other) {
+            return new Trade(day, order, side, shares, price, other, symbol, time, permId);
+        }
+
+        Trade of(String stock) {
+            return new Trade(day, order, side, shares, price, id, stock, time, permId);
+        }
+
+        Trade at(String clock) {
+            return new Trade(day, order, side, shares, price, id, symbol, clock, permId);
+        }
+
+        Trade lasting(long number) {
+            return new Trade(day, order, side, shares, price, id, symbol, time, number);
+        }
     }
+
+    /** As TWS, which can answer with several days. */
+    volatile boolean earlierDaysToo;
 
     final List<Trade> trades = new CopyOnWriteArrayList<>();
 
@@ -122,10 +172,10 @@ final class FakeGateway implements AutoCloseable {
     private void executions(String id) throws IOException {
         String today = java.time.LocalDate.now(java.time.ZoneId.of("America/New_York")).toString().replace("-", "");
         for (Trade t : trades) {
-            if (!t.day().equals(today)) continue;
-            send("11", id, "" + t.order(), "1", "RGP", "STK", "", "0", "", "", "SMART", "USD", "RGP", "NMS",
-                    "0001." + t.order() + ".01.01", t.day() + " 09:31:36 US/Eastern", ACCOUNT, "NASDAQ", t.side(), t.shares(),
-                    t.price(), "1", "17", "0", t.shares(), t.price(), "taihoro", "", "", "", "1");
+            if (!earlierDaysToo && !t.day().equals(today)) continue;
+            send("11", id, "" + t.order(), "1", t.symbol(), "STK", "", "0", "", "", "SMART", "USD", t.symbol(), "NMS",
+                    t.id(), t.day() + " " + t.time() + " US/Eastern", ACCOUNT, "NASDAQ", t.side(), t.shares(),
+                    t.price(), "" + t.permId(), "17", "0", t.shares(), t.price(), "taihoro", "", "", "", "1");
         }
         send("55", "1", id);
     }
@@ -133,7 +183,14 @@ final class FakeGateway implements AutoCloseable {
     /** The answer to every request for bars: time, open, high, low, close, volume. */
     volatile String[][] bars = {};
 
+    /** Instead of bars: this error, about the request. */
+    volatile int barsError;
+
     private void bars(String id) throws IOException {
+        if (barsError != 0) {
+            saysAbout(Integer.parseInt(id), barsError, "about a request for prices");
+            return;
+        }
         List<String> m = new java.util.ArrayList<>(List.of("17", id, "", "", "" + bars.length));
         for (String[] b : bars) {
             m.addAll(List.of(b));

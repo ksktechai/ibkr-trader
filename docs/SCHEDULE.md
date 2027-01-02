@@ -16,6 +16,7 @@ time below is 1 hour earlier). Weekdays only; US market holidays have no trading
 | 9:00 pm | 10:30 am | Small cap: last new entry |
 | 10:00 pm | 11:30 am | Opening range: last new entry |
 | 9:00 pm - 2:20 am | 10:30 am - 3:50 pm | Open trades ride their stop and target at IBKR |
+| 8:00 pm - 2:20 am | 9:30 am - 3:50 pm | While the bot holds shares, every minute: has the price passed the stop without IBKR selling? Then the bot sells once itself ([RECOVERY.md](RECOVERY.md#the-stop-is-there-but-doesnt-sell)) |
 | 9:00 pm, 9:30 pm, 11:30 pm, 1:30 am | 10:30 am, 11:00 am, 1:00 pm, 3:00 pm | Optional Tiger collector: small same-day chain snapshots of SPY, QQQ, IWM ([TIGER.md](TIGER.md)) |
 | 2:00 am | 3:30 pm | Optional Tiger collector: option chains of the 13-symbol watchlist saved ([TIGER.md](TIGER.md)) |
 | 8:15 pm - 2:20 am | 9:45 am - 3:50 pm | Optional Tiger paper options bot, monthly spreads (SPY, QQQ, IWM): checks every 5 minutes; a new spread only 8:30 pm - 1:30 am ([TIGER-TRADER.md](TIGER-TRADER.md)) |

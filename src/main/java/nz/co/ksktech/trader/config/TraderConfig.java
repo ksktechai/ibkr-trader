@@ -159,11 +159,16 @@ public interface TraderConfig {
         int volumeLookbackDays();
     }
 
-    /** The small-cap trades worked out for a small account of its own (report only). Off unless both amounts are set. */
+    /** The small-cap trades worked out for a small account of its own (report only). Off unless the money and the percentage are set. All USD limits follow from them. */
     interface RealSize {
         Optional<BigDecimal> startUsd();
 
-        Optional<BigDecimal> riskUsd();
+        /** Risked per trade, in percent of the money at the start. The day may lose twice that, the week four times. */
+        Optional<BigDecimal> riskPct();
+
+        /** The first day whose orders count. A new account gets a day nobody has seen yet. */
+        @WithDefault("2026-12-31")
+        java.time.LocalDate startDay();
 
         /** What the real-time prices cost, shown apart: {@code 2026-12=10,2027-03=5}. A new price is a new entry; it never changes the months before. */
         Optional<String> dataUsdByMonth();

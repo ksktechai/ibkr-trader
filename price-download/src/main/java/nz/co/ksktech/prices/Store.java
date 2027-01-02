@@ -28,7 +28,7 @@ import java.util.zip.GZIPOutputStream;
 final class Store {
 
     /** Only these are ever deleted by the delete command. */
-    static final List<String> PRICE_FOLDERS = List.of("grouped", "splits", "tickers", "minutes", "details", "sec");
+    static final List<String> PRICE_FOLDERS = List.of("grouped", "splits", "tickers", "minutes", "details", "sec", "dividends");
 
     final Path root;
 
@@ -63,6 +63,10 @@ final class Store {
 
     Path delisted() {
         return root.resolve("tickers").resolve("delisted.json.gz");
+    }
+
+    Path dividends(YearMonth m) {
+        return root.resolve("dividends").resolve(m + ".json.gz");
     }
 
     /** Share counts from a company's filings at the SEC. */

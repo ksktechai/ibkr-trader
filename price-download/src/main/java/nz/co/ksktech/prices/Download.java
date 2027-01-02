@@ -158,6 +158,19 @@ final class Download {
         return all(what, jobs) & report(jobs);
     }
 
+    /** January 2025 to September 2026, for the dips test only. Nothing else is asked, counted or changed. */
+    boolean dividends() throws IOException, InterruptedException {
+        List<Job> jobs = new ArrayList<>();
+        for (YearMonth m = YearMonth.of(2025, 1); !m.isAfter(YearMonth.of(2026, 9)); m = m.plusMonths(1)) jobs.add(Job.dividends(store, m));
+        for (Job j : jobs) {
+            if (!Files.exists(j.file()) && j.oldest().isBefore(Market.reach(today()))) {
+                Log.say("STOP: the free plan no longer reaches the " + j.name() + ". Nothing was asked. Talk about it first.");
+                return false;
+            }
+        }
+        return extra("dividends", jobs, massive, gate);
+    }
+
     private boolean all(String what, List<Job> jobs) throws IOException, InterruptedException {
         List<Job> todo = jobs.stream().filter(j -> !Files.exists(j.file())).toList();
         Log.say(what + ": " + (jobs.size() - todo.size()) + " there, " + todo.size() + " to do, about " + (gate.paced() ? time(todo.size()) : "a few minutes"));
@@ -225,6 +238,7 @@ final class Download {
             if (next.isEmpty()) return pages;
             if (pages.size() >= 200) throw new Massive.Failed("the pages don't end");
             JsonNode p = massive.get(next);
+            if (job.keepsQuestion()) ((com.fasterxml.jackson.databind.node.ObjectNode) p).put(Job.ASKED, next);   // never holds the key: that is only in the header
             pages.add(p);
             if (!p.path("next_url").asText("").isEmpty()) Store.save(part.resolve(page(pages.size() - 1)), List.of(p));
         }

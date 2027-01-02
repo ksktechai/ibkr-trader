@@ -32,6 +32,7 @@ check "details wants a contact for the SEC" '! run details && grep -q sec_contac
 echo "A B a@b.co" >"$tmp/repo/secrets/sec_contact.txt"
 check "and passes it on as a file" 'run details && started && grep -q "sec_contact.txt:/run/keys/sec_contact.txt:ro" "$CALLS" && ! grep -q "a@b.co" "$CALLS"'
 check "count doesn't get it" 'run count && started && ! grep -q sec_contact "$CALLS"'
+check "dividends wants the key and nothing more" 'run dividends && started && grep -q "taihoro-prices dividends$" "$CALLS" && grep -q "massive_api_key.txt:/run/keys/massive_api_key.txt:ro" "$CALLS" && ! grep -q sec_contact "$CALLS"'
 check "status has no network and no key" 'run status && grep -q -- "--network none" "$CALLS" && ! grep -q "massive_api_key" "$CALLS"'
 touch "$CALLS.running"
 check "never two at once" '! run go && grep -q "already running" "$tmp/out" && ! started'

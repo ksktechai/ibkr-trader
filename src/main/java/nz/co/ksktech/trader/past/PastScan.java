@@ -41,10 +41,11 @@ public final class PastScan {
     /**
      * @param watched     the first stocks that pass, in order
      * @param unknownSize those of them whose company size nobody could know (kept, as the plan says)
+     * @param unknownType those of them whose kind of share nobody could know (kept too)
      * @param wanted      stocks whose facts must be downloaded before this scan is certain
      * @param why         for each stock that didn't make it, the reason; never a price
      */
-    public record Result(List<Instrument> watched, List<String> unknownSize, List<String> wanted, Map<String, String> why) {
+    public record Result(List<Instrument> watched, List<String> unknownSize, List<String> unknownType, List<String> wanted, Map<String, String> why) {
     }
 
     private final TraderConfig.SmallCap cfg;
@@ -77,7 +78,7 @@ public final class PastScan {
 
     Result scan(List<Seen> all, Facts facts) throws IOException {
         List<Instrument> watched = new ArrayList<>();
-        List<String> unknown = new ArrayList<>(), wanted = new ArrayList<>();
+        List<String> unknown = new ArrayList<>(), untyped = new ArrayList<>(), wanted = new ArrayList<>();
         Map<String, String> why = new LinkedHashMap<>();
         int sure = 0;
         for (Seen s : all.stream().filter(x -> {
@@ -113,9 +114,10 @@ public final class PastScan {
                 continue;
             }
             if (shares.isEmpty()) unknown.add(s.ticker());
+            if (l.type().isEmpty()) untyped.add(s.ticker());
             watched.add(new Instrument(s.ticker(), "SMART", l.exchange(), "USD"));
             sure++;
         }
-        return new Result(List.copyOf(watched), List.copyOf(unknown), List.copyOf(wanted), why);
+        return new Result(List.copyOf(watched), List.copyOf(unknown), List.copyOf(untyped), List.copyOf(wanted), why);
     }
 }

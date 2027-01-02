@@ -88,6 +88,13 @@ public class TradingScheduler {
         done("IBKR link check");
     }
 
+    /** While the bot holds shares: has the price passed the stop without IBKR selling? */
+    @Scheduled(cron = "${schedule.cron.watch-stops}", timeZone = "America/New_York",
+            concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    void watchStops() {
+        engine.watchStops();
+    }
+
     @Scheduled(cron = "${schedule.cron.flatten}", timeZone = "America/New_York",
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     void flatten() {

@@ -27,16 +27,17 @@ import java.util.function.BiFunction;
  */
 public final class RealSize {
 
-    /** The first day of the account, and the day the method was fixed: earlier trades were known before. */
-    static final LocalDate START = LocalDate.of(2026, 12, 24), METHOD_FIXED = LocalDate.of(2026, 12, 29);
+    /** The day the method was fixed: earlier trades were known before. */
+    static final LocalDate METHOD_FIXED = LocalDate.of(2026, 12, 29);
     static final BigDecimal SEC_FEE = new BigDecimal("0.0000206"), CAT_FEE = new BigDecimal("0.000003");
     static final int MIN_TRADES = 100;
 
     /**
-     * {@code risk} per trade; the day may lose twice that, the week four times. {@code data}: what the price data cost, by the month from which on that was charged; empty if not set.
+     * One account: its first day, its money, and the share of that money risked per trade, in percent. The USD amounts follow from these: always from the money at the start, also after gains or
+     * losses; the day may lose twice the risk, the week four times. {@code data}: what the price data cost, by the month from which on that was charged; empty if not set.
      * A new price is a new entry, so it never changes the months before it.
      */
-    public record Settings(BigDecimal start, BigDecimal risk, java.util.NavigableMap<YearMonth, BigDecimal> data) {
+    public record Settings(LocalDate from, BigDecimal start, BigDecimal riskPct, java.util.NavigableMap<YearMonth, BigDecimal> data) {
 
         /** {@code 2026-12=10,2027-03=5}. Null or blank: not set. */
         public static java.util.NavigableMap<YearMonth, BigDecimal> data(String text) {
@@ -51,12 +52,14 @@ public final class RealSize {
 
         BigDecimal dataUntil(YearMonth last) {
             BigDecimal sum = BigDecimal.ZERO;
-            for (YearMonth m = YearMonth.from(START); !m.isAfter(last); m = m.plusMonths(1)) if (data.floorEntry(m) != null) sum = sum.add(data.floorEntry(m).getValue());
+            for (YearMonth m = YearMonth.from(from); !m.isAfter(last); m = m.plusMonths(1)) if (data.floorEntry(m) != null) sum = sum.add(data.floorEntry(m).getValue());
             return sum;
         }
 
-        BigDecimal perDay() { return risk.multiply(BigDecimal.valueOf(2)); }
-        BigDecimal perWeek() { return risk.multiply(BigDecimal.valueOf(4)); }
+        /** In USD, a part of a cent dropped. */
+        BigDecimal risk() { return start.multiply(riskPct).movePointLeft(2).setScale(2, RoundingMode.DOWN).stripTrailingZeros(); }
+        BigDecimal perDay() { return risk().multiply(BigDecimal.valueOf(2)); }
+        BigDecimal perWeek() { return risk().multiply(BigDecimal.valueOf(4)); }
     }
 
     record Sale(Instant at, long shares, BigDecimal price, boolean byStop) { }
@@ -80,10 +83,11 @@ public final class RealSize {
      * @param skipped         reason -> count
      * @param leftOut         bought, but still open or without a known price; their money counts as spent
      * @param incompleteSince the first of those: later orders may have been skipped only because of it
+     * @param cut             finished trades for which the risk and the cash allowed more shares than the paper account got
      * @param fallOpen        null if there are no minute prices for any trade
      */
     public record Result(BigDecimal end, List<Trade> trades, Map<String, Integer> skipped, int notFilled, int leftOut, LocalDate incompleteSince, BigDecimal fall, BigDecimal fallOpen,
-                         int measured, BigDecimal mostInShares) {
+                         int measured, BigDecimal mostInShares, int cut) {
         BigDecimal pnl(BigDecimal start) { return end.subtract(start); }
     }
 
@@ -92,14 +96,14 @@ public final class RealSize {
 
     // ---- the orders ----------------------------------------------------------------------------------------
 
-    static List<Order> orders(List<JournalEvent> journal, Corrections corrections, ZoneId zone) {
+    static List<Order> orders(List<JournalEvent> journal, Corrections corrections, LocalDate from, ZoneId zone) {
         List<Order> out = new ArrayList<>();
         Map<JournalEvent, Integer> line = new java.util.IdentityHashMap<>();
         for (JournalEvent e : journal) line.put(e, line.size());
         for (List<JournalEvent> o : WorseFills.orders(journal)) {
             JournalEvent sent = o.getFirst();
             LocalDate day = sent.time().atZone(zone).toLocalDate();
-            if (day.isBefore(START)) continue;
+            if (day.isBefore(from)) continue;
             List<JournalEvent> fills = o.stream().filter(e -> e.type() == JournalEvent.Type.ENTRY_FILLED && e.quantity() != null && e.quantity() > 0).toList();
             long bought = fills.stream().mapToLong(JournalEvent::quantity).sum();
             Instant over = bought > 0 ? fills.getLast().time() : o.stream().filter(e -> e.type() == JournalEvent.Type.ENTRY_EXPIRED || e.type() == JournalEvent.Type.ORDER_REJECTED)
@@ -228,7 +232,8 @@ public final class RealSize {
         }
         BigDecimal[] fallOpen = {fall};
         int measured = open(done, s.start(), bars, zone, fallOpen);
-        return new Result(equity, List.copyOf(trades), skipped, notFilled, leftOut, incomplete, fall, measured == 0 ? null : fallOpen[0], measured, most);
+        return new Result(equity, List.copyOf(trades), skipped, notFilled, leftOut, incomplete, fall, measured == 0 ? null : fallOpen[0], measured, most,
+                (int) done.stream().filter(h -> h.planned > h.shares).count());
     }
 
     /**
@@ -279,10 +284,10 @@ public final class RealSize {
     // ---- message -------------------------------------------------------------------------------------------
 
     public static String report(List<JournalEvent> journal, Corrections corrections, Settings s, CommissionModel commissions, BarHistory history, LocalDate today, ZoneId zone) {
-        List<Order> orders = orders(journal, corrections, zone);
+        List<Order> orders = orders(journal, corrections, s.from(), zone);
         Result r = run(orders, s, commissions, 0, history::load, zone);
         int n = r.trades().size();
-        StringBuilder sb = new StringBuilder("Small caps at the real size (report only; %s USD on %s, %s risk a trade, settled cash only):\n".formatted(s.start().toPlainString(), START, s.risk().toPlainString()));
+        StringBuilder sb = new StringBuilder("Small caps at the real size (report only; %s USD on %s, %s risk a trade, settled cash only):\n".formatted(s.start().toPlainString(), s.from(), s.risk().toPlainString()));
         if (n == 0) sb.append("No closed trade yet.\n");
         else {
             BigDecimal pnl = r.pnl(s.start());
@@ -295,6 +300,7 @@ public final class RealSize {
             if (orders.stream().anyMatch(o -> o.unverified() && o.complete())) {
                 sb.append("  Without the trades not verified: %s%n".formatted(money(run(orders.stream().filter(o -> !o.unverified()).toList(), s, commissions, 0, history::load, zone).pnl(s.start()))));
             }
+            if (r.cut() > 0) sb.append("  Cut to the shares the paper account got: %d of %d. The risk allowed more, so these results are smaller than a full %s USD risk would give.%n".formatted(r.cut(), n, s.risk().toPlainString()));
             sb.append("  Largest fall: %s with closed trades; with the worst price while holding: %s%n".formatted(two(r.fall()),
                     r.fallOpen() == null ? "not available (no minute prices)" : two(r.fallOpen()) + " (minute prices for " + r.measured() + " of " + n + ")"));
             sb.append(levels(r, s));

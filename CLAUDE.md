@@ -284,6 +284,21 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    docs/diagrams-29dec (merged to main 2026-12-29, owner OK): eighteen diagrams, 18 = programs of their own. A new program or time also goes into docs/ARCHITECTURE.md, SCHEDULE.md, index.md and LOGS.md. The row "Fill check" in
    docs/img/trading-day-ist.png was added to the picture itself, not to its design file.
    FREEZE (owner, 2026-12-29): no non-essential engineering any more. Collect paper trades, report results after all costs, step in only when a session shows a real problem. No live trading without the owner's separate explicit yes.
+   Direction of 2026-12-30 (docs/direction-30dec, merged to main 2026-12-30, owner OK): research goes on beside the freeze: signal count, stage 1 runner on made-up prices, several ideas simulated without orders. The bots, their limits and every registered test stay. No run of the history test and no live trading without the owner's separate yes.
+   Signal count (research/signal-count, merged to main 2026-12-30, owner OK; docs/SIGNAL-COUNT.md): past/SignalCount, signals only, never a profit. Five saved days: baseline 4, gap 15% 6, volume 250,000 5, until 11:30 4, opening range 8, pullback 4;
+   12 different stock-days. Nothing adopted; any idea needs a registered test on new days. SGLY 29 Dec: not fillable after the order went out (IBKR's quotes).
+   Merged to main 2026-12-30, owner OK, after three independent reviews (the last closed the engineering review at d446f0b):
+   Stage 1 runner (research/stage1-runner; docs/STUDY-AMENDMENT-2.md): past/StageOne, StageVerdict, Mornings (shared with the code check). NEVER run on real prices; HISTORY_STAGE1_APPROVED only by the owner, for one run. The code check
+   (scripts/past.sh check) is approved once December's prices are there: only the printed "CODE CHECK: PASS" counts, NOT YET also ends with exit code 0. Don't change past/ before stage 1 without a new review. The information account decides nothing. One known label for later: olderOnly counts rows, it doesn't say why one is missing.
+   Registrations (docs/registrations-30dec): docs/OPENING-RANGE-TEST.md (once, after stage 1's verdict, not built). Binding: never change a rule, number or mark after a price was seen.
+   Weekly report at the real size (docs/REAL-SIZE.md): risk as a percentage (TRADER_REAL_SIZE_RISK_PCT), first day 2026-12-31. Report only.
+   Two more tests on past prices (funds, large stocks) were run once each and are closed: nothing adopted. Their code and pages aren't in this copy.
+   DFLI, 31 Dec 2026 (safety/stop-not-working, merged to main 2027-01-02, owner OK after eight independent reviews; docs/RECOVERY.md): IBKR's stop never sold although the price was below it; the cause is unknown. Now watchStops()
+   every minute: price at/below the stop at a minute's end and fresh later trades = ALERT, cancel, sell ONCE (shared sellStep with the close-out, decision journalled first). What the code holds to, never loosen it: no second sale and no second buy without
+   proof of the first one's end (status, IBKR's lasting number permId, executions, reqCompletedOrders); being listed nowhere, time, a day summary or a restart are no proof; "Inactive" isn't an end; an order number can belong to two orders (ORDER NUMBER CONFLICT);
+   records that contradict themselves stop buying, cancelling and selling until they fit. An open buy order of an earlier day (OpenEntries) = CHECK + pause; /resume after it is the owner's word, refused (NOT RESUMED) while IBKR lists the order.
+   Entry numbers are journalled before sending ("| entry order N": keep that ending). Tried with made-up gateways only: after the next normal paper trade look at finished orders, never place an order for it.
+   Review cycle CLOSED (owner, 2 January 2027): back to paper trades, results after costs and March 2027; engineering only when a session shows a real problem.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.

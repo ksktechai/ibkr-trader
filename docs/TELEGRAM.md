@@ -106,16 +106,27 @@ The first time it starts, it may also answer the `hello` you sent in Step 2 with
 | `WARNING: it is time to sell before the close, but IBKR is UNREACHABLE ...` | The bot keeps trying; check your positions in the IBKR app |
 | `Found in IBKR's records: Filled: bought ...` | A fill the bot missed (restart, lost connection), now booked ([RECOVERY.md](RECOVERY.md)) |
 | `NO NEW TRADES yet: IBKR's records ... can't be read` | After a reconnect IBKR hasn't answered yet; tries again every minute |
-| `The sale of 15 SOXL before the close never happened ...` | The bot stopped, or the sending failed, between writing the sale down and sending it. Proven with IBKR's records; it tries again if there is time |
+| `The sale of 15 SOXL ended without selling them, IBKR confirms it ...` | IBKR says that exactly this order has ended, and it didn't sell everything. The bot tries again if there is time |
 | `ALERT: the sale of 15 SOXL is at IBKR but hasn't finished ...` / `ALERT: the bot doesn't know whether its sale of 15 SOXL happened ...` | Look in the IBKR app. The bot doesn't sell a second time without proof ([RECOVERY.md](RECOVERY.md#was-it-sold)) |
 | `CHECK SOXL in the IBKR app: the bot doesn't know whether its sale ...` | The same, still open the next morning. No buying until `/resume` |
 | `CHECK SOXL in the IBKR app: IBKR's prices for order 41 don't fit together ...` | The shares are booked, the price isn't trusted. No buying until you've compared it and sent `/resume` ([RECOVERY.md](RECOVERY.md)) |
 | `ALERT NO STOP: the bot holds 300 RGP, but IBKR has a stop-loss for 0 ...` | Shares without protection (checked every 5 minutes). The bot only reports it and sells before the close as always; look in IBKR |
+| `ALERT STOP NOT WORKING: DFLI was at 5.12 at the end of the minute 09:33 ...` | The price passed the stop and IBKR didn't sell. The bot cancels the stop and target and sells once itself. Don't sell by hand at the same time ([RECOVERY.md](RECOVERY.md#the-stop-is-there-but-doesnt-sell)) |
+| `WARNING: DFLI was at 5.12 at the end of the minute 09:33 ... But there are no prices of the last minutes` | The same suspicion, but the stock may be halted. The stop stays in place; look in the IBKR app |
+| `CHECK DFLI in the IBKR app: its shares went from 200 to 100 ...` / `... IBKR shows 13 shares, the bot knows of 187 ...` | The bot can't tell whose shares are left, so it sells nothing. They may have no stop: look, and sell the bot's by hand if needed |
+| `ALERT: an order of DFLI is open again although the bot had sold ...` | An old stop or target has turned up. The bot cancels it. Look in the IBKR app that it is gone, and that you don't hold fewer than 0 shares |
+| `ERROR reading IBKR's records: IBKR's records contradict themselves ...` / `IBKR's records fit together again ...` | One trade came in two versions, or more was sold than ordered. The bot buys, cancels and sells nothing meanwhile, also not before the close. Look at your shares in the IBKR app |
+| `ALERT: two orders at IBKR have the number 44 ...` | The bot can't tell which is its own, so it cancels neither and sells nothing in its place. Those shares may have no working stop: look at both orders, and sell by hand if needed ([RECOVERY.md](RECOVERY.md#two-orders-with-the-same-number)) |
+| `NO NEW TRADES: nobody knows whether the buy order of GAPR can still buy ...` | Its 5 minutes are over and IBKR hasn't confirmed its end. The bot buys nothing until that is clear ([RECOVERY.md](RECOVERY.md#a-buy-order-without-a-known-end)) |
+| `CHECK GAPR in the IBKR app: nobody knows how the buy order 41 of 2027-01-04 ended ...` | The same on a later day. Compare order, shares and that day's result with IBKR. `/resume` then means: this order has ended ([RECOVERY.md](RECOVERY.md#a-buy-order-without-a-known-end)) |
+| `NOT RESUMED: IBKR still lists the buy order 41 of GAPR ...` | After `/resume`. The bot stays paused. Cancel that order in the IBKR app if it is there, then `/resume` again |
+| `The buy order of GAPR has ended, IBKR confirms it: bought 0 of 38.` | Now it is clear; the bot can buy again |
+| `NOT SENT: the buy order for GAPR ...` | There was no connection at that moment. Nothing was ordered, and the bot doesn't try this stock again today |
+| `WARNING: IBKR has put an order for DFLI on hold ...` | A message only. That order may not sell at its price; look at it in the IBKR app |
 | `ALERT WRONG STOP: the bot holds 300 RGP, but its stop-loss would sell 461` | The stop doesn't match the shares held; look in IBKR |
 | `CHECK SOXL: the bot's journal says it holds 15, IBKR shows 0 ...` | Account and journal differ, e.g. you sold by hand |
 | `CHECK 2026-12-28 in the IBKR app: ...` | The bot was off when that day ended and can't find out what happened. No buying until you've looked and sent `/resume` ([RECOVERY.md](RECOVERY.md#back-on-a-later-day)) |
 | `Backup to Google Drive (2026-12-24) saved: ...` / `BACKUP FAILED ...` | The backup app, if switched on ([BACKUP.md](BACKUP.md)) |
-| `The sale of 15 SOXL before the close never happened ...` | The bot stopped before sending it; the shares are sold at the next close-out |
 | `Market closed today ...` | US market holiday |
 | `Backtest started / finished ...` | Only when you run a backtest |
 | `Day summary ...` | 16:10 New York time (morning in NZ) |

@@ -43,10 +43,6 @@ public final class CodeCheck {
     static final List<LocalTime> SCANS = List.of(LocalTime.of(9, 31, 15), LocalTime.of(9, 36, 15), LocalTime.of(9, 41, 15), LocalTime.of(9, 46, 15), LocalTime.of(9, 51, 15),
             LocalTime.of(9, 56, 15));
     static final int LEAST_ORDERS = 10, LEAST_VANISHED = 20, SPLITS = 10, LEAST_DAYS = 5;
-    /** The download skips these by the month's list (price-download, Candidates.NOT_SHARES). */
-    static final Set<String> NOT_DOWNLOADED = Set.of("ETF", "ETN", "ETV", "ETS", "WARRANT", "RIGHT", "UNIT", "PFD", "FUND", "SP", "INDEX", "BOND", "BASKET", "LT", "AGEN", "EQLK",
-            "ADRW", "ADRP", "ADRR");
-
     enum Verdict {PASS, FAIL, NOT_YET}
 
     /** {@code wanted}: "date,ticker" lines whose facts must be downloaded first. */
@@ -58,51 +54,39 @@ public final class CodeCheck {
     }
 
     private final PriceFolder prices;
+    private final Mornings mornings;
     private final ScanLog scans;
     private final BarHistory bars;
     private final TraderConfig cfg;
     private final Consumer<String> say;
-    private final PastScan scanner;
+    private Tables tables;
     private final BigDecimal cash;
 
-    private Map<String, List<PriceFolder.Split>> splits;
-    private Tables tables;
-    private final Map<YearMonth, Map<String, PriceFolder.Listing>> lists = new HashMap<>();
-    private final Map<LocalDate, Map<LocalTime, List<PastScan.Seen>>> seen = new TreeMap<>();
-    private final Set<String> wanted = new TreeSet<>();
     private final Map<String, Verdict> checks = new java.util.LinkedHashMap<>();
-    private final Map<String, Map<LocalDate, List<Candle>>> cache = new java.util.LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Map<LocalDate, List<Candle>>> e) {
-            return size() > 40;
-        }
-    };
-
     public CodeCheck(Path priceFolder, Path botData, TraderConfig cfg, Consumer<String> say) {
         this.prices = new PriceFolder(priceFolder);
         this.scans = new ScanLog(botData.resolve("scans"), PriceFolder.NY);
         this.bars = new BarHistory(botData.resolve("history"), PriceFolder.NY);
         this.cfg = cfg;
         this.say = say;
-        this.scanner = new PastScan(cfg);
+        this.mornings = new Mornings(prices, MONTHS, m -> m.equals(NO_SHORTCUT), cfg);
         this.cash = cfg.risk().maxPositionUsd().multiply(BigDecimal.TWO);   // the same on both sides, so any amount will do
     }
 
     public Outcome run() throws IOException {
-        splits = prices.splits();
         say.accept("Reading the daily tables ...");
-        tables = new Tables(prices, MONTHS, splits);
-        int missing = missing();
+        tables = mornings.read();
+        int missing = mornings.missing(say);
         say.accept("Reading the minutes ...");
-        look();
+        for (YearMonth m : MONTHS) mornings.look(m, this::times);
 
         // Each day's six scans, as the test will do them.
         Map<LocalDate, List<Instrument>> watched = new TreeMap<>();
         Set<String> all = new HashSet<>(), unknown = new HashSet<>();
-        for (LocalDate day : seen.keySet()) {
+        for (LocalDate day : mornings.days()) {
             Map<String, Instrument> today = new java.util.LinkedHashMap<>();
             for (LocalTime t : SCANS) {
-                var r = scan(day, t, true);
+                var r = mornings.scan(day, t, true);
                 r.watched().forEach(i -> today.putIfAbsent(i.symbol(), i));
                 r.watched().forEach(i -> all.add(day + "," + i.symbol()));
                 r.unknownSize().forEach(s -> unknown.add(day + "," + s));
@@ -119,14 +103,14 @@ public final class CodeCheck {
         checks.put("complete", missing == 0 ? Verdict.PASS : Verdict.NOT_YET);
         say.accept("");
         say.accept("Watched by the program: " + all.size() + " stock-days, " + unknown.size() + " of them with an unknown company size (kept).");
-        if (!wanted.isEmpty()) {
-            say.accept("Facts still to download: " + wanted.size() + " stock-days. Run scripts/prices.sh details, then this check again.");
+        if (!mornings.wanted().isEmpty()) {
+            say.accept("Facts still to download: " + mornings.wanted().size() + " stock-days. Run scripts/prices.sh details, then this check again.");
             checks.replaceAll((k, v) -> v == Verdict.PASS ? Verdict.NOT_YET : v);
             // Without the facts the picks aren't certain, so neither is a fail that rests on them.
             for (String k : List.of("found", "same picks")) checks.put(k, Verdict.NOT_YET);
         }
         if (missing > 0) checks.replaceAll((k, v) -> Verdict.NOT_YET);
-        Outcome out = new Outcome(checks, wanted);
+        Outcome out = new Outcome(checks, mornings.wanted());
         say.accept("");
         checks.forEach((k, v) -> say.accept("%-18s %s".formatted(k, v.name().replace('_', ' '))));
         say.accept("CODE CHECK: " + switch (out.overall()) {
@@ -137,92 +121,10 @@ public final class CodeCheck {
         return out;
     }
 
-    /** How many files the check needs and doesn't have. */
-    private int missing() throws IOException {
-        int n = tables.missing.size();
-        if (n > 0) say.accept("Missing: " + n + " daily tables, the first is " + tables.missing.getFirst());
-        for (YearMonth m : MONTHS) {
-            var list = prices.list(m);
-            lists.put(m, list == null ? Map.of() : list);
-            if (list == null || !prices.hasSplits(m)) {
-                say.accept("Missing: the splits or the list of stocks of " + m);
-                n++;
-            }
-            int files = 0;
-            for (String t : needed(m)) if (!prices.hasMinutes(m, t)) files++;
-            if (files > 0) say.accept("Missing: minutes of " + files + " stocks in " + m);
-            n += files;
-        }
-        return n;
-    }
-
-    private Set<String> needed(YearMonth m) {
-        Set<String> out = new TreeSet<>();
-        for (LocalDate d : Tables.tradingDays(m)) {
-            tables.busy.getOrDefault(d, Map.of()).forEach((t, s) -> {
-                if ((s.rising() || m.equals(NO_SHORTCUT)) && !NOT_DOWNLOADED.contains(type(m, t))) out.add(t);
-            });
-        }
-        return out;
-    }
-
-    private String type(YearMonth m, String ticker) {
-        var l = lists.get(m).get(ticker);
-        return l == null ? "" : l.type();
-    }
-
     private Set<LocalTime> times(LocalDate day) {
         Set<LocalTime> out = new TreeSet<>(SCANS);
         if (!day.isBefore(FIRST_FULL_DAY)) out.addAll(scans.watchedAt(day).keySet());
         return out;
-    }
-
-    /** What each scan sees, stock by stock, so that never more than one month of one stock is in memory. */
-    private void look() throws IOException {
-        for (YearMonth m : MONTHS) {
-            for (String t : needed(m)) {
-                for (var e : prices.minutes(m, t).entrySet()) {
-                    LocalDate day = e.getKey();
-                    Tables.Stock s = tables.busy.getOrDefault(day, Map.of()).get(t);
-                    if (s == null) continue;
-                    for (LocalTime at : times(day)) {
-                        PastScan.Seen x = PastScan.see(t, s.previous(), e.getValue(), instant(day, at));
-                        if (scanner.outside(x) == null) seen.computeIfAbsent(day, k -> new TreeMap<>()).computeIfAbsent(at, k -> new ArrayList<>()).add(x);
-                    }
-                }
-            }
-        }
-    }
-
-    private static Instant instant(LocalDate day, LocalTime at) {
-        return day.atTime(at).atZone(PriceFolder.NY).toInstant();
-    }
-
-    private PastScan.Result scan(LocalDate day, LocalTime at, boolean shortcut) throws IOException {
-        List<PastScan.Seen> rows = seen.getOrDefault(day, Map.of()).getOrDefault(at, List.of());
-        if (shortcut) rows = rows.stream().filter(s -> tables.busy.get(day).get(s.ticker()).rising()).toList();
-        var r = scanner.scan(rows, facts(day));
-        r.wanted().forEach(t -> wanted.add(day + "," + t));
-        return r;
-    }
-
-    private PastScan.Facts facts(LocalDate day) {
-        return new PastScan.Facts() {
-            @Override
-            public PriceFolder.Listing listing(String t) throws IOException {
-                PriceFolder.Listing l = prices.details(day, t);
-                if (l == null || !l.exchange().isEmpty()) return l;
-                var month = lists.get(YearMonth.from(day)).get(t);
-                return new PriceFolder.Listing(l.type(), month == null ? "" : month.exchange(), l.cik());
-            }
-
-            @Override
-            public Optional<BigDecimal> shares(PriceFolder.Listing l, String t) throws IOException {
-                if (l.cik().isEmpty()) return Optional.empty();
-                var filings = prices.filings(l.cik());
-                return filings == null ? null : Sizes.shares(filings, day, splits.getOrDefault(t, List.of()));
-            }
-        };
     }
 
     /** 1. The stocks the bot really watched, at the scans' real times. */
@@ -233,7 +135,7 @@ public final class CodeCheck {
             Map<String, String> why = new TreeMap<>();
             Set<String> ok = new HashSet<>();
             for (var e : scans.watchedAt(day).entrySet()) {
-                var r = scan(day, e.getKey(), true);
+                var r = mornings.scan(day, e.getKey(), true);
                 Set<String> mine = new HashSet<>(r.watched().stream().map(Instrument::symbol).toList());
                 for (String t : e.getValue()) {
                     rows++;
@@ -269,20 +171,14 @@ public final class CodeCheck {
         if (r.why().containsKey(t)) return r.why().get(t);
         Tables.Stock s = tables.busy.getOrDefault(day, Map.of()).get(t);
         if (s == null) return "under 500,000 shares that day in Massive's table, or not in it";
+        if (s.previous() == null) return "no close from the trading day before in Massive's table";
         if (!s.rising()) return "never up 10% that day in Massive's table";
         YearMonth m = YearMonth.from(day);
-        if (NOT_DOWNLOADED.contains(type(m, t))) return "not ordinary shares (" + type(m, t) + ", month's list)";
-        List<Candle> minutes = minutes(day, t);
+        if (Mornings.NOT_DOWNLOADED.contains(mornings.type(m, t))) return "not ordinary shares (" + mornings.type(m, t) + ", month's list)";
+        List<Candle> minutes = mornings.minutes(day, t);
         if (minutes.isEmpty()) return "no minutes";
-        String no = scanner.outside(PastScan.see(t, s.previous(), minutes, instant(day, at)));
+        String no = mornings.outside(PastScan.see(t, s.previous(), minutes, Mornings.instant(day, at)));
         return no == null ? "not decided" : no;
-    }
-
-    private List<Candle> minutes(LocalDate day, String t) throws IOException {
-        YearMonth m = YearMonth.from(day);
-        var month = cache.get(m + t);
-        if (month == null) cache.put(m + t, month = prices.minutes(m, t));
-        return month.getOrDefault(day, List.of());
     }
 
     /** 2. Massive's minutes against the ones the bot saved from IBKR. */
@@ -292,10 +188,10 @@ public final class CodeCheck {
         for (LocalDate day : botDays()) {
             for (String t : scans.symbolsToKeep(day, nz.co.ksktech.trader.risk.RiskGuard.SCANNER_EXCHANGES)) {
                 List<Candle> bot = bars.load(day, t).stream().filter(b -> PriceFolder.day(b.start().atZone(PriceFolder.NY).toLocalTime())).toList();
-                List<Candle> massive = minutes(day, t);
+                List<Candle> massive = mornings.minutes(day, t);
                 if (bot.isEmpty() || massive.isEmpty()) continue;
                 stocks++;
-                Instant open = instant(day, LocalTime.of(9, 30)), close = instant(day, HalfDays.close(day));
+                Instant open = Mornings.instant(day, LocalTime.of(9, 30)), close = Mornings.instant(day, HalfDays.close(day));
                 Map<Instant, BigDecimal> theirs = new HashMap<>();
                 for (Candle c : massive) if (!c.start().isBefore(open) && c.start().isBefore(close)) theirs.put(c.start(), c.close());
                 for (Candle c : bot) {
@@ -354,7 +250,7 @@ public final class CodeCheck {
         Map<String, BigDecimal> closes = new HashMap<>();
         for (var w : list) {
             String t = w.instrument().symbol();
-            minutes.put(w.instrument().key(), own ? bars.load(day, t) : minutes(day, t));
+            minutes.put(w.instrument().key(), own ? bars.load(day, t) : mornings.minutes(day, t));
             Tables.Stock s = tables.busy.getOrDefault(day, Map.of()).get(t);
             if (s != null && s.previous() != null) closes.put(w.instrument().key(), s.previous());
         }
@@ -405,7 +301,7 @@ public final class CodeCheck {
             if (!tables.busy.containsKey(day)) continue;
             for (LocalTime t : SCANS) {
                 n++;
-                if (!scan(day, t, true).watched().equals(scan(day, t, false).watched())) {
+                if (!mornings.scan(day, t, true).watched().equals(mornings.scan(day, t, false).watched())) {
                     other++;
                     lines.add("  " + day + " " + t);
                 }

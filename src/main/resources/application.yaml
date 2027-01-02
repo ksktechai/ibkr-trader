@@ -83,7 +83,8 @@ trader:
     max-pct-of-trade-value: 0.01
   real-size:                  # weekly report only: the small caps in a small account of its own. Off while empty
     start-usd: ${TRADER_REAL_SIZE_START_USD:}
-    risk-usd: ${TRADER_REAL_SIZE_RISK_USD:}
+    risk-pct: ${TRADER_REAL_SIZE_RISK_PCT:}   # of the money at the start, per trade; day 2x, week 4x
+    start-day: 2026-12-31          # the first day that counts (docs/REAL-SIZE.md)
     data-usd-by-month: ${TRADER_REAL_SIZE_DATA_USD_BY_MONTH:}
   telegram:
     token-file: ${TELEGRAM_TOKEN_FILE:}
@@ -97,6 +98,7 @@ schedule:
     smallcap-tick: "15 * 9-10 ? * MON-FRI"  # small-cap mode only: 15s after each 1-min bar closes
     cancel-stale: "0 31 11 ? * MON-FRI"   # backup: unfilled entries also expire at IBKR at entry-end
     heartbeat: "30 */5 8-16 ? * MON-FRI"   # check the IBKR link every 5 minutes, alert if lost/restored
+    watch-stops: "40 * 9-15 ? * MON-FRI"  # while shares are held: did the stop sell when it should have?
     flatten: "0 * 12-15 ? * MON-FRI"      # checks every minute; sells 10 min before the real close (half days too)
     summary: "0 10 16 ? * MON-FRI"
     movers: "0 15 16 ? * MON-FRI"        # small caps: today's top gainers vs what the bot watched

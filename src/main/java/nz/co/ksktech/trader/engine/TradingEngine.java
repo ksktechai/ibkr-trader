@@ -13,7 +13,9 @@ import nz.co.ksktech.trader.core.Candle;
 import nz.co.ksktech.trader.core.DailyContext;
 import nz.co.ksktech.trader.core.Instrument;
 import nz.co.ksktech.trader.core.Position;
+import nz.co.ksktech.trader.journal.ExitDecision;
 import nz.co.ksktech.trader.journal.FillRecovery;
+import nz.co.ksktech.trader.journal.OpenEntries;
 import nz.co.ksktech.trader.journal.JournalEvent;
 import nz.co.ksktech.trader.journal.TradeJournal;
 import nz.co.ksktech.trader.notify.Notifier;
@@ -83,6 +85,9 @@ public class TradingEngine {
     private final CommissionModel commissions;
     private final Executor events;
 
+    /** Reports of the broker that have arrived but aren't in the journal yet. */
+    private final java.util.concurrent.atomic.AtomicInteger updatesWaiting = new java.util.concurrent.atomic.AtomicInteger();
+
     /** Held while a fill is compared with the journal and written, so the same fill can't be booked twice. */
     private final Object booking = new Object();
     /**
@@ -149,7 +154,16 @@ public class TradingEngine {
                 data.resolve("forward").resolve("spy-chart-exit.csv"), zone);
         this.journal = new TradeJournal(data.resolve("journal.jsonl"), zone);
         this.killSwitch = new KillSwitch(data.resolve("PAUSED"));
-        broker.setOrderListener(u -> this.events.execute(() -> onOrderUpdate(u)));
+        broker.setOrderListener(u -> {
+            updatesWaiting.incrementAndGet();
+            this.events.execute(() -> {
+                try {
+                    onOrderUpdate(u);
+                } finally {
+                    updatesWaiting.decrementAndGet();
+                }
+            });
+        });
     }
 
     void onStart(@Observes StartupEvent ev) {
@@ -321,9 +335,12 @@ public class TradingEngine {
             notifyOnce("stop|" + today, "No more small-cap trades today: " + stop + ".");
             return;
         }
-        if (entryPending(today, now)) return;          // an entry is still waiting to fill
+        if (entryMayStillBuy()) {                  // one at a time
+            askAboutEntry(today, now);
+            return;
+        }
         if (!ensureConnected() || !linkUp() || !recoveredOrBlocked(today)) return;
-        if (smallCapStopReason(today) != null) return;  // again: reconnecting may have found fills; said next minute
+        if (smallCapStopReason(today) != null || entryMayStillBuy()) return;  // again: reconnecting may have found something; said next minute
         if (!today.equals(preparedFor)) prepareDay();
         if (closeToday == null) return;
         if (!broker.positions().isEmpty()) return;  // one position at a time
@@ -441,12 +458,33 @@ public class TradingEngine {
         return null;
     }
 
-    /** True while today's last order is neither filled, expired nor rejected, and its expiry (+1 min) hasn't passed. */
-    private boolean entryPending(LocalDate day, Instant now) {
+    /**
+     * True while a buy order of any day can still buy, or nobody knows that it can't. Only its own end opens the way for the
+     * next one: not that its time is over, not a new day or a restart, and not what became of its target or stop.
+     */
+    private boolean entryMayStillBuy() {
+        return !openEntries().isEmpty() || broker.entriesNotEnded() > 0;
+    }
+
+    private List<OpenEntries.OpenEntry> openEntries() {
+        return OpenEntries.find(journal.readAll(), zone);
+    }
+
+    /** Its time is over and its end isn't known: look for the end, cancel it, and say that nothing is bought meanwhile. */
+    private void askAboutEntry(LocalDate today, Instant now) {
+        List<OpenEntries.OpenEntry> open = openEntries();
         long wait = 60L * (cfg.smallcap().entryExpiryMinutes() + 1);
-        return nz.co.ksktech.trader.reconcile.PaperDay.from(journal.readAll(), day, zone).trades().stream()
-                // bought in parts and already sold by its stop, while the rest of the order still waits
-                .anyMatch(t -> ("not filled yet".equals(t.outcome()) || t.filledAt() == null && t.exitAt() != null) && now.isBefore(t.sentAt().plusSeconds(wait)));
+        if (open.stream().anyMatch(o -> now.isBefore(o.sentAt().plusSeconds(wait)))) return;      // it may still wait for its price
+        if (ensureConnected() && linkUp() && accountProblem() == null) {
+            recover();
+            if (!entryMayStillBuy()) return;                 // found: the next minute goes on
+            if (!contradiction()) cancelStaleEntries();
+        }
+        if (killSwitch.isPaused() && !open.isEmpty() && open.stream().allMatch(OpenEntries.OpenEntry::asked)) return;   // asked
+        String which = open.isEmpty() ? "an earlier stock" : open.getLast().symbol();
+        notifyOnce("entry-open|" + today + "|" + which, "NO NEW TRADES: nobody knows whether the buy order of " + which
+                + " can still buy. Its time is over, but IBKR hasn't confirmed its end. The bot cancels it and buys nothing until that is "
+                + "clear. Look at the order and at your shares in the IBKR app.");
     }
 
     private final Set<String> notifiedOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -587,11 +625,24 @@ public class TradingEngine {
             reject(s, now, corr, List.of("the gateway has lost its line to IBKR"));
             return false;
         }
-        // Journal first: if the journal cannot be written, no order is sent. The reverse order could let a
-        // restart forget a live trade and place a second one.
+        if (entryMayStillBuy()) {
+            reject(s, now, corr, List.of("an earlier buy order may still buy"));
+            return false;
+        }
+        // Journal first, with the order's number: if the journal cannot be written, no order is sent. The reverse order could
+        // let a restart forget a live trade and place a second one.
+        String id = broker.nextEntryId();
         journal.record(new JournalEvent(now, JournalEvent.Type.ENTRY_SUBMITTED, s.instrument().symbol(), qty,
-                s.entryLimit(), s.stop(), s.target(), null, "corr " + corr + " | " + s.reason()));
-        String id = broker.placeBracket(order, expiry);
+                s.entryLimit(), s.stop(), s.target(), null,
+                OpenEntries.withNumber("corr " + corr + " | " + s.reason(), id)));
+        try {
+            broker.placeBracket(order, expiry, id);
+        } catch (nz.co.ksktech.trader.broker.OrderGateway.NotSent e) {
+            journal.record(new JournalEvent(now, JournalEvent.Type.ORDER_REJECTED, s.instrument().symbol(), 0L, null, null, null, null,
+                    "ENTRY order " + id + " not sent: " + e.getMessage()));
+            notifier.send("NOT SENT: the buy order for %s (%s).".formatted(s.instrument().symbol(), e.getMessage()));
+            return true;                // used up for this stock today, as any other order
+        }
         LOG.infof("<<< [%s] bracket sent id=%s qty=%d", corr, id, qty);
         notifier.send("BUY %d %s limit %s | stop %s | target %s | worst case -$%s"
                 .formatted(qty, s.instrument().symbol(), s.entryLimit(), s.stop(), s.target(),
@@ -651,6 +702,8 @@ public class TradingEngine {
                 message = entry ? bookEntry(u, quantity, time, cancelled, known) : bookExit(u, quantity, time, cancelled, known);
             } else {
                 LOG.infof("order %s %s: already in the journal", u.orderId(), u.symbol());
+                // The part was found in the records before; that the rest won't come is new.
+                if (entry && cancelled) entryOver(u.symbol(), u.orderId(), time);
             }
         } else if (cancelled && entry) {
             journal.record(new JournalEvent(time, JournalEvent.Type.ENTRY_EXPIRED, u.symbol(), null, null,
@@ -669,6 +722,12 @@ public class TradingEngine {
                     "CLOSE order " + u.orderId() + " cancelled " + u.message()));
         }
         return message;
+    }
+
+    private void entryOver(String symbol, String orderId, Instant time) {
+        if (openEntries().stream().noneMatch(o -> o.symbol().equals(symbol))) return;
+        journal.record(new JournalEvent(time, JournalEvent.Type.ENTRY_EXPIRED, symbol, null, null, null, null, null,
+                "order " + orderId + " has ended, the rest was not bought"));
     }
 
     private String bookEntry(OrderUpdate u, long quantity, Instant time, boolean partial, List<JournalEvent> known) {
@@ -796,7 +855,8 @@ public class TradingEngine {
         if (accountProblem() != null) return true;   // nothing is traded or sold on a wrong account anyway
         boolean first = !recovered;
         try {
-            List<nz.co.ksktech.trader.broker.Fill> fills = broker.executions();
+            tellBrokerWhatIsOpen();
+            List<nz.co.ksktech.trader.broker.Fill> fills = readRecords();
             Instant now = clock.instant();
             List<String> news = new java.util.ArrayList<>();
             synchronized (booking) {
@@ -806,42 +866,173 @@ public class TradingEngine {
                 }
             }
             news.forEach(m -> notifier.send("Found in IBKR's records: " + m));
+            endProvenEntries(now);
+            askAboutEarlierEntries();
             releaseUnsentCloses(fills, now);   // every time: a close can be too fresh to judge right after a restart
             if (first) checkHoldings(now);
             recovered = true;
+            recordsFit(now);                 // only here: after everything was read, compared and booked
             return true;
         } catch (RuntimeException e) {
+            noteContradiction(e);
             error("reading IBKR's records", e);
             return false;
+        } finally {
+            noteNumberConflicts();
         }
     }
 
-    /** How long a close order may be on its way before a missing sale means that it never went out. */
+    /** After a restart the broker has to ask for exactly the orders that were written down without an end, and to know them by size. */
+    private void tellBrokerWhatIsOpen() {
+        knownConflicts().forEach(broker::expectConflict);
+        openEntries().forEach(o -> {
+            if (o.orderId() != null) broker.expectEntry(o.symbol(), o.orderId(), o.quantity(), o.sentAt());
+        });
+        openCloses(today()).forEach((sym, c) -> {
+            if (c.orderId() != null) broker.expectClose(sym, c.orderId(), c.sent(), c.sentAt());
+        });
+    }
+
+    /**
+     * A buy order of an earlier day without a known end, and IBKR doesn't settle it. That day may also have a result that leaves
+     * something out. Only the owner can look that up, so the bot pauses; his /resume is the answer ({@link OpenEntries}).
+     */
+    private void askAboutEarlierEntries() {
+        if (updatesWaiting.get() > 0) return;             // a report on its way may answer it
+        // Settled by his word, and IBKR lists it after all: that counts more, and it is written down.
+        Set<String> listed = broker.listedEntries();
+        for (OpenEntries.OpenEntry o : OpenEntries.endedByOwner(journal.readAll(), zone)) {
+            if (o.orderId() != null && listed.contains(o.orderId())) {
+                journal.record(JournalEvent.of(clock.instant(), JournalEvent.Type.ERROR, OpenEntries.openAgain(o, zone)));
+            }
+        }
+        for (OpenEntries.OpenEntry o : openEntries()) {
+            LocalDate day = o.sentAt().atZone(zone).toLocalDate();
+            String question = OpenEntries.question(o, zone);
+            if (!day.isBefore(today()) || o.asked()) continue;
+            notifier.send(("CHECK %s in the IBKR app: nobody knows how the buy order%s of %s ended. It was for %d, and the bot knows of %d bought. "
+                    + "Look at three things: that the order isn't open any more, whether you hold %s, and whether the trades of that day "
+                    + "and their result are the same as the bot's. Send /resume only when that is settled: it means that this order has ended.")
+                    .formatted(o.symbol(), o.orderId() == null ? "" : " " + o.orderId(), day, o.quantity(), o.bought(), o.symbol()));
+            pause(question);
+        }
+    }
+
+    /** Buy orders that IBKR's records prove to be over, and that nobody reported: the bot was off, or the report got lost. */
+    private void endProvenEntries(Instant now) {
+        for (OpenEntries.OpenEntry o : openEntries()) {
+            if (o.orderId() == null || !broker.hasEnded(o.orderId()) || updatesWaiting.get() > 0) continue;   // a report on its way says it better
+            synchronized (booking) {
+                entryOver(o.symbol(), o.orderId(), now);
+            }
+            notifier.send("The buy order of %s has ended, IBKR confirms it: bought %d of %d.".formatted(o.symbol(), o.bought(), o.quantity()));
+        }
+    }
+
+    private static final String CONFLICT = "ORDER NUMBER CONFLICT ";
+
+    /** Order numbers that two orders had, from the journal of the last days: a restart doesn't make the bot forget them. */
+    private Set<String> knownConflicts() {
+        LocalDate from = today().minusDays(OWNERSHIP_DAYS);
+        Set<String> open = openEntries().stream().map(OpenEntries.OpenEntry::orderId).filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Set<String> out = new java.util.TreeSet<>();
+        for (JournalEvent e : journal.readAll()) {
+            if (e.type() != JournalEvent.Type.ERROR || e.detail() == null || !e.detail().startsWith(CONFLICT)) continue;
+            String id = e.detail().substring(CONFLICT.length()).split(":")[0];
+            if (!e.time().atZone(zone).toLocalDate().isBefore(from) || open.contains(id)) out.add(id);
+        }
+        return out;
+    }
+
+    private void noteNumberConflicts() {
+        Map<String, String> now = broker.numberConflicts();
+        if (now.isEmpty()) return;
+        Set<String> known = knownConflicts();
+        now.forEach((id, what) -> {
+            if (known.contains(id)) return;
+            journalQuietly(JournalEvent.Type.ERROR, CONFLICT + id + ": " + what);
+            broker.expectConflict(id);
+            notifier.send("ALERT: two orders at IBKR have the number " + id + " (" + what + "). The bot can't tell them apart by it, so it "
+                    + "cancels neither, and sells nothing in place of its own until its end is proven. Look at the orders in the IBKR app.");
+        });
+    }
+
+    /**
+     * IBKR's records could be read but didn't fit together. Worse than none: nothing is bought, cancelled or sold, not even
+     * before the close, until they were read completely and fit. No answer at all doesn't make the bot forget it, and a
+     * restart doesn't either: it is in the journal. Null = the journal hasn't been asked yet.
+     */
+    private volatile Boolean contradiction;
+    private static final String DONT_FIT = "IBKR'S RECORDS DON'T FIT: ";
+    private static final String FIT_AGAIN = "IBKR'S RECORDS FIT AGAIN";
+
+    private boolean contradiction() {
+        if (contradiction == null) {
+            contradiction = journal.readAll().stream().filter(e -> e.type() == JournalEvent.Type.ERROR && e.symbol() == null && e.detail() != null
+                    && (e.detail().startsWith(DONT_FIT) || e.detail().equals(FIT_AGAIN))).reduce((a, b) -> b)
+                    .map(e -> e.detail().startsWith(DONT_FIT)).orElse(false);
+        }
+        return contradiction;
+    }
+
+    /** Every reading of the executions goes through here. */
+    private List<nz.co.ksktech.trader.broker.Fill> readRecords() {
+        try {
+            List<nz.co.ksktech.trader.broker.Fill> fills = nz.co.ksktech.trader.broker.Executions.current(broker.executions());
+            synchronized (booking) {
+                FillRecovery.refuseUnclear(journal.readAll(), fills, broker::mayBeAnothers, clock.instant(), zone);
+            }
+            return fills;
+        } catch (RuntimeException e) {
+            noteContradiction(e);
+            throw e;
+        }
+    }
+
+    private void noteContradiction(RuntimeException e) {
+        if (!(e instanceof nz.co.ksktech.trader.broker.Executions.Contradiction)) return;
+        recovered = false;                   // nothing is bought on what was read before
+        if (contradiction()) return;
+        contradiction = true;
+        journalQuietly(JournalEvent.Type.ERROR, DONT_FIT + e.getMessage());
+    }
+
+    private void recordsFit(Instant now) {
+        if (!contradiction()) return;
+        journal.record(JournalEvent.of(now, JournalEvent.Type.ERROR, FIT_AGAIN));
+        contradiction = false;
+        notifier.send("IBKR's records fit together again. The bot goes on as usual.");
+    }
+
+    /** How long a close order may be on its way before the bot looks for its end, or says that it can't find one. */
     private static final int CLOSE_SETTLE_SECONDS = 120;
 
     /**
-     * A sale before the close that was written down but never happened: the bot stopped in between, or sending it
-     * failed. Until its end is known the shares count as sold, so they can't be sold twice. They only become the
-     * bot's again on proof: IBKR is reachable, the order isn't working, IBKR's records of today have the purchase but
-     * not the sale, and the shares are still there. Anything less stays open (see {@link #openCloses}).
+     * A sale that was written down and ended without selling everything. Until its end is known the shares count as sold,
+     * so they can't be sold twice. They only become the bot's again on proof: the broker knows that exactly this order has
+     * ended (its own final status; never because it is listed nowhere, and never because time has passed), IBKR's records
+     * of today have the purchase but not the sale, and the shares are still there. Anything less stays open (see
+     * {@link #openCloses}), and the bot says so. A sale that was certainly not sent is taken back at once, in sellStep.
      */
     private void releaseUnsentCloses(List<nz.co.ksktech.trader.broker.Fill> fills, Instant now) {
         LocalDate today = today();
         for (FillRecovery.OpenClose c : FillRecovery.closesWithoutEnd(journal.readAll())) {
-            if (now.isBefore(c.sentAt().plusSeconds(CLOSE_SETTLE_SECONDS))
+            if (c.orderId() == null || !broker.hasEnded(c.orderId())
+                    || now.isBefore(c.sentAt().plusSeconds(CLOSE_SETTLE_SECONDS))
                     || !c.sentAt().atZone(zone).toLocalDate().equals(today)   // the gateway only has today's records
                     || fills.stream().noneMatch(f -> f.buy() && f.symbol().equals(c.symbol()))
-                    || broker.linkLostSince().isPresent() || broker.workingOrders(c.symbol()) > 0) continue;
+                    || broker.linkLostSince().isPresent() || busyOrders(c.symbol()) > 0) continue;
             // Read again now that no order is working: the sale may have happened after the first answer.
-            if (sold(broker.executions(), c.symbol()) != sold(fills, c.symbol())) continue;   // booked next time
+            if (sold(readRecords(), c.symbol()) != sold(fills, c.symbol())) continue;   // booked next time
             long unsold = c.sent() - c.sold();
             if (heldNow(c.symbol()) < unsold) continue;
             synchronized (booking) {
                 if (!FillRecovery.closesWithoutEnd(journal.readAll()).contains(c)) continue;   // its report came just now
                 journal.record(new JournalEvent(now, JournalEvent.Type.ORDER_REJECTED, c.symbol(), c.sold(), null, null,
-                        null, null, "CLOSE order that never finished: IBKR has no sale of " + unsold + " shares"));
+                        null, null, "CLOSE order " + c.orderId() + " ended: IBKR has no sale of " + unsold + " shares"));
             }
-            notifier.send(("The sale of %d %s before the close never happened: IBKR has no record of it. The bot tries again "
+            notifier.send(("The sale of %d %s ended without selling them, IBKR confirms it. The bot tries again "
                     + "if there is time before the close.").formatted(unsold, c.symbol()));
         }
     }
@@ -961,6 +1152,7 @@ public class TradingEngine {
     public synchronized void heartbeat() {
         if (!tradingEnabled) return;
         if (ensureConnected() && linkUp() && recover()) checkStops();   // recover also finds a fill whose report got lost
+        if (smallCapMode && entryMayStillBuy()) askAboutEntry(today(), clock.instant());   // also when no more is bought today
     }
 
     /**
@@ -975,6 +1167,7 @@ public class TradingEngine {
             for (var e : botShares(today.minusDays(OWNERSHIP_DAYS), today).entrySet()) {
                 String sym = e.getKey();
                 if (e.getValue() <= 0) continue;
+                if (today.equals(closingFor) && sellingSince(sym, 180)) continue;   // the bot is just selling them itself
                 long stop = broker.stopQuantity(sym);   // before the holdings: a stop filling now leaves none
                 long held = broker.positions().stream().filter(p -> p.instrument().symbol().equals(sym))
                         .mapToLong(Position::quantity).sum();
@@ -1005,11 +1198,55 @@ public class TradingEngine {
     public synchronized void flattenIfDue() {
         if (!tradingEnabled) return;
         LocalDate today = today();
-        if (today.equals(flattenedFor)) return;
+        if (today.equals(flattenedFor)) {
+            lookForReappeared(today);
+            return;
+        }
         if (!today.equals(closeKnownFor) && broker.isConnected()) loadSessionClose(today);
         if (closeToday == null) return;
         if (clock.instant().atZone(zone).toLocalTime().isBefore(flattenTime())) return;
         flattenForClose();
+    }
+
+    /**
+     * The bot has sold and all its orders had ended, or so it seemed. Until the close it goes on asking IBKR: an order that
+     * is open after all would sell shares that aren't there. Only for what it sold today: other orders are left alone.
+     */
+    private void lookForReappeared(LocalDate today) {
+        try {
+            List<String> sold = soldToday(today);
+            if (sold.isEmpty()) return;
+            if (!ensureConnected() || accountProblem() != null) return;
+            recover();                                      // reads the open orders too
+            for (String sym : sold) if (broker.workingOrders(sym) > 0) reappeared(sym, today);
+        } catch (RuntimeException e) {
+            error("looking for orders after the sale", e);
+        }
+    }
+
+    /** Stocks the bot sold completely today and hasn't bought again since; no sale of them is still without a known end. */
+    private List<String> soldToday(LocalDate today) {
+        LocalDate from = today.minusDays(OWNERSHIP_DAYS);
+        Map<String, Boolean> sold = new java.util.LinkedHashMap<>();
+        for (JournalEvent e : journal.readAll()) {
+            if (e.symbol() == null) continue;
+            if (e.type() == JournalEvent.Type.ENTRY_SUBMITTED) sold.put(e.symbol(), false);
+            boolean sale = e.type() == JournalEvent.Type.EXITED || e.type() == JournalEvent.Type.FLATTENED;
+            if (sale && e.time().atZone(zone).toLocalDate().equals(today)) sold.put(e.symbol(), true);
+        }
+        Map<String, Long> mine = botShares(from, today);
+        java.util.Set<String> open = openCloses(from).keySet();
+        return sold.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey)
+                .filter(sym -> mine.getOrDefault(sym, 0L) == 0 && !open.contains(sym)).toList();
+    }
+
+    private void reappeared(String sym, LocalDate today) {
+        // While the records contradict themselves nobody knows whose shares are there: then only if there are none.
+        boolean cancel = !contradiction() || heldNow(sym) <= 0;
+        if (cancel) broker.cancelBotOrders(sym);
+        notifyOnce("reappeared|" + today + "|" + sym, ("ALERT: an order of %s is open again although the bot had sold and IBKR listed none. "
+                + (cancel ? "The bot cancels it." : "IBKR's records contradict themselves, so the bot leaves it.") + " IBKR shows %d %s now. Check in the IBKR app that it is gone, and that the number is right: below 0 "
+                + "means that too many were sold.").formatted(sym, heldNow(sym), sym));
     }
 
     /** One step of the close-out (also used by tests). Returns true when nothing of the bot's is left. */
@@ -1042,7 +1279,7 @@ public class TradingEngine {
             LocalDate from = today.minusDays(OWNERSHIP_DAYS);
             if (!today.equals(closeCheckedFor)) {
                 if (recover()) closeCheckedFor = today;
-            } else if (!openCloses(from).isEmpty()) {
+            } else if (!openCloses(from).isEmpty() || !closing.isEmpty()) {
                 recover();
             }
             Map<String, FillRecovery.OpenClose> open = openCloses(from);
@@ -1057,63 +1294,12 @@ public class TradingEngine {
             });
             boolean done = true;
             for (var e : bot.entrySet()) {
-                String sym = e.getKey();
-                Position p = held.get(sym);
-                long have = p == null ? 0 : Math.max(0, p.quantity());
-                long sell = Math.min(have, e.getValue());   // never more than the bot bought, never more than held
-                if (p != null && e.getValue() > 0 && p.quantity() > e.getValue()) {
-                    notifyOnce("extra|" + today + "|" + sym, "Selling only the bot's %d %s; the other %d aren't the bot's."
-                            .formatted(e.getValue(), sym, p.quantity() - e.getValue()));
+                CloseStep earlier = closing.get(e.getKey());
+                if (earlier != null && earlier.stopFailed) {   // begun by watchStops(): carried on here, with three tries again
+                    earlier.stopFailed = false;
+                    earlier.attempts = 0;
                 }
-                int working = broker.workingOrders(sym);
-                FillRecovery.OpenClose unknown = open.get(sym);
-                if (unknown != null && have > 0) {          // sent, but did it sell? Never a second sale on a guess
-                    done = false;
-                    if (!now.isBefore(unknown.sentAt().plusSeconds(CLOSE_SETTLE_SECONDS + 60))) {
-                        notifyOnce("close-unknown|" + today + "|" + sym, (working > 0
-                                ? "ALERT: the sale of %d %s is at IBKR but hasn't finished (trading halted?). IBKR shows %d shares. "
-                                        + "Look in the IBKR app. If you sell by hand, cancel the bot's order first."
-                                : "ALERT: the bot doesn't know whether its sale of %d %s happened. IBKR shows %d shares. It doesn't sell "
-                                        + "again without proof. Look in the IBKR app and sell by hand if needed.")
-                                .formatted(unknown.sent() - unknown.sold(), sym, have));
-                    }
-                    continue;
-                }
-                if (sell <= 0) {
-                    if (working > 0) {                      // e.g. a target left over after the stop filled
-                        broker.cancelBotOrders(sym);
-                        done = false;
-                    }
-                    continue;
-                }
-                done = false;
-                CloseStep st = closing.computeIfAbsent(sym, k -> new CloseStep());
-                if (st.closeSentAt == null) {
-                    if (working > 0) {
-                        if (st.cancelSentAt == null) {
-                            broker.cancelBotOrders(sym);
-                            st.cancelSentAt = now;
-                        } else if (!now.isBefore(st.cancelSentAt.plusSeconds(180))) {
-                            notifyOnce("cancel-stuck|" + today + "|" + sym, "WARNING: IBKR hasn't confirmed cancelling "
-                                    + "the stop and target for " + sym + ". Not selling yet. Check IBKR.");
-                        }
-                        continue;   // sell only once IBKR confirms the protective orders are gone
-                    }
-                    // Journal first, as for entries: a restart then knows a close was sent.
-                    journal.record(new JournalEvent(now, JournalEvent.Type.FLATTENED, sym, sell, null, null, null,
-                            null, "close order sent before the bell"));
-                    broker.closePosition(p.instrument(), sell);
-                    st.closeSentAt = now;
-                    st.attempts++;
-                } else if (working == 0) {                  // the close ended (filled, cancelled or rejected)
-                    if (st.attempts >= 3) {
-                        notifyOnce("close-stuck|" + today + "|" + sym, "ALERT: could not sell %d %s after 3 tries. "
-                                .formatted(have, sym) + "Sell it in IBKR now.");
-                    } else {
-                        st.closeSentAt = null;              // next minute: fresh positions, try again
-                        st.cancelSentAt = null;
-                    }
-                }
+                if (!sellStep(e.getKey(), e.getValue(), held.get(e.getKey()), open.get(e.getKey()), now, today, BELL)) done = false;
             }
             if (!done && closeToday != null && !now.atZone(zone).toLocalTime().isBefore(closeToday)) {
                 notifyOnce("after-close|" + today, "ALERT: the bot still holds shares after the close. "
@@ -1136,6 +1322,287 @@ public class TradingEngine {
         }
     }
 
+    /** Written in the journal with a sale: why the bot sells by itself. */
+    private static final String BELL = "sent before the bell";
+    private static final String STOP_FAILED = "sent because the stop didn't sell";
+
+    /**
+     * One step of selling the bot's shares of one stock, a minute apart: cancel its stop and target, wait until IBKR
+     * confirms that, sell once, wait for the end. Used before the close and when the stop doesn't work, with the same
+     * memory, so that the two can never both sell. Returns true when nothing of the bot's is left.
+     */
+    private boolean sellStep(String sym, long mine, Position p, FillRecovery.OpenClose unknown, Instant now, LocalDate today,
+                             String why) {
+        long have = p == null ? 0 : Math.max(0, p.quantity());
+        long sell = Math.min(have, mine);   // never more than the bot bought, never more than held
+        if (p != null && mine > 0 && p.quantity() > mine) {
+            notifyOnce("extra|" + today + "|" + sym, "Selling only the bot's %d %s; the other %d aren't the bot's."
+                    .formatted(mine, sym, p.quantity() - mine));
+        }
+        JournalEvent purchase = lastOf(sym, JournalEvent.Type.ENTRY_FILLED);
+        if (mine > 0 && purchase != null && purchase.orderNumber() != null) broker.expectExits(sym, purchase.orderNumber(), purchase.time());
+        var orders = broker.orders(sym);
+        if (orders.unresolved() > 0) {              // reading IBKR's records can settle what became of them
+            recover();
+            orders = broker.orders(sym);
+        }
+        int busy = orders.busy();
+        if (unknown != null && have > 0) {          // sent, but did it sell? Never a second sale on a guess
+            if (!now.isBefore(unknown.sentAt().plusSeconds(CLOSE_SETTLE_SECONDS + 60))) {
+                notifyOnce("close-unknown|" + today + "|" + sym, (orders.working() > 0
+                        ? "ALERT: the sale of %d %s is at IBKR but hasn't finished (trading halted?). IBKR shows %d shares. "
+                                + "Look in the IBKR app. If you sell by hand, cancel the bot's order first."
+                        : "ALERT: the bot doesn't know whether its sale of %d %s happened. IBKR shows %d shares. It doesn't sell "
+                                + "again without proof. Look in the IBKR app and sell by hand if needed.")
+                        .formatted(unknown.sold() > unknown.sent() ? unknown.sent() : unknown.sent() - unknown.sold(), sym, have));
+            }
+            return false;
+        }
+        if (have > 0 && contradiction()) return false;      // nothing is cancelled or sold until the records fit
+        if (sell <= 0) {
+            if (orders.working() > 0) {             // e.g. a target left over after the stop filled
+                broker.cancelBotOrders(sym);
+                return false;
+            }
+            // No longer listed, and there is nothing left to protect or to sell: cancelled once, to be sure.
+            if (orders.unresolved() > 0 && notifiedOnce.add("unresolved|" + today + "|" + sym)) broker.cancelBotOrders(sym);
+            return true;
+        }
+        CloseStep st = closing.computeIfAbsent(sym, k -> new CloseStep());
+        if (st.closeSentAt != null) {
+            if (busy > 0) return false;
+            if (st.attempts >= 3) {                 // the close ended (filled, cancelled or rejected)
+                notifyOnce("close-stuck|" + why + today + "|" + sym, "ALERT: could not sell %d %s after 3 tries. "
+                        .formatted(have, sym) + "Sell it in IBKR now.");
+            } else {
+                st.closeSentAt = null;              // next minute: fresh positions, try again
+                st.cancelSentAt = null;
+            }
+            return false;
+        }
+        // Written down before anything is cancelled: a restart knows what was going on, and whose shares are whose.
+        ExitDecision decision = ExitDecision.latest(journal.readAll(), sym);
+        if (decision == null) {
+            decision = decide(sym, today, now, why);
+            if (decision == null) return false;
+            journal.record(decision.event());
+        }
+        if (busy > 0) {
+            if (st.cancelSentAt == null) {
+                broker.cancelBotOrders(sym);
+                st.cancelSentAt = now;
+                st.waitingSince = now;
+            } else if (!now.isBefore(st.waitingSince.plusSeconds(120))) {
+                notifyOnce("cancel-stuck|" + today + "|" + sym, "WARNING: IBKR hasn't confirmed cancelling "
+                        + "the stop and target for " + sym + ", or doesn't say what became of them. Not selling yet. The shares may have "
+                        + "no stop. Check IBKR, and sell them by hand if needed.");
+                if (!now.isBefore(st.cancelSentAt.plusSeconds(120))) {
+                    broker.cancelBotOrders(sym);    // the first one may have been refused
+                    st.cancelSentAt = now;
+                }
+            }
+            return false;   // sell only once IBKR confirms the protective orders are gone
+        }
+        // All have ended. From here on nothing about them may change until the sale is sent: the broker checks that.
+        sell = provenLeft(decision, st, sym, today, now, why);
+        if (sell == 0) return true;
+        if (sell < 0 || !broker.orders(sym).equals(orders)) return false;   // unclear, or an order is open after all
+        // Journal first, as for entries, and with its number: after a restart the bot can ask what became of exactly this order.
+        String id = broker.nextCloseId();
+        journal.record(new JournalEvent(now, JournalEvent.Type.FLATTENED, sym, sell, null, null, null,
+                null, "close order " + id + " " + why));
+        try {
+            broker.closePosition(p.instrument(), sell, orders.version(), id);
+        } catch (nz.co.ksktech.trader.broker.OrderGateway.NotSent e) {
+            // Certainly not sent, so the shares are the bot's again. It starts over in the next minute.
+            LOG.warnf("%s: sale not sent: %s", sym, e.getMessage());
+            journal.record(new JournalEvent(now, JournalEvent.Type.ORDER_REJECTED, sym, 0L, null, null, null, null,
+                    "CLOSE order " + id + " not sent: " + e.getMessage()));
+            return false;
+        }
+        st.closeSentAt = now;
+        st.attempts++;
+        return false;
+    }
+
+    /** The bot's orders for this stock that can still trade, or of which nobody knows yet that they can't. */
+    private int busyOrders(String sym) {
+        return broker.orders(sym).busy();
+    }
+
+    private boolean sellingSince(String sym, int seconds) {
+        CloseStep st = closing.get(sym);
+        Instant last = st == null ? null : st.closeSentAt != null ? st.closeSentAt : st.waitingSince;
+        return last != null && clock.instant().isBefore(last.plusSeconds(seconds));
+    }
+
+    /** {@code mine}: the bot's shares by the journal and IBKR's records together. {@code records}: could those be read? */
+    private record Shares(long mine, long held, boolean records) {
+    }
+
+    /**
+     * Whose shares are there now? Null while a report is still on its way into the journal. Every report that was sent
+     * before IBKR's answers here has arrived by then (one thread reads them all), so none can be overlooked.
+     */
+    private Shares sharesNow(String sym, LocalDate today, Instant now) {
+        boolean records = recover();
+        List<nz.co.ksktech.trader.broker.Fill> fills = List.of();
+        if (records) {
+            try {
+                fills = readRecords();              // an order that still works may have sold a part: not in the journal yet
+            } catch (RuntimeException e) {
+                error("reading IBKR's records", e);
+                records = false;
+            }
+        }
+        long held = heldNow(sym);
+        if (updatesWaiting.get() > 0 || contradiction()) return null;
+        try {
+            synchronized (booking) {
+                long mine = botShares(today.minusDays(OWNERSHIP_DAYS), today).getOrDefault(sym, 0L)
+                        - FillRecovery.soldButNotBooked(journal.readAll(), fills, sym, now, zone);
+                return new Shares(Math.max(0, mine), held, records);
+            }
+        } catch (nz.co.ksktech.trader.broker.Executions.Contradiction e) {
+            noteContradiction(e);
+            return null;
+        }
+    }
+
+    /**
+     * How many shares are the bot's and how many aren't, before its orders are cancelled. Null if that isn't clear: then
+     * nothing is cancelled, and the stop stays where it is.
+     */
+    private ExitDecision decide(String sym, LocalDate today, Instant now, String why) {
+        Shares s = sharesNow(sym, today, now);
+        if (s == null || s.mine() <= 0 || s.held() <= 0) return null;
+        // Every difference must be explained. Fewer than the bot's: some were sold, and nobody reported it (yet). More: some
+        // aren't the bot's, and then the stop must still be there for exactly the bot's number. Otherwise a sale that
+        // nobody reported could be hidden behind shares bought by hand.
+        boolean unexplained = s.held() < s.mine() || s.held() > s.mine() && broker.stopQuantity(sym) != s.mine();
+        // Without the records only the close-out goes on, and only if all the shares are the bot's.
+        if (unexplained || !s.records() && (STOP_FAILED.equals(why) || s.held() != s.mine())) {
+            notifyOnce("whose|" + today + "|" + sym, ("CHECK %s in the IBKR app: IBKR shows %d shares, the bot knows of %d, and it can't "
+                    + "find out whose they are. It cancels and sells nothing until that is clear. If you sold some by hand, its stop may be too big: "
+                    + "cancel it in the app. Sell the bot's shares by hand if needed.")
+                    .formatted(sym, s.held(), s.mine()));
+            return null;
+        }
+        return new ExitDecision(sym, s.mine(), s.held(), STOP_FAILED.equals(why), now);
+    }
+
+    /**
+     * After the bot's orders have ended: the shares that are certainly still the bot's. 0 = none left. -1 = not clear:
+     * since the decision the account has lost another number of shares than the bot's orders sold.
+     */
+    private long provenLeft(ExitDecision d, CloseStep st, String sym, LocalDate today, Instant now, String why) {
+        Shares s = sharesNow(sym, today, now);
+        if (s == null) return -1;
+        if (s.held() <= 0 || s.mine() <= 0) return 0;
+        boolean sameNumber = d.held() - s.held() == d.mine() - s.mine();
+        boolean readable = s.records() || BELL.equals(why) && d.others() == 0 && s.held() == d.held();
+        if (sameNumber && readable) return Math.min(s.mine(), Math.max(0, s.held() - d.others()));
+        if (st.unclearSince == null) st.unclearSince = now;
+        if (!now.isBefore(st.unclearSince.plusSeconds(120))) {
+            notifyOnce("unclear|" + today + "|" + sym, ("CHECK %s in the IBKR app: its shares went from %d to %d, and the bot knows of %d sold"
+                    + "%s. It sells nothing until that fits. The bot's shares may have no stop: sell them by hand if needed.")
+                    .formatted(sym, d.held(), s.held(), d.mine() - s.mine(), s.records() ? "" : " (IBKR's records can't be read)"));
+        }
+        return -1;
+    }
+
+    /**
+     * Every minute while the bot holds shares (docs/RECOVERY.md, "The stop is there but doesn't sell"): on 31 Dec 2026
+     * IBKR listed a stop as waiting all day, far above the price, and never sold. If the price shows that the stop
+     * should have sold and the shares are still there, the bot says so and sells them itself. Never buys anything, and
+     * leaves everything to the close-out from its time on. Also passes on that IBKR has put an order on hold.
+     */
+    public synchronized void watchStops() {
+        if (!tradingEnabled) return;
+        Instant now = clock.instant();
+        LocalDate today = today();
+        LocalDate from = today.minusDays(OWNERSHIP_DAYS);
+        try {
+            java.util.Set<String> symbols = new java.util.TreeSet<>();
+            botShares(from, today).forEach((sym, n) -> {
+                if (n > 0) symbols.add(sym);
+            });
+            symbols.addAll(openCloses(today).keySet());             // one of an earlier day only blocks: see watchStop
+            List<String> soldByTheBot = journal.readAll().stream().filter(e -> e.type() == JournalEvent.Type.FLATTENED
+                            && e.time().atZone(zone).toLocalDate().equals(today)).map(JournalEvent::symbol).distinct()
+                    .filter(sym -> !symbols.contains(sym)).toList();
+            if (symbols.isEmpty() && soldByTheBot.isEmpty()) return;    // nothing held or sold: IBKR isn't even asked
+            if (!ensureConnected() || !linkUp() || accountProblem() != null) return;
+            if (!soldByTheBot.isEmpty()) {
+                recover();                                          // reads the open orders too
+                for (String sym : soldByTheBot) if (broker.workingOrders(sym) > 0) reappeared(sym, today);
+            }
+            if (!today.equals(closeKnownFor)) loadSessionClose(today);
+            java.time.LocalTime t = now.atZone(zone).toLocalTime();
+            if (closeToday == null || t.isBefore(java.time.LocalTime.of(9, 30)) || !t.isBefore(flattenTime())) return;
+            if (!today.equals(closingFor)) {
+                closing.clear();
+                closingFor = today;
+            }
+            for (String sym : symbols) watchStop(sym, from, today, now);
+        } catch (RuntimeException e) {
+            error("watching the stop", e);
+        }
+    }
+
+    private void watchStop(String sym, LocalDate from, LocalDate today, Instant now) {
+        broker.orderOnHold(sym).ifPresent(what -> notifyOnce("hold|" + today + "|" + sym + "|" + what,
+                "WARNING: IBKR has put an order for " + sym + " on hold (" + what + "). It may not sell when its price is reached. "
+                        + "The bot checks the stop itself every minute and sells before the close. Look at the order in the IBKR app."));
+        ExitDecision decision = ExitDecision.latest(journal.readAll(), sym);
+        boolean begun = decision != null && decision.stopFailed() || closing.containsKey(sym) || openCloses(today).containsKey(sym);
+        if (!begun) {
+            if (openCloses(from).containsKey(sym)) return;          // a sale of an earlier day without a known end
+            Position p = positionOf(sym);
+            JournalEvent bought = lastOf(sym, JournalEvent.Type.ENTRY_FILLED);
+            JournalEvent order = lastOf(sym, JournalEvent.Type.ENTRY_SUBMITTED);
+            if (p == null || p.quantity() <= 0 || bought == null || order == null || order.stop() == null) return;
+            List<Candle> bars = broker.intradayBarsExtended(listing(p.instrument()), today);
+            Optional<Candle> missed = nz.co.ksktech.trader.risk.StopCheck.missed(bars, order.stop(), bought.time(), zone);
+            if (missed.isEmpty()) return;
+            if (!recover()) return;                                 // a sale the bot hasn't heard of must be known first
+            if (botShares(from, today).getOrDefault(sym, 0L) <= 0 || heldNow(sym) <= 0) return;   // the stop did sell
+            String what = "%s was at %s at the end of the minute %s New York, its stop is %s, and IBKR still hasn't sold"
+                    .formatted(sym, shown(missed.get().close()), missed.get().start().atZone(zone).toLocalTime(), shown(order.stop()));
+            if (!nz.co.ksktech.trader.risk.StopCheck.fresh(bars, now)) {
+                notifyOnce("stop-failed-old|" + today + "|" + sym, "WARNING: " + what + ". But there are no prices of the last minutes "
+                        + "(halted, or no data), so the bot leaves the stop in place and keeps checking. Look in the IBKR app.");
+                return;
+            }
+            if (notifiedOnce.add("stop-failed|" + today + "|" + sym)) {
+                journalQuietly(JournalEvent.Type.ERROR, "STOP NOT WORKING: " + what);
+                notifier.send("ALERT STOP NOT WORKING: " + what + ". The bot cancels the stop and the target and, once IBKR "
+                        + "confirms that, sells at the market price, once. Please don't sell by hand at the same time.");
+            }
+        } else {
+            recover();                                              // how far did it get? A sale needs more proof than this
+        }
+        Long mine = botShares(from, today).getOrDefault(sym, 0L);
+        boolean gone = sellStep(sym, mine, positionOf(sym), openCloses(from).get(sym), now, today, STOP_FAILED);
+        CloseStep st = closing.get(sym);
+        if (gone) closing.remove(sym);
+        else if (st != null) st.stopFailed = true;
+    }
+
+    private Position positionOf(String symbol) {
+        return broker.positions().stream().filter(p -> p.instrument().symbol().equals(symbol)).findFirst().orElse(null);
+    }
+
+    /** With its exchange if the bot knows it: IBKR's list of holdings leaves it out. */
+    private Instrument listing(Instrument held) {
+        return java.util.stream.Stream.concat(watched.stream(), instruments.stream())
+                .filter(i -> i.symbol().equals(held.symbol())).findFirst().orElse(held);
+    }
+
+    private JournalEvent lastOf(String symbol, JournalEvent.Type type) {
+        return journal.readAll().stream().filter(e -> e.type() == type && symbol.equals(e.symbol())).reduce((a, b) -> b).orElse(null);
+    }
+
     /** What today's close-out sold, per stock: the sales sent, without what came back unsold. */
     private List<String> soldBeforeTheBell(LocalDate today) {
         Map<String, Long> total = new java.util.LinkedHashMap<>();
@@ -1143,6 +1610,7 @@ public class TradingEngine {
         for (JournalEvent e : journal.readAll()) {
             if (e.symbol() == null || e.quantity() == null || !e.time().atZone(zone).toLocalDate().equals(today)) continue;
             if (e.type() == JournalEvent.Type.FLATTENED) {
+                if (e.detail() != null && e.detail().endsWith(STOP_FAILED)) continue;   // sold earlier in the day
                 total.merge(e.symbol(), e.quantity(), Long::sum);
                 last.put(e.symbol(), e.quantity());
             } else if (e.type() == JournalEvent.Type.ORDER_REJECTED && e.detail() != null && e.detail().startsWith("CLOSE")
@@ -1157,7 +1625,11 @@ public class TradingEngine {
     private static final class CloseStep {
         Instant cancelSentAt;
         Instant closeSentAt;
+        /** Since when it waits for the end of the stop and the target, and since when the shares don't add up. */
+        Instant waitingSince;
+        Instant unclearSince;
         int attempts;
+        boolean stopFailed;
     }
 
     private final Map<String, CloseStep> closing = new java.util.HashMap<>();
@@ -1475,10 +1947,10 @@ public class TradingEngine {
 
     /** The same small-cap trades in a small cash account of their own. Off unless its amounts are set. */
     private void realSize(Path file, LocalDate today) {
-        if (!smallCapMode || cfg.realSize().startUsd().isEmpty() || cfg.realSize().riskUsd().isEmpty()) return;
+        if (!smallCapMode || cfg.realSize().startUsd().isEmpty() || cfg.realSize().riskPct().isEmpty()) return;
         try {
             String text = nz.co.ksktech.trader.history.RealSize.report(journal.readAll(), journal.corrections(),
-                    new nz.co.ksktech.trader.history.RealSize.Settings(cfg.realSize().startUsd().get(), cfg.realSize().riskUsd().get(),
+                    new nz.co.ksktech.trader.history.RealSize.Settings(cfg.realSize().startDay(), cfg.realSize().startUsd().get(), cfg.realSize().riskPct().get(),
                             nz.co.ksktech.trader.history.RealSize.Settings.data(cfg.realSize().dataUsdByMonth().orElse(null))), new CommissionModel(cfg.commission()), barHistory, today, zone);
             java.nio.file.Files.writeString(file, text + "\n");
             notifier.send(text);
@@ -1712,9 +2184,23 @@ public class TradingEngine {
     }
 
     public void resume() {
-        killSwitch.resume();
+        List<OpenEntries.OpenEntry> before = openEntries();
+        for (OpenEntries.OpenEntry o : before) {
+            if (!o.asked() || o.orderId() == null || broker.isConnected() && broker.certainlyNotListed(o.orderId())) continue;
+            notifier.send(("NOT RESUMED: IBKR still lists the buy order %s of %s, or can't be asked right now. Cancel the order in the IBKR app if "
+                    + "it is there, and send /resume again when it is gone.").formatted(o.orderId(), o.symbol()));
+            return;
+        }
         journal.record(JournalEvent.of(clock.instant(), JournalEvent.Type.RESUMED, "resumed"));
-        notifier.send("Resumed.");
+        killSwitch.resume();
+        List<OpenEntries.OpenEntry> settled = new java.util.ArrayList<>(before);
+        settled.removeAll(openEntries());
+        settled.forEach(o -> {
+            if (o.orderId() != null) broker.ownerSaysEnded(o.orderId());
+        });
+        notifier.send("Resumed." + settled.stream().map(o -> " By your word the buy order%s of %s of %s has ended."
+                .formatted(o.orderId() == null ? "" : " " + o.orderId(), o.symbol(), o.sentAt().atZone(zone).toLocalDate()))
+                .collect(java.util.stream.Collectors.joining()));
     }
 
     public String status() {
@@ -1856,6 +2342,7 @@ public class TradingEngine {
     private void connectQuietly() {
         recovered = false;
         try {
+            tellBrokerWhatIsOpen();         // before the broker lists its orders
             broker.connect();
         } catch (RuntimeException e) {
             error("connect", e);

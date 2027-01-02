@@ -12,8 +12,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** One question to Massive, where its answer goes, and what a good answer looks like. {@code oldest}: the oldest day it asks for. */
-record Job(String name, LocalDate oldest, Path file, String address, Check check, boolean mayBeMissing) {
+/**
+ * One question to Massive, where its answer goes, and what a good answer looks like. {@code oldest}: the oldest day it asks for. {@code keepsQuestion}: each saved page also says what was asked for it
+ * ({@link #ASKED}), so whoever reads the file can see that no page is missing.
+ */
+record Job(String name, LocalDate oldest, Path file, String address, Check check, boolean mayBeMissing, boolean keepsQuestion) {
+
+    static final String ASKED = "asked";
+
+    Job(String name, LocalDate oldest, Path file, String address, Check check, boolean mayBeMissing) {
+        this(name, oldest, file, address, check, mayBeMissing, false);
+    }
 
     Job(String name, LocalDate oldest, Path file, String address, Check check) {
         this(name, oldest, file, address, check, false);
@@ -24,7 +33,7 @@ record Job(String name, LocalDate oldest, Path file, String address, Check check
         String problem(List<JsonNode> pages);
     }
 
-    static final int LEAST_STOCKS_A_DAY = 1_000;
+    static final int LEAST_STOCKS_A_DAY = 1_000, LEAST_DIVIDENDS = 100;
 
     static Job grouped(Store s, LocalDate day) {
         return new Job("all stocks on " + day, day, s.grouped(day), "/v2/aggs/grouped/locale/us/market/stocks/" + day + "?adjusted=false", pages -> {
@@ -57,6 +66,30 @@ record Job(String name, LocalDate oldest, Path file, String address, Check check
             }
             return null;
         });
+    }
+
+    /**
+     * What all stocks and funds paid, by the first day without the dividend. For the dips test. Every page must be the answer to the address the page before it named. Amounts are looked at by the reader
+     *, so that an odd one doesn't keep the rest from being saved.
+     */
+    static Job dividends(Store s, YearMonth m) {
+        String address = "/stocks/v1/dividends?ex_dividend_date.gte=" + m.atDay(1) + "&ex_dividend_date.lte=" + m.atEndOfMonth() + "&limit=5000&sort=ex_dividend_date.asc";
+        return new Job("dividends in " + m, m.atDay(1), s.dividends(m), address, pages -> {
+            String p = answers(pages);
+            if (p != null) return p;
+            String next = address;
+            int n = 0;
+            for (JsonNode page : pages) {
+                if (next.isEmpty() || !next.equals(page.path(ASKED).asText())) return "a page is missing, twice or in the wrong place";
+                next = page.path("next_url").asText("");
+                for (JsonNode r : page.path("results")) {
+                    if (!r.path("ex_dividend_date").asText().startsWith(m + "-")) return "a dividend of another month";
+                    n++;
+                }
+            }
+            if (!next.isEmpty()) return "the last pages are missing";
+            return n < LEAST_DIVIDENDS ? "only " + n + " dividends in a month" : null;
+        }, false, true);
     }
 
     /** As of the month's first trading day: companies that vanish later in the month are still in it. */

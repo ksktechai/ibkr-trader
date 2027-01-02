@@ -132,7 +132,7 @@ class CorrectionsTest {
         List<String> sent = new ArrayList<>();
         SimulatedBroker broker = new SimulatedBroker();
         broker.connect();
-        new TradingEngine(TestSupport.config("trader.data-dir", dir.toString(), "trader.strategy.kind", "smallcap", "trader.real-size.start-usd", "5000", "trader.real-size.risk-usd", "40"), broker, sent::add,
+        new TradingEngine(TestSupport.config("trader.data-dir", dir.toString(), "trader.strategy.kind", "smallcap", "trader.real-size.start-usd", "8000", "trader.real-size.risk-pct", "0.5", "trader.real-size.start-day", "2026-12-24"), broker, sent::add,
                 Clock.fixed(Instant.parse("2026-12-31T21:40:00Z"), ZoneOffset.UTC)).weeklySummary();
         assertThat(sent).noneMatch(s -> s.contains("failed"));
         String realSize = Files.readString(dir.resolve("weekly/2026-12-28-real-size.txt"));

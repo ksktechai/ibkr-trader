@@ -62,6 +62,20 @@ It needs all of December, so it can only give a verdict in January, after the la
 The last line says `PASS`, `FAIL` or `NOT YET`. The output holds stock names and reasons, but no prices, so it can be shared.
 The check reads the bot's saved files and can't change them; it has no network and no broker.
 
+## Dividends
+
+For a test with large stocks, apart from the small-cap one:
+
+```bash
+scripts/prices.sh dividends
+scripts/prices.sh logs
+```
+
+It asks for what US stocks and funds paid from January 2025 to September 2026, one month after the other, and touches no other file. Each saved page also holds the address that was asked for it, without the key. So a missing page can be seen later. The older lists of stocks and splits don't have that: there only the
+download itself made sure that every page was followed by the next.
+
+The free plan reaches back two years. **January 2025 can be asked for the last time on 31 December 2026.**
+
 ## Where the prices are
 
 `~/google-ai/taihoro-prices`, a few GB. The script and the program both refuse a folder inside a Git repository. The backup app doesn't copy it. To keep it out of Time Machine too:

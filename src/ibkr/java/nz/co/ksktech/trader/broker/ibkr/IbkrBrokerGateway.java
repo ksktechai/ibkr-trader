@@ -15,6 +15,9 @@ import io.quarkus.arc.lookup.LookupIfProperty;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import nz.co.ksktech.trader.broker.BrokerGateway;
+import nz.co.ksktech.trader.broker.ExecutionTime;
+import nz.co.ksktech.trader.broker.Executions;
+import nz.co.ksktech.trader.broker.Fill;
 import nz.co.ksktech.trader.broker.OrderUpdate;
 import nz.co.ksktech.trader.config.TraderConfig;
 import nz.co.ksktech.trader.core.AccountState;
@@ -67,7 +70,12 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private final ZoneId et = ZoneId.of("America/New_York");
     private final EJavaSignal signal = new EJavaSignal();
     private final EClientSocket client = new EClientSocket(this, signal);
-    private final AtomicInteger reqIds = new AtomicInteger(1000);
+    /**
+     * Numbers of requests (prices, scans, ...) start far above any order's. IBKR names only the number in an error, so a
+     * request and an order with the same one could not be told apart.
+     */
+    private static final int FIRST_REQUEST = 900_000_000;
+    private final AtomicInteger reqIds = new AtomicInteger(FIRST_REQUEST);
     private final AtomicInteger orderIds = new AtomicInteger(-1);
 
     private final Map<Integer, CompletableFuture<List<Candle>>> barRequests = new ConcurrentHashMap<>();
@@ -101,15 +109,58 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private final Map<Integer, OrderUpdate.Status> finalState = new ConcurrentHashMap<>();
     /**
      * Orders this process still thought were working but that IBKR no longer lists as open: they ended while nobody
-     * was listening. Not working any more; what they did is read from the executions. Undone if IBKR mentions the
-     * order as working after all.
+     * was listening. Not working any more as far as IBKR says; what they did is read from the executions. Undone if IBKR
+     * mentions the order as working after all.
      */
     private final java.util.Set<Integer> gone = ConcurrentHashMap.newKeySet();
+    /**
+     * Of those, the ones with proof of their end: all their shares were traded, or IBKR lists them as finished. Being
+     * missing is no proof, however often: a list can be incomplete, and an order can come back.
+     */
+    private final java.util.Set<Integer> settled = ConcurrentHashMap.newKeySet();
+    /**
+     * Numbers that another order at IBKR has too, and what was seen. What IBKR says about such a number counts for the bot's
+     * order only if the lasting number fits, and no cancel is sent: it could hit the other one.
+     */
+    private final Map<Integer, String> conflicts = new ConcurrentHashMap<>();
+    /** Known from the journal only. Whose order has this number now isn't known until IBKR lists it with stock and side. */
+    private final java.util.Set<Integer> unverified = ConcurrentHashMap.newKeySet();
+    /** Written down with a number that an order of another kind has here: counted as unresolved, and never ended by that one. */
+    private final Map<Integer, Tracked> shadowed = new ConcurrentHashMap<>();
+    /** The bot's buy orders in IBKR's list of open orders, active or not, whoever a shared number belongs to. */
+    private final java.util.Set<Integer> listedBuys = ConcurrentHashMap.newKeySet();
+    /** The same, in the answer that is coming in just now. */
+    private volatile java.util.Set<Integer> answerBuys = ConcurrentHashMap.newKeySet();
+    /** Settled by the owner's word only, and those of them that IBKR mentioned again after all. */
+    private final java.util.Set<Integer> endedByOwner = ConcurrentHashMap.newKeySet();
+    private final java.util.Set<Integer> turnedUp = ConcurrentHashMap.newKeySet();
+    /** IBKR's own number of each order. It lasts, and it is the only one in the list of finished orders. */
+    private final Map<Integer, Long> permIds = new ConcurrentHashMap<>();
+    /** From when on a trade can be this order's: it wasn't sent before. IBKR's other number of an order can begin again at 1. */
+    private final Map<Integer, Instant> since = new ConcurrentHashMap<>();
+    /** IBKR's times are in whole seconds, and its clock isn't ours. */
+    private static final int CLOCK_SECONDS = 5;
+    /** Orders a cancel was sent for. An error text can then be about the cancel: only the order's status tells its end. */
+    private final java.util.Set<Integer> cancelSent = ConcurrentHashMap.newKeySet();
+    /** Per stock: how often the state of one of its orders has changed. */
+    private final Map<String, Long> versions = new ConcurrentHashMap<>();
+    /**
+     * Held for every change in tracked, finalState, gone and settled, for counting them, and while a sale in their place is
+     * checked and sent. Never held while the engine is told something.
+     */
+    private final Object orderState = new Object();
+    /** One finished order as IBKR listed it. */
+    private record Finished(long permId, String symbol, boolean buy, String type, long traded, Instant time) { }
+    private volatile CompletableFuture<List<Finished>> finishedRequest;
+    private final List<Finished> finishedBuffer = java.util.Collections.synchronizedList(new ArrayList<>());
+    private static final int FINISHED_TIMEOUT_SECONDS = 5;
+    /** The full size of each order. */
+    private final Map<Integer, Long> total = new ConcurrentHashMap<>();
     private final java.util.Set<Integer> listedOpen = ConcurrentHashMap.newKeySet();
     private final Map<Integer, CompletableFuture<List<Raw>>> executionRequests = new ConcurrentHashMap<>();
     private final Map<Integer, List<Raw>> executionBuffers = new ConcurrentHashMap<>();
     /** One execution of a bot order as IBKR sent it. */
-    private record Raw(String id, int orderId, String symbol, boolean buy, long quantity, BigDecimal price, String time) { }
+    private record Raw(String id, int orderId, String symbol, boolean buy, long quantity, BigDecimal price, String time, long permId) { }
     /** How far back to ask. Only TWS can answer that; IB Gateway gives the current day (seen 25 Dec 2026, and in IBKR's docs). */
     private static final int EXECUTION_DAYS = 7;
     /** Shares each order can still trade, as IBKR last said. IBKR sizes a bracket's stop to the shares bought so far. */
@@ -117,9 +168,13 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     /** Last IB error text per order, attached to cancel/reject reports. */
     private final Map<Integer, String> lastError = new ConcurrentHashMap<>();
     private volatile java.util.function.Consumer<OrderUpdate> listener = u -> { };
-    /** IB error codes that mean "this order was rejected". */
-    private static final java.util.Set<Integer> REJECT_CODES =
-            java.util.Set.of(103, 110, 135, 161, 200, 201, 203, 321, 322, 354, 10052);
+    /**
+     * IB error codes that refuse an order itself: wrong price step, refused, wrong time in force. All others can be about a
+     * request or a cancel, or only say that a number is taken (103): they end nothing.
+     */
+    private static final java.util.Set<Integer> REJECT_CODES = java.util.Set.of(110, 201, 10052);
+    /** The most shares IBKR ever reported as traded by each order. Its end must account for them. */
+    private final Map<Integer, Long> reportedFill = new ConcurrentHashMap<>();
     private final String endpoint;
     /** Since when the gateway says it has no line to IBKR; null = nothing wrong, as far as it said. */
     private volatile java.time.Instant linkLostSince;
@@ -193,7 +248,9 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         pump.setDaemon(true);
         pump.start();
         pumpThread = pump;
-        orderIds.set(await(nextIdFuture, "nextValidId"));
+        int next = await(nextIdFuture, "nextValidId");
+        if (next >= FIRST_REQUEST) throw new IllegalStateException("IBKR's order numbers have reached the bot's request numbers: " + next);
+        orderIds.updateAndGet(known -> Math.max(known, next));    // IBKR's numbers can begin again at 1: never one used before
         syncOpenOrders();
         WireLog.in(wid, start, "connected, account %s, next order id %d, server version %d"
                 .formatted(WireLog.maskAccount(account), orderIds.get(), client.serverVersion()));
@@ -485,9 +542,30 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     }
 
     @Override
-    public synchronized String placeBracket(BracketOrder o, java.time.Instant entryExpiry) {
+    public String nextEntryId() {
+        return Integer.toString(orderIds.getAndAdd(3));
+    }
+
+    @Override
+    public int entriesNotEnded() {
+        synchronized (orderState) {
+            java.util.Set<Integer> ids = new java.util.HashSet<>();
+            tracked.forEach((id, t) -> {
+                if (t.role() == OrderUpdate.Role.ENTRY && (working(id) || unresolved(id))) ids.add(id);
+            });
+            shadowed.forEach((id, t) -> {
+                if (t.role() == OrderUpdate.Role.ENTRY) ids.add(id);
+            });
+            listedBuys.stream().filter(id -> conflicts.containsKey(id) || !finalState.containsKey(id) && !settled.contains(id)).forEach(ids::add);
+            return ids.size();
+        }
+    }
+
+    @Override
+    public synchronized String placeBracket(BracketOrder o, java.time.Instant entryExpiry, String entryId) {
+        if (!client.isConnected()) throw new NotSent("not connected to IB Gateway");
         Contract c = contract(o.instrument());
-        int parentId = orderIds.getAndAdd(3);
+        int parentId = Integer.parseInt(entryId);
 
         Order parent = new Order();
         parent.orderId(parentId);
@@ -534,7 +612,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     public synchronized List<String> cancelUnfilledEntries() {
         List<String> cancelled = new ArrayList<>();
         tracked.forEach((id, t) -> {
-            if (t.role() == OrderUpdate.Role.ENTRY && working(id)) {
+            if (t.role() == OrderUpdate.Role.ENTRY && (working(id) || unresolved(id)) && mayCancel(id)) {
+                cancelSent.add(id);
                 WireLog.out("ibkr#order" + id, endpoint + " cancelOrder (entry still unfilled after entry window)");
                 client.cancelOrder(id, new OrderCancel());
                 cancelled.add(Integer.toString(id));
@@ -589,14 +668,29 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         return n;
     }
 
+    /**
+     * What IBKR said about orders it holds back, by order number. 31 Dec 2026: "404: Order held while securities are
+     * located" for the target of shares bought a moment before; it never became active.
+     */
+    private final Map<Integer, String> onHold = new ConcurrentHashMap<>();
+
+    @Override
+    public java.util.Optional<String> orderOnHold(String symbol) {
+        return onHold.entrySet().stream().filter(e -> working(e.getKey()) && tracked.get(e.getKey()).symbol().equals(symbol))
+                .min(Map.Entry.comparingByKey())
+                .map(e -> tracked.get(e.getKey()).role().name().toLowerCase().replace('_', '-') + " order " + e.getKey() + ": " + e.getValue());
+    }
+
     /** Cancels the bot's own working orders for one symbol. Never a global cancel: other orders are not the bot's. */
     @Override
     public synchronized int cancelBotOrders(String symbol) {
         int n = 0;
         for (var e : tracked.entrySet()) {
-            if (!e.getValue().symbol().equals(symbol) || !working(e.getKey())) continue;
+            if (!e.getValue().symbol().equals(symbol) || !working(e.getKey()) && !unresolved(e.getKey())
+                    || !mayCancel(e.getKey())) continue;
             WireLog.out("ibkr#order" + e.getKey(), endpoint + " cancelOrder " + symbol + " "
                     + e.getValue().role().name().toLowerCase());
+            cancelSent.add(e.getKey());
             client.cancelOrder(e.getKey(), new OrderCancel());
             n++;
         }
@@ -604,16 +698,25 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     }
 
     @Override
-    public synchronized String closePosition(Instrument i, long quantity) {
-        // Should an order that IBKR no longer listed be alive after all, it must not sell a second time.
-        for (Integer id : gone) {
-            Tracked t = tracked.get(id);
-            if (t == null || !t.symbol().equals(i.symbol()) || finalState.containsKey(id)) continue;
-            WireLog.out("ibkr#order" + id, endpoint + " cancelOrder " + i.symbol() + " (no longer listed; to be sure)");
-            client.cancelOrder(id, new OrderCancel());
+    public String nextCloseId() {
+        return Integer.toString(orderIds.getAndIncrement());
+    }
+
+    @Override
+    public synchronized String closePosition(Instrument i, long quantity, long version, String orderId) {
+        if (!client.isConnected()) throw new NotSent("not connected to IB Gateway");
+        synchronized (orderState) {
+            OpenOrders now = orders(i.symbol());
+            if (now.busy() > 0 || now.version() != version) {
+                throw new OrdersChanged("the bot's orders for " + i.symbol() + " changed: " + now.working() + " open, " + now.unresolved() + " unclear");
+            }
+            return sell(i, quantity, Integer.parseInt(orderId));
         }
+    }
+
+    private String sell(Instrument i, long quantity, int orderId) {
         Order close = new Order();
-        close.orderId(orderIds.getAndIncrement());
+        close.orderId(orderId);
         close.action(Types.Action.SELL);
         close.orderType("MKT");
         close.totalQuantity(Decimal.parse(Long.toString(quantity)));
@@ -625,6 +728,390 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
 
     private boolean working(int orderId) {
         return tracked.containsKey(orderId) && !finalState.containsKey(orderId) && !gone.contains(orderId);
+    }
+
+    /** No longer listed as open, no report of its end, and no proof of it either. */
+    private boolean unresolved(int orderId) {
+        return tracked.containsKey(orderId) && !finalState.containsKey(orderId) && gone.contains(orderId) && !settled.contains(orderId);
+    }
+
+    @Override
+    public OpenOrders orders(String symbol) {
+        synchronized (orderState) {
+            int working = 0;
+            int unresolved = 0;
+            for (var e : tracked.entrySet()) {
+                if (!e.getValue().symbol().equals(symbol)) continue;
+                if (working(e.getKey())) working++;
+                else if (unresolved(e.getKey())) unresolved++;
+            }
+            for (Tracked t : shadowed.values()) if (t.symbol().equals(symbol)) unresolved++;
+            return new OpenOrders(working, unresolved, versions.getOrDefault(symbol, 0L));
+        }
+    }
+
+    /** Only while holding {@link #orderState}. */
+    private void changed(int orderId) {
+        Tracked t = tracked.get(orderId);
+        if (t != null) versions.merge(t.symbol(), 1L, Long::sum);
+    }
+
+    /** A bracket's numbers follow each other: entry, target, stop (see {@link #placeBracket}). */
+    @Override
+    public void expectExits(String symbol, String entryOrderId, Instant boughtAt) {
+        int entry;
+        try {
+            entry = Integer.parseInt(entryOrderId);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        synchronized (orderState) {
+            expect(entry + 1, OrderUpdate.Role.TAKE_PROFIT, symbol, boughtAt, 0);
+            expect(entry + 2, OrderUpdate.Role.STOP_LOSS, symbol, boughtAt, 0);
+        }
+    }
+
+    @Override
+    public void expectClose(String symbol, String orderId, long quantity, Instant sentAt) {
+        int id;
+        try {
+            id = Integer.parseInt(orderId);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        synchronized (orderState) {
+            total.putIfAbsent(id, quantity);
+            expect(id, OrderUpdate.Role.CLOSE, symbol, sentAt, quantity);
+        }
+    }
+
+    @Override
+    public boolean hasEnded(String orderId) {
+        try {
+            int id = Integer.parseInt(orderId);
+            synchronized (orderState) {
+                return !shadowed.containsKey(id) && (finalState.containsKey(id) || settled.contains(id));
+            }
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public void expectEntry(String symbol, String orderId, long quantity, Instant sentAt) {
+        int id;
+        try {
+            id = Integer.parseInt(orderId);
+        } catch (NumberFormatException e) {
+            return;
+        }
+        synchronized (orderState) {
+            total.putIfAbsent(id, quantity);
+            expect(id, OrderUpdate.Role.ENTRY, symbol, sentAt, quantity);
+        }
+    }
+
+    @Override
+    public Map<String, String> numberConflicts() {
+        Map<String, String> out = new java.util.TreeMap<>();
+        conflicts.forEach((id, what) -> out.put(Integer.toString(id), what));
+        return out;
+    }
+
+    @Override
+    public void expectConflict(String orderId) {
+        try {
+            int id = Integer.parseInt(orderId);
+            neverAgain(id);
+            conflicts.putIfAbsent(id, "found before the restart");
+        } catch (NumberFormatException e) {
+            LOG.debugf("not an IBKR order number: %s", orderId);
+        }
+    }
+
+    private void neverAgain(int orderId) {
+        orderIds.updateAndGet(next -> Math.max(next, orderId + 1));
+    }
+
+    /** Another order has this number too. Without the lasting number of its own, the bot's order is unresolved from now on. */
+    private void conflict(int orderId, String what) {
+        synchronized (orderState) {
+            if (!permIds.containsKey(orderId) && !finalState.containsKey(orderId)) {
+                gone.add(orderId);
+                settled.remove(orderId);
+            }
+            if (conflicts.putIfAbsent(orderId, what) != null) return;
+            changed(orderId);
+        }
+        WireLog.LOG.warnf("<<< [ibkr#order%d] another order has this number: %s. Nothing about it counts for the bot's without its lasting number",
+                orderId, what);
+    }
+
+    /** A cancel goes by the number only. It is sent if that certainly means the bot's order. */
+    private boolean mayCancel(int orderId) {
+        if (!unverified.contains(orderId) && !conflicts.containsKey(orderId)) return true;
+        WireLog.LOG.warnf("[ibkr#order%d] no cancel: it isn't certain whose order this is", orderId);
+        return false;
+    }
+
+    /** A buy order and a market sale are for a fixed number of shares. A stop or target is resized to what was bought. */
+    private boolean anotherQuantity(int orderId, OrderUpdate.Role role, long quantity) {
+        return (role == OrderUpdate.Role.ENTRY || role == OrderUpdate.Role.CLOSE) && quantity > 0
+                && total.getOrDefault(orderId, quantity) != quantity;
+    }
+
+    @Override
+    public void ownerSaysEnded(String orderId) {
+        try {
+            int id = Integer.parseInt(orderId);
+            synchronized (orderState) {
+                if (listedBuys.contains(id) || working(id)) return;      // what IBKR lists, active or not, outweighs anybody's word
+                shadowed.remove(id);
+                turnedUp.remove(id);
+                if (!unresolved(id)) return;
+                settle(id);
+                endedByOwner.add(id);
+            }
+        } catch (NumberFormatException e) {
+            LOG.debugf("not an IBKR order number: %s", orderId);
+        }
+    }
+
+    @Override
+    public synchronized boolean certainlyNotListed(String orderId) {
+        try {
+            int id = Integer.parseInt(orderId);
+            if (!client.isConnected() || linkLostSince != null) return false;
+            syncOpenOrders();
+            return !listedBuys.contains(id);
+        } catch (RuntimeException e) {
+            LOG.warnf("can't tell whether buy order %s is listed: %s", orderId, e.getMessage());
+            return false;
+        }
+    }
+
+    @Override
+    public java.util.Set<String> listedEntries() {
+        return java.util.stream.Stream.concat(listedBuys.stream(), turnedUp.stream()).map(String::valueOf)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    /** IBKR mentions an order that only the owner's word had ended: its end isn't known after all. */
+    private void mentionedAgain(int orderId) {
+        synchronized (orderState) {
+            if (!endedByOwner.remove(orderId)) return;
+            settled.remove(orderId);
+            turnedUp.add(orderId);
+            changed(orderId);
+        }
+    }
+
+    /** {@code quantity}: 0 = not known. */
+    private void expect(int orderId, OrderUpdate.Role role, String symbol, Instant from, long quantity) {
+        neverAgain(orderId);                                             // perhaps used
+        Tracked expected = new Tracked(role, symbol);
+        Tracked known = tracked.putIfAbsent(orderId, expected);
+        if (known != null) {
+            if (known.equals(expected)) {
+                since.putIfAbsent(orderId, from);
+                if (anotherQuantity(orderId, role, quantity)) {      // what was learned under this number is the other order's
+                    String what = role.name().toLowerCase() + " of " + total.get(orderId) + " " + symbol + ", not of " + quantity;
+                    total.put(orderId, quantity);
+                    permIds.remove(orderId);
+                    finalState.remove(orderId);
+                    conflict(orderId, what);
+                }
+                return;
+            }
+            if (shadowed.putIfAbsent(orderId, expected) != null) return;
+            versions.merge(symbol, 1L, Long::sum);
+            conflict(orderId, role.name().toLowerCase() + " of " + symbol + ", and " + known.role().name().toLowerCase() + " of " + known.symbol());
+            return;
+        }
+        unverified.add(orderId);
+        gone.add(orderId);
+        since.put(orderId, from);
+        changed(orderId);
+        WireLog.LOG.infof("[ibkr#order%d] %s of %s isn't listed by IBKR: unresolved until there is proof of its end", orderId,
+                role.name().toLowerCase(), symbol);
+    }
+
+    /** IBKR says that the order is open. */
+    private void isOpen(int orderId) {
+        synchronized (orderState) {
+            boolean was = working(orderId);
+            gone.remove(orderId);
+            settled.remove(orderId);
+            // Reported as cancelled or refused, and open after all: open counts, and its real end will be reported.
+            if (finalState.get(orderId) != OrderUpdate.Status.FILLED) finalState.remove(orderId);
+            if (!was) changed(orderId);
+        }
+    }
+
+    /**
+     * IBKR says that the order isn't active. It may have been refused, and it may come back: not working, but its end isn't
+     * proven either. A refusal says so itself (error 201), a cancel ends with "Cancelled".
+     */
+    private void isInactive(int orderId) {
+        synchronized (orderState) {
+            if (!working(orderId)) return;
+            gone.add(orderId);
+            settled.remove(orderId);
+            changed(orderId);
+        }
+    }
+
+    private void settle(int orderId) {
+        synchronized (orderState) {
+            if (!unresolved(orderId)) return;      // it came back meanwhile
+            settled.add(orderId);
+            changed(orderId);
+        }
+    }
+
+    /**
+     * Looks for proof of the end of orders that IBKR doesn't list as open any more: all their shares traded, or IBKR's
+     * list of the day's finished orders. What a finished order sold must be in the executions too, or the engine would
+     * count with too many shares. Without an answer they stay unresolved.
+     */
+    private void settleFromRecords(List<Fill> fills) {
+        Map<Integer, Long> traded = new java.util.HashMap<>();
+        for (Integer id : tracked.keySet()) traded(id, fills).ifPresent(n -> traded.put(id, n));
+        List<Integer> open = tracked.keySet().stream().filter(this::unresolved).toList();
+        for (Integer id : open) if (traded.containsKey(id) && traded.get(id).equals(total.get(id))) settle(id);
+        open = open.stream().filter(this::unresolved).toList();
+        if (open.isEmpty()) return;
+        List<Finished> finished;
+        try {
+            finished = finishedOrders();
+        } catch (IllegalStateException e) {
+            LOG.warnf("IBKR's list of finished orders can't be read (%s): orders %s stay unresolved", e.getMessage(), open);
+            return;
+        }
+        // Each finished order once, also if it is listed twice, and each can be the end of one order only.
+        Map<Long, Finished> byNumber = new java.util.LinkedHashMap<>();
+        finished.stream().filter(f -> f.permId() != 0).forEach(f -> byNumber.put(f.permId(), f));
+        for (Integer id : open) {
+            Long perm = permIds.get(id);
+            Finished f = perm != null ? byNumber.get(perm) : onlyCandidate(id, open, byNumber);
+            if (f == null || f.traded() < 0 || !traded.containsKey(id)
+                    || traded.get(id) < Math.max(f.traded(), reportedFill.getOrDefault(id, 0L))) continue;
+            permIds.putIfAbsent(id, f.permId());    // used: no other order can have it
+            settle(id);
+        }
+    }
+
+    /**
+     * Without IBKR's lasting number (after a restart): the one finished order of this kind that belongs to no other order, if
+     * this is also the only order of this kind without a number. Never for a market sale: an earlier try looks the same.
+     */
+    private Finished onlyCandidate(int id, List<Integer> open, Map<Long, Finished> finished) {
+        Tracked t = tracked.get(id);
+        if (t.role() == OrderUpdate.Role.CLOSE) return null;
+        if (open.stream().filter(o -> !permIds.containsKey(o) && tracked.get(o).equals(t)).count() != 1) return null;
+        List<Finished> same = finished.values().stream().filter(f -> f.symbol().equals(t.symbol())
+                && f.buy() == (t.role() == OrderUpdate.Role.ENTRY) && f.type().equals(type(t.role()))
+                && !permIds.containsValue(f.permId()) && since.containsKey(id) && f.time() != null
+                && !f.time().isBefore(since.get(id).minusSeconds(CLOCK_SECONDS))).toList();
+        return same.size() == 1 ? same.getFirst() : null;
+    }
+
+    /**
+     * How many shares this order has traded by IBKR's records. Empty if that isn't certain: a trade with its number could be
+     * another order's. More than the order was for is a contradiction.
+     */
+    private java.util.Optional<Long> traded(int id, List<Fill> fills) {
+        List<Fill> mine = fills.stream().filter(f -> canBelongTo(id, f)).toList();
+        Long perm = permIds.get(id);
+        if (conflicts.containsKey(id) && (perm == null || fills.stream().anyMatch(f -> f.permId() == 0 && mayBeAnothers(f)
+                && f.orderId().equals(Integer.toString(id))))) return java.util.Optional.empty();
+        if (perm == null && (mine.stream().anyMatch(f -> f.time() == null || !since.containsKey(id))
+                || mine.stream().map(Fill::permId).distinct().count() > 1)) return java.util.Optional.empty();
+        if (perm != null && mine.stream().anyMatch(f -> f.permId() == 0 && (f.time() == null || !since.containsKey(id)))) return java.util.Optional.empty();
+        long n = mine.stream().mapToLong(Fill::quantity).sum();
+        if (total.containsKey(id) && n > total.get(id)) {
+            throw new Executions.Contradiction("%d shares traded by order %d, which is for %d".formatted(n, id, total.get(id)));
+        }
+        return java.util.Optional.of(n);
+    }
+
+    /** Same stock and side, and IBKR's lasting number if both are known; otherwise its own number, and not traded before it was sent. */
+    private boolean canBelongTo(int id, Fill f) {
+        Tracked t = tracked.get(id);
+        if (t == null || !t.symbol().equals(f.symbol()) || f.buy() != (t.role() == OrderUpdate.Role.ENTRY)) return false;
+        Long perm = permIds.get(id);
+        if (perm != null && f.permId() != 0 || conflicts.containsKey(id)) return perm != null && f.permId() == perm;
+        return f.orderId().equals(Integer.toString(id)) && (f.time() == null || !since.containsKey(id)
+                || !f.time().isBefore(since.get(id).minusSeconds(CLOCK_SECONDS)));
+    }
+
+    @Override
+    public boolean mayBeAnothers(Fill f) {
+        int id = Integer.parseInt(f.orderId());
+        synchronized (orderState) {
+            Tracked t = tracked.get(id);
+            Long perm = permIds.get(id);
+            if (perm != null && f.permId() == perm) return false;
+            if (f.time() != null && since.containsKey(id) && f.time().isBefore(since.get(id).minusSeconds(CLOCK_SECONDS))) return false;   // an earlier order's
+            return conflicts.containsKey(id) || anothersTrade(t, perm, f);
+        }
+    }
+
+    /** Same stock and side as the bot's order with this number, and another lasting number. */
+    private static boolean anothersTrade(Tracked t, Long perm, Fill f) {
+        return t != null && perm != null && f.permId() != 0 && f.permId() != perm && t.symbol().equals(f.symbol())
+                && f.buy() == (t.role() == OrderUpdate.Role.ENTRY);
+    }
+
+    private static String type(OrderUpdate.Role role) {
+        return switch (role) {
+            case STOP_LOSS -> "STP";
+            case CLOSE -> "MKT";
+            case ENTRY, TAKE_PROFIT -> "LMT";
+        };
+    }
+
+    private List<Finished> finishedOrders() {
+        finishedBuffer.clear();
+        CompletableFuture<List<Finished>> f = new CompletableFuture<>();
+        finishedRequest = f;
+        String wid = WireLog.nextId("ibkr");
+        long start = System.nanoTime();
+        WireLog.out(wid, endpoint + " reqCompletedOrders (from the API only)");
+        client.reqCompletedOrders(true);
+        try {
+            List<Finished> all = f.get(FINISHED_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            WireLog.in(wid, start, all.size() + " finished orders of the bot " + all);
+            return all;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted", e);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            throw new IllegalStateException("no answer: " + e, e);
+        } finally {
+            finishedRequest = null;
+        }
+    }
+
+    /** Only the bot's own (tagged) orders. Every order in this list has ended, whatever the words for it are. */
+    @Override
+    public void completedOrder(Contract contract, Order order, com.ib.client.OrderState state) {
+        if (!ORDER_TAG.equals(order.orderRef()) || order.getAction() == null) return;
+        if (account != null && !account.equals(order.account())) return;
+        long traded;
+        try {
+            traded = new BigDecimal(order.filledQuantity().toString()).longValue();
+        } catch (RuntimeException e) {
+            traded = -1;                           // not said: no proof
+        }
+        finishedBuffer.add(new Finished(order.permId(), contract.symbol(), "BUY".equals(order.getAction()), order.getOrderType(), traded,
+                state == null ? null : ExecutionTime.parse(state.completedTime())));
+    }
+
+    @Override
+    public void completedOrdersEnd() {
+        CompletableFuture<List<Finished>> f = finishedRequest;
+        if (f != null) f.complete(List.copyOf(finishedBuffer));
     }
 
     /**
@@ -645,9 +1132,16 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
             LOG.warnf("executions of the last %d days refused (%s); asking for today's only", EXECUTION_DAYS, e.getMessage());
             raw = executionsOnce(0);
         }
-        return raw.stream().map(x -> new nz.co.ksktech.trader.broker.Fill(x.id(), Integer.toString(x.orderId()), x.symbol(),
-                x.buy(), x.quantity(), x.price(), nz.co.ksktech.trader.broker.ExecutionTime.parse(x.time()),
-                open.contains(x.orderId()))).toList();
+        // Each trade once, and the same list for everybody: for the end of an order here, and for the journal.
+        List<Fill> fills = Executions.current(raw.stream().map(x -> new Fill(x.id(), Integer.toString(x.orderId()), x.symbol(), x.buy(),
+                x.quantity(), x.price(), ExecutionTime.parse(x.time()), false, x.permId())).toList());
+        for (Fill f : fills) {
+            int id = Integer.parseInt(f.orderId());
+            if (since.containsKey(id) && mayBeAnothers(f)) conflict(id, "a trade with the lasting number " + f.permId());
+        }
+        settleFromRecords(fills);
+        return fills.stream().map(f -> open.stream().noneMatch(id -> canBelongTo(id, f)) ? f
+                : new Fill(f.id(), f.orderId(), f.symbol(), f.buy(), f.quantity(), f.price(), f.time(), true, f.permId())).toList();
     }
 
     private List<Raw> executionsOnce(int days) {
@@ -677,9 +1171,9 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     public void execDetails(int reqId, Contract contract, com.ib.client.Execution e) {
         List<Raw> buf = executionBuffers.get(reqId);
         if (buf == null || !ORDER_TAG.equals(e.orderRef()) || !"STK".equals(String.valueOf(contract.getSecType()))) return;
-        if (account != null && !account.equals(e.acctNumber())) return;
+        if (account != null && !account.equals(e.acctNumber()) || e.clientId() != cfg.gateway().clientId()) return;
         buf.add(new Raw(e.execId(), e.orderId(), contract.symbol(), "BOT".equals(e.side()),
-                new BigDecimal(e.shares().toString()).longValue(), BigDecimal.valueOf(e.price()), e.time()));
+                new BigDecimal(e.shares().toString()).longValue(), BigDecimal.valueOf(e.price()), e.time(), e.permId()));
     }
 
     @Override
@@ -696,15 +1190,20 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         java.util.Set<Integer> before = new java.util.HashSet<>();
         for (Integer id : tracked.keySet()) if (working(id)) before.add(id);
         listedOpen.clear();
+        answerBuys = ConcurrentHashMap.newKeySet();
         openOrdersRequest = new CompletableFuture<>();
         String wid = WireLog.nextId("ibkr");
         long start = System.nanoTime();
         WireLog.out(wid, endpoint + " reqOpenOrders");
         client.reqOpenOrders();
         await(openOrdersRequest, "open orders");
+        listedBuys.retainAll(answerBuys);      // only after a complete answer
         for (Integer id : before) {
-            if (listedOpen.contains(id) || !working(id)) continue;
-            gone.add(id);
+            synchronized (orderState) {
+                if (listedOpen.contains(id) || !working(id)) continue;
+                gone.add(id);
+                changed(id);
+            }
             WireLog.LOG.infof("<<< [ibkr#order%d] no longer open at IBKR; what it did is read from the executions", id);
         }
         WireLog.in(wid, start, "open orders synced, bot orders tracked: " + tracked.size());
@@ -846,8 +1345,13 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     private void place(Contract c, Order o, OrderUpdate.Role role) {
         o.orderRef(ORDER_TAG);                 // marks the order as the bot's, for recovery after a restart
         if (account != null) o.account(account);
-        tracked.put(o.orderId(), new Tracked(role, c.symbol()));
+        synchronized (orderState) {
+            tracked.put(o.orderId(), new Tracked(role, c.symbol()));
+            changed(o.orderId());
+        }
         remaining.put(o.orderId(), new BigDecimal(o.totalQuantity().toString()).longValue());
+        total.put(o.orderId(), remaining.get(o.orderId()));
+        since.put(o.orderId(), clock.instant());
         WireLog.out("ibkr#order" + o.orderId(), endpoint + " placeOrder %s %s %s %s qty=%s lmt=%s aux=%s parent=%d tif=%s transmit=%s"
                 .formatted(role.name().toLowerCase().replace('_', '-'), o.getAction(), c.symbol() + "@" + c.primaryExch() + "/" + c.currency(), o.getOrderType(),
                         o.totalQuantity(), o.lmtPrice(), o.auxPrice(), o.parentId(), o.getTif(), o.transmit()));
@@ -899,20 +1403,50 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
     /** Orders the bot found still open at IBKR when it (re)connected: its own only (same client id + our tag). */
     @Override
     public void openOrder(int orderId, Contract contract, Order order, com.ib.client.OrderState state) {
-        if (!ORDER_TAG.equals(order.orderRef())) return;
+        // Numbers belong to a client: another one's order with this number is no conflict. 0 = IBKR didn't say.
+        if (order.clientId() != 0 && order.clientId() != cfg.gateway().clientId()) return;
+        if (orderId < 0 || orderId >= FIRST_REQUEST || order.getAction() == null) return;
+        neverAgain(orderId);
         String status = state == null || state.getStatus() == null ? "" : state.getStatus();
-        if (status.equals("Filled") || status.equals("Cancelled") || status.equals("ApiCancelled")
-                || status.equals("Inactive")) {
-            return;
+        OrderUpdate.Role role = order.getAction().equals("BUY") ? OrderUpdate.Role.ENTRY
+                : "STP".equals(order.getOrderType()) ? OrderUpdate.Role.STOP_LOSS
+                : "MKT".equals(order.getOrderType()) ? OrderUpdate.Role.CLOSE : OrderUpdate.Role.TAKE_PROFIT;
+        boolean bots = ORDER_TAG.equals(order.orderRef())
+                && (account == null || order.account() == null || order.account().isEmpty() || account.equals(order.account()));
+        if (bots && role == OrderUpdate.Role.ENTRY && !status.equals("Filled") && !status.equals("Cancelled") && !status.equals("ApiCancelled")) {
+            listedBuys.add(orderId);
+            answerBuys.add(orderId);
+            mentionedAgain(orderId);
+        }
+        Tracked known = tracked.get(orderId);
+        if (known == null && (!bots || conflicts.containsKey(orderId))) return;      // whose it is can't be said: not taken over
+        if (known != null) {
+            Long perm = permIds.get(orderId);
+            if (!bots || !known.equals(new Tracked(role, contract.symbol())) || perm != null && order.permId() != 0 && perm != order.permId()
+                    || anotherQuantity(orderId, role, new BigDecimal(order.totalQuantity().toString()).longValue())) {
+                conflict(orderId, order.getAction() + " " + order.totalQuantity() + " " + order.getOrderType() + " " + contract.symbol() + (bots ? "" : ", not the bot's")
+                        + ", lasting number " + order.permId());
+                return;
+            }
+            if (conflicts.containsKey(orderId) && (perm == null || order.permId() == 0)) return;    // it fits, and that proves nothing any more
+        }
+        if (order.permId() != 0) permIds.put(orderId, order.permId());
+        unverified.remove(orderId);
+        if (status.equals("Filled") || status.equals("Cancelled") || status.equals("ApiCancelled")) {
+            return;                                                      // its status follows
         }
         listedOpen.add(orderId);
-        gone.remove(orderId);
+        total.merge(orderId, new BigDecimal(order.totalQuantity().toString()).longValue(), Math::max);   // a stop grows with the purchase
         // After a restart: until the status that follows says how much is left.
         remaining.putIfAbsent(orderId, new BigDecimal(order.totalQuantity().toString()).longValue());
-        OrderUpdate.Role role = order.getAction().equals("BUY") ? OrderUpdate.Role.ENTRY
-                : order.getOrderType().equals("STP") ? OrderUpdate.Role.STOP_LOSS
-                : order.getOrderType().equals("MKT") ? OrderUpdate.Role.CLOSE : OrderUpdate.Role.TAKE_PROFIT;
-        if (tracked.putIfAbsent(orderId, new Tracked(role, contract.symbol())) == null) {
+        boolean adopted;
+        synchronized (orderState) {
+            adopted = tracked.putIfAbsent(orderId, new Tracked(role, contract.symbol())) == null;
+            if (adopted) changed(orderId);
+            if (status.equals("Inactive")) isInactive(orderId);
+            else isOpen(orderId);
+        }
+        if (adopted) {
             WireLog.LOG.infof("<<< [ibkr#order%d] adopted open %s order for %s (%s)", orderId,
                     role.name().toLowerCase(), contract.symbol(), status);
         }
@@ -1006,13 +1540,13 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
             return;
         }
         WireLog.LOG.warnf("<<< [ibkr#%d] error code=%d: %s", id, errorCode, errorMsg);
-        if (tracked.containsKey(id) && (errorCode == 10147 || errorCode == 10148 || errorCode == 161)) {
-            // cancel of an order that is already gone (filled, cancelled or unknown): it is no longer working
-            finalState.putIfAbsent(id, OrderUpdate.Status.CANCELLED);
-        }
-        if (tracked.containsKey(id)) {
+        // 135, 161, 10147 and 10148 refuse a cancel. They don't say how the order ended, or even that it did: it may have been
+        // filled. Its own status, or the next lists of open orders (syncOpenOrders), tell that.
+        if (id < FIRST_REQUEST && tracked.containsKey(id)) {
             lastError.put(id, errorCode + ": " + errorMsg);
-            if (REJECT_CODES.contains(errorCode)) {
+            if (errorCode == 404) onHold.put(id, errorCode + ": " + errorMsg);
+            if (errorCode == 103) conflict(id, "IBKR: " + errorMsg);
+            if (REJECT_CODES.contains(errorCode) && !conflicts.containsKey(id) && !unverified.contains(id) && !cancelSent.contains(id) && reportedFill.getOrDefault(id, 0L) == 0) {
                 report(id, OrderUpdate.Status.REJECTED, 0, BigDecimal.ZERO);
             }
         }
@@ -1034,25 +1568,65 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
                             double mktCapPrice) {
         WireLog.LOG.infof("<<< [ibkr#order%d] status=%s filled=%s remaining=%s avgPrice=%s parent=%d%s", orderId, status,
                 filled, leftover, avgFillPrice, parentId, whyHeld == null || whyHeld.isEmpty() ? "" : " whyHeld=" + whyHeld);
+        if (clientId != cfg.gateway().clientId() || !isOurs(orderId, permId)) return;
         long done = new BigDecimal(filled.toString()).longValue();
         long left = new BigDecimal(leftover.toString()).longValue();
         remaining.put(orderId, left);
+        reportedFill.merge(orderId, done, Math::max);
+        total.computeIfPresent(orderId, (k, v) -> Math.max(v, done + left));
+        if (permId != 0) permIds.put(orderId, permId);
+        if (status.equals("Submitted")) onHold.remove(orderId);          // active at the exchange after all
+        else if (whyHeld != null && whyHeld.contains("locate")) onHold.putIfAbsent(orderId, "held: " + whyHeld);
         switch (status) {
             case "Filled" -> {
                 if (left == 0) report(orderId, OrderUpdate.Status.FILLED, done, BigDecimal.valueOf(avgFillPrice));
             }
             case "Cancelled", "ApiCancelled" ->
                     report(orderId, OrderUpdate.Status.CANCELLED, done, BigDecimal.valueOf(avgFillPrice));
-            case "Inactive" -> report(orderId, OrderUpdate.Status.REJECTED, done, BigDecimal.ZERO);
-            case "Submitted", "PreSubmitted", "PendingSubmit", "PendingCancel" -> gone.remove(orderId);
+            case "Inactive" -> {
+                mentionedAgain(orderId);
+                isInactive(orderId);
+            }
+            case "Submitted", "PreSubmitted", "PendingSubmit" -> isOpen(orderId);
+            case "PendingCancel" -> {
+                synchronized (orderState) {
+                    finalState.remove(orderId, OrderUpdate.Status.REJECTED);      // refused, and being cancelled: it was there after all
+                    if (finalState.containsKey(orderId)) break;
+                    boolean was = working(orderId);
+                    gone.remove(orderId);
+                    settled.remove(orderId);
+                    if (!was) changed(orderId);
+                }
+            }
             default -> { }
         }
+    }
+
+    /**
+     * Is this status about the bot's order with that number? A status has no stock and no side. So another lasting number is
+     * another order, and after a restart or a conflict only the right lasting number will do.
+     */
+    private boolean isOurs(int orderId, long permId) {
+        if (!tracked.containsKey(orderId)) return false;
+        Long perm = permIds.get(orderId);
+        if (perm != null && permId != 0 && perm != permId) {
+            conflict(orderId, "a status with the lasting number " + permId + " instead of " + perm);
+            return false;
+        }
+        if (unverified.contains(orderId)) return false;
+        return !conflicts.containsKey(orderId) || perm != null && permId != 0;
     }
 
     /** Reports the final state of one of our orders to the engine, once. */
     private void report(int orderId, OrderUpdate.Status status, long filled, BigDecimal avgPrice) {
         Tracked t = tracked.get(orderId);
-        if (t == null || finalState.putIfAbsent(orderId, status) != null) return;
+        synchronized (orderState) {
+            OrderUpdate.Status before = finalState.get(orderId);
+            // A refusal can be overruled by what the order did after all. Nothing else is reported twice.
+            if (t == null || before != null && (before != OrderUpdate.Status.REJECTED || status == OrderUpdate.Status.REJECTED)) return;
+            finalState.put(orderId, status);
+            changed(orderId);
+        }
         OrderUpdate u = new OrderUpdate(Integer.toString(orderId), t.role(), t.symbol(), status, filled,
                 avgPrice.setScale(4, java.math.RoundingMode.HALF_UP).stripTrailingZeros(),
                 lastError.getOrDefault(orderId, ""));
@@ -1070,6 +1644,8 @@ public class IbkrBrokerGateway extends DefaultEWrapper implements BrokerGateway 
         IllegalStateException ex = new IllegalStateException("IB Gateway connection closed");
         CompletableFuture<Void> oo = openOrdersRequest;
         if (oo != null) oo.completeExceptionally(ex);
+        CompletableFuture<List<Finished>> fo = finishedRequest;
+        if (fo != null) fo.completeExceptionally(ex);
         barRequests.values().forEach(f -> f.completeExceptionally(ex));
         scanRequests.values().forEach(f -> f.completeExceptionally(ex));
         summaryRequests.values().forEach(f -> f.completeExceptionally(ex));

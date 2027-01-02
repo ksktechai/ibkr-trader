@@ -88,6 +88,17 @@ class TradingEngineTest {
         assertThat(messages).anyMatch(m -> m.contains("realised -14.60"));
     }
 
+    /** Also outside small-cap mode: no buy order while an earlier one may still buy. */
+    @Test
+    void noOrderWhileAnEarlierOneMayStillBuy() {
+        broker.setEntriesNotEnded(1);
+        engineAt(at(DAY, 9, 50)).tick();
+        assertThat(broker.orders()).isEmpty();
+        broker.setEntriesNotEnded(0);
+        engineAt(at(DAY, 9, 51)).tick();
+        assertThat(broker.orders()).hasSize(1);
+    }
+
     @Test
     void noTradeWhilePaused() {
         TradingEngine e = engineAt(at(DAY, 9, 50));

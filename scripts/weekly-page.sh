@@ -76,7 +76,7 @@ $(cat "$t/todo")
 
 ## Profit after costs
 
-| | Small caps, paper | Small caps at the real size | Monthly options, paper | C2 crypto, simulated |
+| | Small caps, paper | Small caps at USD $(pick 'report only; ([0-9]+) USD' "$t/real"), simulated | Monthly options, paper | C2 crypto, simulated |
 |---|---:|---:|---:|---:|
 | After trading costs | $paper | $real | $ts | $c2_now |
 | **After price data too** | see next column | **$(pick 'an invoice\). After it: ([-+0-9.]+)' "$t/real")** | data cost not entered | none needed |

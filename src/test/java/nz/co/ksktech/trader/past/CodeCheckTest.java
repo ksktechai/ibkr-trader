@@ -55,6 +55,21 @@ class CodeCheckTest {
                 "Stage 1 may run");
     }
 
+    /** GAPR misses one day in November: the next one has no close from the day before. The check and a run over November alone must see the same, and the picks stay the same with and without the shortcut. */
+    @Test
+    void theCheckAndTheStudyFindTheSameYesterday() throws Exception {
+        LocalDate gone = LocalDate.parse("2026-11-10");
+        q.tables.get(gone).removeIf(r -> r[0].equals("GAPR"));
+        q.saveTables();
+        assertThat(run().overall()).as(text()).isEqualTo(PASS);
+        PriceFolder f = new PriceFolder(q.prices);
+        Tables check = new Tables(f, CodeCheck.MONTHS, f.splits()), study = new Tables(f, List.of(YearMonth.of(2026, 11)), f.splits());
+        assertThat(check.busy.get(gone.plusDays(1)).get("GAPR").previous()).isNull();
+        for (LocalDate d : Tables.tradingDays(YearMonth.of(2026, 11))) assertThat(check.busy.get(d)).as(d.toString()).isEqualTo(study.busy.get(d));
+        Files.delete(q.prices.resolve("grouped/2026-09-30.json.gz"));
+        assertThat(run().overall()).as("the day before October is needed").isEqualTo(NOT_YET);
+    }
+
     /** Nobody may tune on this output. */
     @Test
     void itSaysNothingAboutMoney() throws Exception {
@@ -181,12 +196,12 @@ class CodeCheckTest {
     @Test
     void theCommandWritesWhatIsStillNeededAndNeverTouchesThePrices() throws Exception {
         Path w = Files.createDirectories(dir.resolve("wanted"));
-        assertThat(Main.run(new String[]{"check"}, q.prices, q.bot, w)).isZero();
+        assertThat(Main.run(new String[]{"check"}, java.util.Map.of(), q.prices, q.bot, w)).isZero();
         assertThat(Files.readString(w.resolve("stocks.csv"))).isEmpty();
         Files.delete(q.prices.resolve("details/2026-11-05/GAPR.json.gz"));
-        Main.run(new String[]{"check"}, q.prices, q.bot, w);
+        Main.run(new String[]{"check"}, java.util.Map.of(), q.prices, q.bot, w);
         assertThat(Files.readString(w.resolve("stocks.csv"))).isEqualTo("2026-11-05,GAPR\n");
-        assertThat(Main.run(new String[]{}, q.prices, q.bot, w)).isEqualTo(2);
+        assertThat(Main.run(new String[]{}, java.util.Map.of(), q.prices, q.bot, w)).isEqualTo(2);
     }
 
     /** The comparison itself must be able to fail, and it names what differs without a number. */

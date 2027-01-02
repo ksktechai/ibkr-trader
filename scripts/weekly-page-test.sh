@@ -20,7 +20,7 @@ i="$tmp/d/ibkr-trader"; g="$tmp/d/tiger-trader/tiger-trader"
 echo "old" >"$i/weekly/2026-12-21.txt"
 printf '%s\n' "Week 2026-12-28 to 2027-01-01 (smallcap)" "P&L: +42.99 USD from IBKR after fees (bot's estimate +43.00)" "SPY forward record (spy-chart-exit-v1): 4 day(s), 3 trade(s), avg +0.009R (-0.006R at 3 cents a share), total -0.0R." >"$i/weekly/2026-12-28.txt"
 printf '%s\n' "Paper trades: 2 closed, 1 with a stop" "  as written down: total -16.94, a trade" "  2 cents worse: total -26.16, a" "  5 cents worse: total -39.99, a" "Virtual trades (x): 3 closed" "  as written down: total +10.70, a trade" "  Not verified: 1 paper trade, +43.00. The paper lines contain it; without: -59.94 as written down." >"$i/weekly/2026-12-28-worse-fills.txt"
-printf '%s\n' "Account now: 5008.78 USD, +8.78 after trading costs. 2 closed" "  Stops 2 cents lower: +6.62 | 5 cents lower: +3.38" "  Without the trades not verified: -24.99" "  Largest fall: 24.99 with closed trades; with the worst price while holding: 24.99" \
+printf '%s\n' "Small caps at the real size (report only; 2000 USD on 2026-12-31, 30 risk a trade, settled cash only):" "Account now: 8008.78 USD, +8.78 after trading costs. 2 closed" "  Stops 2 cents lower: +6.62 | 5 cents lower: +3.38" "  Without the trades not verified: -24.99" "  Largest fall: 24.99 with closed trades; with the worst price while holding: 24.99" \
   "  Stop-rule levels, information only: back to paper at -90 from the start or -120 from the best point, the end at -180: not reached" "  Known before the method was fixed: 2 (+8.78). After it: 0 (0.00)" "  Price data, not a trading cost and not in the figures above: 10.00 for the months begun (your own entry, not an invoice). After it: -1.22" >"$i/weekly/2026-12-28-real-size.txt"
 printf '%s\n' '{"time":"a","type":"EXITED","symbol":"RGP","quantity":461,"price":2.71,"pnl":-59.94,"detail":"x"}' '{"time":"b","type":"EXITED","symbol":"EHGO","quantity":75,"price":5.45,"pnl":43.00,"detail":"x"}' >"$i/journal.jsonl"
 printf '%s\n' "closed_on,underlying,expiry,short_strike,long_strike,qty,long_open,short_open,short_close,long_close,credit,fees,pnl,reason,rules,settlement_id" "2026-12-24,SPY,2027-01-29,715.0,710.0,1,7.65,9.00,4.66,4.04,1.35,12.09,60.91,take profit,opened-before-2026-12-23,a" "2027-01-05,IWM,2027-02-05,200,197,1,1,2,3,3,0.7,12,-150.00,stop,v092aed90 (x),b" >"$g/trades.csv"
@@ -33,6 +33,7 @@ run() { bash "$tmp/repo/scripts/weekly-page.sh" >"$tmp/out" 2>&1 || true; }
 has() { if grep -qF -- "$2" "$P"; then echo "ok   $1"; else echo "FAIL $1: $2"; cat "$P"; exit 1; fi; }
 run
 has "profit after trading costs" "| After trading costs | -16.94 | +8.78 | -89.09 | +4.25 |"
+has "the size of the account is the report's own" "| Small caps at USD 2000, simulated |"
 has "after price data" "**-1.22**"
 has "without trades that can't be relied on" "| -59.94 | -24.99 |"
 has "worse prices" "| -26.16 / -39.99 | +6.62 / +3.38 | -113.09 |"

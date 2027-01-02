@@ -14,7 +14,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
 
-/** count | go | details | status | delete (docs/PRICE-DOWNLOAD.md). Started by scripts/prices.sh. */
+/** count | go | details | dividends | status | delete (docs/PRICE-DOWNLOAD.md). Started by scripts/prices.sh. */
 public final class Main {
 
     /** Fixed on purpose: the key can't be sent anywhere else. */
@@ -33,8 +33,8 @@ public final class Main {
     static int run(String[] args, Path folder, Path keyFile, BufferedReader in) {
         String what = args.length == 1 ? args[0] : "";
         try {
-            if (!List.of("count", "go", "details", "status", "delete").contains(what)) {
-                Log.say("use: count | go | details | status | delete");
+            if (!List.of("count", "go", "details", "dividends", "status", "delete").contains(what)) {
+                Log.say("use: count | go | details | dividends | status | delete");
                 return 2;
             }
             Store store = new Store(folder);
@@ -49,6 +49,7 @@ public final class Main {
                 Gate gate = new Gate(store.root.resolve("last-request.txt"), Clock.systemUTC(), d -> Thread.sleep(d));
                 Massive massive = new Massive(MASSIVE, key(keyFile), gate, Duration.ofMinutes(2));
                 Download d = new Download(store, massive, gate, Clock.systemUTC());
+                if (what.equals("dividends")) return d.dividends() ? 0 : 1;
                 if (!what.equals("details")) return d.run(what.equals("go")) ? 0 : 1;
                 Gate slow = new Gate(store.root.resolve("last-request-sec.txt"), Clock.systemUTC(), x -> Thread.sleep(x), Duration.ofMillis(500));
                 return new Details(store, d, Massive.sec(SEC, contact(keyFile.resolveSibling("sec_contact.txt")), slow, Duration.ofMinutes(1)), slow).run() ? 0 : 1;
@@ -87,7 +88,7 @@ public final class Main {
                     n[1] += Files.size(f);
                 }
             }
-            Log.say("  %-8s %6d files, %d MB".formatted(name, n[0], n[1] / 1_000_000));
+            Log.say("  %-9s %6d files, %d MB".formatted(name, n[0], n[1] / 1_000_000));
         }
         String failed = Store.text(store.root.resolve("failed.txt"));
         if (!failed.isEmpty()) Log.say("Failed in the last run:\n" + failed);
