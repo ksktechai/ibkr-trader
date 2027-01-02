@@ -31,6 +31,13 @@ final class Mornings {
     static final Set<String> NOT_DOWNLOADED = Set.of("ETF", "ETN", "ETV", "ETS", "WARRANT", "RIGHT", "UNIT", "PFD", "FUND", "SP", "INDEX", "BOND", "BASKET", "LT", "AGEN", "EQLK",
             "ADRW", "ADRP", "ADRR");
 
+    /**
+     * Amendment 3 (docs/STUDY-AMENDMENT-3.md): in these months Massive has no minutes for these symbols. They aren't company shares, so no scan could pick them: two funds that
+     * began after the month's list was made, and the exchanges' test symbols. Only the missing file is forgiven, and only here. Never add one without a new amendment.
+     */
+    static final Map<YearMonth, Set<String>> NO_MINUTES_NEEDED = Map.of(YearMonth.of(2026, 11), Set.of("IQEE", "IQEI"),
+            YearMonth.of(2026, 12), Set.of("ATEST", "MTEST", "NTEST", "PTEST"));
+
     private final PriceFolder prices;
     private final List<YearMonth> months;
     private final Predicate<YearMonth> noShortcut;
@@ -92,7 +99,13 @@ final class Mornings {
                 n++;
             }
             int files = 0;
-            for (String t : needed(m)) if (!prices.hasMinutes(m, t)) files++;
+            List<String> forgiven = new ArrayList<>();
+            for (String t : needed(m)) {
+                if (prices.hasMinutes(m, t)) continue;
+                if (NO_MINUTES_NEEDED.getOrDefault(m, Set.of()).contains(t)) forgiven.add(t);
+                else files++;
+            }
+            if (!forgiven.isEmpty()) say.accept("No minutes, and none needed (amendment 3): " + String.join(", ", forgiven) + " in " + m);
             if (files > 0) say.accept("Missing: minutes of " + files + " stocks in " + m);
             n += files;
         }

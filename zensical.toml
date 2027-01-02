@@ -48,6 +48,7 @@ nav = [
     { "Test: random entries" = "RANDOM-ENTRY-TEST.md" },
     { "Tests: amendment 1, fills" = "STUDY-AMENDMENT-1.md" },
     { "Tests: amendment 2, the runner" = "STUDY-AMENDMENT-2.md" },
+    { "Tests: amendment 3, six symbols" = "STUDY-AMENDMENT-3.md" },
     { "How many signals would other settings give?" = "SIGNAL-COUNT.md" },
     { "Test: opening range on small caps" = "OPENING-RANGE-TEST.md" },
     { "Test: trend in bitcoin and ether" = "CRYPTO-C1-TEST.md" },

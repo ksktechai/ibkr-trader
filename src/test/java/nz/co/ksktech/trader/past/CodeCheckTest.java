@@ -168,6 +168,40 @@ class CodeCheckTest {
         assertThat(run().checks().values()).containsOnly(NOT_YET);
     }
 
+    /** Amendment 3: six symbols that aren't company shares have no minutes, and need none. Everything else stays as it was. */
+    @Test
+    void theSixOfAmendmentThreeNeedNoMinutes() throws Exception {
+        run();
+        List<String> before = List.copyOf(said);
+        LocalDate nov = LocalDate.parse("2026-11-17"), dec = LocalDate.parse("2026-12-24");
+        for (String t : List.of("IQEE", "IQEI")) q.tables.get(nov).add(new String[]{t, "25.10", "25.40", "25.20", "900000"});
+        for (String t : List.of("ATEST", "MTEST", "NTEST", "PTEST")) {
+            q.tables.get(dec.minusDays(1)).add(new String[]{t, "10", "10", "10", "1000"});      // it needs yesterday's close to count as risen
+            q.tables.get(dec).add(new String[]{t, "10", "20", "10", "900000"});
+        }
+        q.saveTables();
+        assertThat(run().overall()).as(text()).isEqualTo(PASS);
+        assertThat(text()).contains("No minutes, and none needed (amendment 3): IQEE, IQEI in 2026-11", "ATEST, MTEST, NTEST, PTEST in 2026-12").doesNotContain("Missing:");
+        said.removeIf(l -> l.contains("amendment 3"));
+        assertThat(said).isEqualTo(before);
+    }
+
+    /** Only these six, and only in the month in which they were missing. */
+    @Test
+    void anyOtherMissingFileStillBlocks() throws Exception {
+        LocalDate nov = LocalDate.parse("2026-11-17"), dec = LocalDate.parse("2026-12-24"), oct = LocalDate.parse("2026-10-20");
+        for (var e : java.util.Map.of("IQES", nov, "NTEST", nov, "IQEE", dec, "PTEST", oct).entrySet()) {
+            String[] row = {e.getKey(), "10", "20", "10", "900000"}, yesterday = {e.getKey(), "10", "10", "10", "1000"};
+            q.tables.get(e.getValue().minusDays(1)).add(yesterday);
+            q.tables.get(e.getValue()).add(row);
+            q.saveTables();
+            assertThat(run().checks().values()).as(e.toString()).containsOnly(NOT_YET);
+            assertThat(text()).contains("Missing: minutes of 1 stocks in " + YearMonth.from(e.getValue()));
+            q.tables.get(e.getValue()).remove(row);
+            q.tables.get(e.getValue().minusDays(1)).remove(yesterday);
+        }
+    }
+
     @Test
     void missingFactsAreAskedFor() throws Exception {
         LocalDate d = LocalDate.parse("2026-11-05");

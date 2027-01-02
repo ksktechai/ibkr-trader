@@ -299,6 +299,8 @@ order alerts, entry expiry, half-day/holiday handling, reconnect + heartbeat, wi
    records that contradict themselves stop buying, cancelling and selling until they fit. An open buy order of an earlier day (OpenEntries) = CHECK + pause; /resume after it is the owner's word, refused (NOT RESUMED) while IBKR lists the order.
    Entry numbers are journalled before sending ("| entry order N": keep that ending). Tried with made-up gateways only: after the next normal paper trade look at finished orders, never place an order for it.
    Review cycle CLOSED (owner, 2 January 2027): back to paper trades, results after costs and March 2027; engineering only when a session shows a real problem.
+   Amendment 3 (study/amendment-3, merged to main 2027-01-02, owner OK after an independent review; docs/STUDY-AMENDMENT-3.md): the download of all 24 months ended with six files missing that aren't company shares (IQEE, IQEI in November 2026; ATEST, MTEST, NTEST,
+   PTEST in December 2026). Mornings.NO_MINUTES_NEEDED forgives exactly these; any other missing file still gives NOT YET. Written before the code check ran on the finished download. Never add to the list without a new amendment. Stage 1's months have no gap.
    Later, not started: insider/congress cluster buying on daily bars (disclosure date, vs SPY).
    Review's other points (virtual capital ledger, atomic combo orders, IBKR scorecard) not done yet.
 2. First paper trades during US hours: confirm fills, alerts, 11:30 expiry and 15:50 flatten in the wire log.
